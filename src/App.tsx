@@ -456,6 +456,8 @@ export default function App() {
   const [gridScale, setGridScale] = useState(100);
   const [gridAngle, setGridAngle] = useState(0);
   const [gridPopoverOpen, setGridPopoverOpen] = useState(false);
+  const [smartGuidesEnabled, setSmartGuidesEnabled] = useState(true);
+  const [activeGuides, setActiveGuides] = useState<{ x?: number; y?: number }>({});
   const [history, setHistory] = useState<Drawing[]>([]);
   const [future, setFuture] = useState<Drawing[]>([]);
   const [drag, setDrag] = useState<{ id: string; x: number; y: number } | null>(null);
@@ -1176,9 +1178,69 @@ export default function App() {
     }
     if (tool === 'chain' && chainStart) setChainEnd(p);
     if (drag) {
-      const dx = p.x - drag.x, dy = p.y - drag.y;
+      let dx = p.x - drag.x, dy = p.y - drag.y;
       if (Math.hypot(dx, dy) > 2) movedPointer.current = true;
-      setDrawing((d) => ({ ...d, atoms: d.atoms.map((a) => selected.includes(a.id) ? { ...a, x: a.x + dx, y: a.y + dy } : a), notes: d.notes.map((n) => selected.includes(n.id) ? { ...n, x: n.x + dx, y: n.y + dy } : n) })); setDrag({ ...drag, x: p.x, y: p.y });
+      let guideX: number | undefined;
+      let guideY: number | undefined;
+      setDrawing((d) => {
+        const movedAtoms = d.atoms.filter((a) => selected.includes(a.id));
+        const movedNotes = d.notes.filter((n) => selected.includes(n.id));
+        const movedPts = [...movedAtoms, ...movedNotes];
+        if (smartGuidesEnabled && movedPts.length > 0 && !event.altKey) {
+          const mMinX = Math.min(...movedPts.map((pt) => pt.x)) + dx;
+          const mMaxX = Math.max(...movedPts.map((pt) => pt.x)) + dx;
+          const mMinY = Math.min(...movedPts.map((pt) => pt.y)) + dy;
+          const mMaxY = Math.max(...movedPts.map((pt) => pt.y)) + dy;
+          const mCx = (mMinX + mMaxX) / 2;
+          const mCy = (mMinY + mMaxY) / 2;
+
+          // Collect centers of other connected molecular components & other notes
+          const otherAtoms = d.atoms.filter((a) => !selected.includes(a.id));
+          const otherAdj = new Map<string, string[]>(otherAtoms.map((a) => [a.id, []]));
+          d.bonds.forEach((b) => {
+            if (otherAdj.has(b.a) && otherAdj.has(b.b)) {
+              otherAdj.get(b.a)!.push(b.b);
+              otherAdj.get(b.b)!.push(b.a);
+            }
+          });
+          const seen = new Set<string>();
+          const targetCenters: Array<{ cx: number; cy: number }> = [];
+          for (const oa of otherAtoms) {
+            if (seen.has(oa.id)) continue;
+            const comp: Atom[] = [];
+            const q = [oa.id];
+            while (q.length) {
+              const cur = q.pop()!;
+              if (seen.has(cur)) continue;
+              seen.add(cur);
+              const found = otherAtoms.find((a) => a.id === cur);
+              if (found) comp.push(found);
+              otherAdj.get(cur)?.forEach((nb) => { if (!seen.has(nb)) q.push(nb); });
+            }
+            if (comp.length) {
+              const cMinX = Math.min(...comp.map((a) => a.x)), cMaxX = Math.max(...comp.map((a) => a.x));
+              const cMinY = Math.min(...comp.map((a) => a.y)), cMaxY = Math.max(...comp.map((a) => a.y));
+              targetCenters.push({ cx: (cMinX + cMaxX) / 2, cy: (cMinY + cMaxY) / 2 });
+            }
+          }
+          d.notes.filter((n) => !selected.includes(n.id)).forEach((n) => targetCenters.push({ cx: n.x, cy: n.y }));
+
+          let bestDx = 7, bestDy = 7;
+          for (const t of targetCenters) {
+            if (Math.abs(t.cx - mCx) < bestDx) { bestDx = Math.abs(t.cx - mCx); guideX = t.cx; }
+            if (Math.abs(t.cy - mCy) < bestDy) { bestDy = Math.abs(t.cy - mCy); guideY = t.cy; }
+          }
+          if (guideX !== undefined) dx += guideX - mCx;
+          if (guideY !== undefined) dy += guideY - mCy;
+        }
+        return {
+          ...d,
+          atoms: d.atoms.map((a) => selected.includes(a.id) ? { ...a, x: a.x + dx, y: a.y + dy } : a),
+          notes: d.notes.map((n) => selected.includes(n.id) ? { ...n, x: n.x + dx, y: n.y + dy } : n),
+        };
+      });
+      setActiveGuides(guideX !== undefined || guideY !== undefined ? { x: guideX, y: guideY } : {});
+      setDrag({ ...drag, x: drag.x + dx, y: drag.y + dy });
     } else if (marquee) { if (Math.hypot(p.x - marquee.x, p.y - marquee.y) > 2) movedPointer.current = true; setMarquee({ ...marquee, ex: p.x, ey: p.y }); }
   };
   const computeChainBaseAngle = (start: { x: number; y: number }, end: { x: number; y: number }) => {
@@ -1348,7 +1410,7 @@ export default function App() {
         return { atoms: d.atoms.filter((a) => a.id !== moved.id).map((a) => a.id === target.id ? { ...a, element: target.element === 'C' && moved.element !== 'C' ? moved.element : target.element } : a), bonds: d.bonds.filter((b) => b.a !== moved.id && b.b !== moved.id).map((b) => ({ ...b, a: b.a === moved.id ? target.id : b.a, b: b.b === moved.id ? target.id : b.b })), notes: d.notes };
       });
     }
-    setDrag(null); setMarquee(null); dragSnapshot.current = null;
+    setDrag(null); setMarquee(null); setActiveGuides({}); dragSnapshot.current = null;
   };
   const rotateSelection = (flipX = false, flipY = false) => {
     const chosen = drawing.atoms.filter((a) => selected.includes(a.id)); if (!chosen.length) return;
@@ -1391,33 +1453,59 @@ export default function App() {
   const alignSelection = (axis: 'h' | 'v') => {
     const chosenAtoms = drawing.atoms.filter((a) => selected.includes(a.id));
     const chosenNotes = drawing.notes.filter((n) => selected.includes(n.id));
-    if (chosenAtoms.length + chosenNotes.length < 2) {
-      setNotice('Selecciona al menos 2 elementos para alinear');
+    // Group selected atoms into separate connected molecules so each molecule aligns independently!
+    const adj = new Map<string, string[]>(chosenAtoms.map((a) => [a.id, []]));
+    drawing.bonds.forEach((b) => {
+      if (adj.has(b.a) && adj.has(b.b)) { adj.get(b.a)!.push(b.b); adj.get(b.b)!.push(b.a); }
+    });
+    const seen = new Set<string>();
+    const atomComps: Atom[][] = [];
+    for (const a of chosenAtoms) {
+      if (seen.has(a.id)) continue;
+      const comp: Atom[] = [];
+      const q = [a.id];
+      while (q.length) {
+        const cur = q.pop()!;
+        if (seen.has(cur)) continue;
+        seen.add(cur);
+        const found = chosenAtoms.find((x) => x.id === cur);
+        if (found) comp.push(found);
+        adj.get(cur)?.forEach((nb) => { if (!seen.has(nb)) q.push(nb); });
+      }
+      if (comp.length) atomComps.push(comp);
+    }
+    const items = [
+      ...atomComps.map((comp) => ({
+        kind: 'comp' as const,
+        ids: new Set(comp.map((a) => a.id)),
+        cx: (Math.min(...comp.map((a) => a.x)) + Math.max(...comp.map((a) => a.x))) / 2,
+        cy: (Math.min(...comp.map((a) => a.y)) + Math.max(...comp.map((a) => a.y))) / 2,
+      })),
+      ...chosenNotes.map((n) => ({ kind: 'note' as const, id: n.id, cx: n.x, cy: n.y })),
+    ];
+    if (items.length < 2) {
+      setNotice('Selecciona al menos 2 moléculas o anotaciones para alinear');
       return;
     }
-    const pts = [...chosenAtoms, ...chosenNotes];
-    const avgX = pts.reduce((s, p) => s + p.x, 0) / pts.length;
-    const avgY = pts.reduce((s, p) => s + p.y, 0) / pts.length;
-    if (axis === 'h') {
-      // Align connected components / notes to shared vertical center (horizontal row)
-      const atomCenterY = chosenAtoms.length ? chosenAtoms.reduce((s, a) => s + a.y, 0) / chosenAtoms.length : avgY;
-      const dy = avgY - atomCenterY;
-      commit({
-        ...drawing,
-        atoms: drawing.atoms.map((a) => selected.includes(a.id) ? { ...a, y: a.y + dy } : a),
-        notes: drawing.notes.map((n) => selected.includes(n.id) ? { ...n, y: avgY } : n),
-      });
-      setNotice('Selección alineada horizontalmente');
-    } else {
-      const atomCenterX = chosenAtoms.length ? chosenAtoms.reduce((s, a) => s + a.x, 0) / chosenAtoms.length : avgX;
-      const dx = avgX - atomCenterX;
-      commit({
-        ...drawing,
-        atoms: drawing.atoms.map((a) => selected.includes(a.id) ? { ...a, x: a.x + dx } : a),
-        notes: drawing.notes.map((n) => selected.includes(n.id) ? { ...n, x: avgX } : n),
-      });
-      setNotice('Selección alineada verticalmente');
-    }
+    const avgX = items.reduce((s, it) => s + it.cx, 0) / items.length;
+    const avgY = items.reduce((s, it) => s + it.cy, 0) / items.length;
+    const atomShift = new Map<string, { dx: number; dy: number }>();
+    items.forEach((it) => {
+      if (it.kind === 'comp') {
+        const dx = axis === 'v' ? avgX - it.cx : 0;
+        const dy = axis === 'h' ? avgY - it.cy : 0;
+        it.ids.forEach((aid) => atomShift.set(aid, { dx, dy }));
+      }
+    });
+    commit({
+      ...drawing,
+      atoms: drawing.atoms.map((a) => {
+        const sh = atomShift.get(a.id);
+        return sh ? { ...a, x: a.x + sh.dx, y: a.y + sh.dy } : a;
+      }),
+      notes: drawing.notes.map((n) => selected.includes(n.id) ? { ...n, x: axis === 'v' ? avgX : n.x, y: axis === 'h' ? avgY : n.y } : n),
+    });
+    setNotice(axis === 'h' ? 'Elementos centrados horizontalmente' : 'Elementos centrados verticalmente');
   };
   const duplicateSelection = useCallback(() => {
     const originals = drawing.atoms.filter((a) => selected.includes(a.id));
@@ -1918,7 +2006,7 @@ export default function App() {
     const mainGroup = clone.querySelector('g[transform]');
     if (mainGroup) mainGroup.removeAttribute('transform');
 
-    clone.querySelectorAll('.atom-hit, .atom-focus, .ring-ghost, .bond-preview, .chain-preview, .selection-rot-handle, .tracing-underlay, .lasso-preview, .erase-preview').forEach((el) => el.remove());
+    clone.querySelectorAll('.atom-hit, .atom-focus, .ring-ghost, .bond-preview, .chain-preview, .selection-rot-handle, .tracing-underlay, .lasso-preview, .erase-preview, .align-guide').forEach((el) => el.remove());
     clone.querySelectorAll('foreignObject').forEach((el) => el.remove());
     clone.querySelectorAll('defs, rect').forEach((el) => {
       if (el.tagName === 'defs' || el.getAttribute('fill')?.includes('dots') || el.getAttribute('width') === '100%') el.remove();
@@ -2685,11 +2773,13 @@ export default function App() {
               const lastBondIsCis = chainCisIndices.includes(pts.length - 2);
               return <g className="chain-preview" pointerEvents="none"><polyline points={pts.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" stroke="#6d7ae8" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/><circle cx={chainStart.x} cy={chainStart.y} r="4.5" fill="#fff" stroke="#6d7ae8" strokeWidth="1.6"/><rect x={last.x - 28} y={last.y - 32} width="56" height="19" rx="9" fill={lastBondIsCis ? '#f43f5e' : '#5f70df'}/><text x={last.x} y={last.y - 19} textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#fff">{pts.length} C{lastBondIsCis ? ' · cis' : ''}</text></g>;
             })()}
+            {activeGuides.x !== undefined && <line className="align-guide" x1={activeGuides.x} y1={-4000} x2={activeGuides.x} y2={4000} stroke="#f43f5e" strokeWidth="1" strokeDasharray="5 4" pointerEvents="none"/>}
+            {activeGuides.y !== undefined && <line className="align-guide" x1={-4000} y1={activeGuides.y} x2={4000} y2={activeGuides.y} stroke="#f43f5e" strokeWidth="1" strokeDasharray="5 4" pointerEvents="none"/>}
             {marquee && <rect x={Math.min(marquee.x, marquee.ex)} y={Math.min(marquee.y, marquee.ey)} width={Math.abs(marquee.ex - marquee.x)} height={Math.abs(marquee.ey - marquee.y)} fill="#6678e8" fillOpacity=".08" stroke="#6678e8" strokeDasharray="4 3"/>}
             {lassoPoints && lassoPoints.length > 1 && <polygon className="lasso-preview" points={lassoPoints.map((pt) => `${pt.x},${pt.y}`).join(' ')} fill="#6678e8" fillOpacity=".10" stroke="#5d6ee5" strokeWidth="1.5" strokeDasharray="4 3" pointerEvents="none"/>}
             {tool === 'erase' && eraseCursor && <circle className="erase-preview" cx={eraseCursor.x} cy={eraseCursor.y} r="13" fill="#ef4444" fillOpacity={erasingRef.current ? '.18' : '.07'} stroke="#ef4444" strokeWidth="1.3" strokeDasharray="3 2" pointerEvents="none"/>}
           </g>
-        </svg><div className="canvas-quickbar"><button onClick={undo} disabled={!history.length} title={`Paso anterior / Deshacer (Ctrl+Z)${history.length ? ` · ${history.length}` : ''}`}><Icon name="undo" size={15}/></button><button onClick={redo} disabled={!future.length} title={`Paso siguiente / Rehacer (Ctrl+Y)${future.length ? ` · ${future.length}` : ''}`}><Icon name="redo" size={15}/></button><span className="qb-sep"/><button onClick={() => rotateSelection(false, true)} disabled={!selected.length} title="Voltear verticalmente la selección">⇅</button><button onClick={() => setGridMode((m) => m === 'dots' ? 'hex' : m === 'hex' ? 'none' : 'dots')} className={gridMode !== 'none' ? 'active' : ''} title={`Cuadrícula: ${gridMode === 'dots' ? 'Puntos (clic para Hexagonal)' : gridMode === 'hex' ? `Hexagonal ${gridScale}% · ${gridAngle}° (clic para ocultar)` : 'Oculta (clic para Puntos)'}`}>{gridMode === 'hex' ? '⬡' : '▦'}</button><button onClick={() => setGridPopoverOpen((o) => !o)} className={gridPopoverOpen ? 'active' : ''} title="Configurar escala y ángulo de la cuadrícula" style={{ width: 20, fontSize: 10 }}>▴</button>
+        </svg><div className="canvas-quickbar"><button onClick={undo} disabled={!history.length} title={`Paso anterior / Deshacer (Ctrl+Z)${history.length ? ` · ${history.length}` : ''}`}><Icon name="undo" size={15}/></button><button onClick={redo} disabled={!future.length} title={`Paso siguiente / Rehacer (Ctrl+Y)${future.length ? ` · ${future.length}` : ''}`}><Icon name="redo" size={15}/></button><span className="qb-sep"/><button onClick={() => rotateSelection(false, true)} disabled={!selected.length} title="Voltear verticalmente la selección">⇅</button><button onClick={() => setGridMode((m) => m === 'dots' ? 'hex' : m === 'hex' ? 'none' : 'dots')} className={gridMode !== 'none' ? 'active' : ''} title={`Cuadrícula: ${gridMode === 'dots' ? 'Puntos (clic para Hexagonal)' : gridMode === 'hex' ? `Hexagonal ${gridScale}% · ${gridAngle}° (clic para ocultar)` : 'Oculta (clic para Puntos)'}`}>{gridMode === 'hex' ? '⬡' : '▦'}</button><button onClick={() => setGridPopoverOpen((o) => !o)} className={gridPopoverOpen ? 'active' : ''} title="Configurar escala y ángulo de la cuadrícula" style={{ width: 20, fontSize: 10 }}>▴</button><button onClick={() => setSmartGuidesEnabled((g) => !g)} className={smartGuidesEnabled ? 'active' : ''} title={smartGuidesEnabled ? 'Guías magnéticas de alineación: ACTIVADAS (centra moléculas, flechas y ecuaciones al arrastrar)' : 'Guías magnéticas de alineación: DESACTIVADAS'}>⫯</button>
         {gridPopoverOpen && <div className="grid-popover" onClick={(e) => e.stopPropagation()}>
           <div className="gp-head"><span>CUADRÍCULA</span><button onClick={() => setGridPopoverOpen(false)}>×</button></div>
           <div className="gp-modes">
