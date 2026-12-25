@@ -351,7 +351,7 @@ export function buildExpandedGroupSubstructure(
   groupKey: string,
   anchor: { x: number; y: number },
   parentPos: { x: number; y: number } | null,
-  bondLength = 40,
+  bondLength = 54,
   idPrefix = 'exp',
 ): { atoms: Atom[]; bonds: Bond[]; rootId: string } | null {
   const grp = GROUP_DEFINITIONS[groupKey];
@@ -476,7 +476,7 @@ export function expandSuperatomsForEngine(drawing: Drawing): Drawing {
     const parentBond = bonds.find((b) => b.a === atom.id || b.b === atom.id);
     const parentId = parentBond ? (parentBond.a === atom.id ? parentBond.b : parentBond.a) : null;
     const parentAtom = parentId ? atoms.find((a) => a.id === parentId) ?? null : null;
-    const sub = buildExpandedGroupSubstructure(key, atom, parentAtom, 40, `exp_${atom.id}`);
+    const sub = buildExpandedGroupSubstructure(key, atom, parentAtom, 54, `exp_${atom.id}`);
     if (!sub) continue;
     changed = true;
     atoms = [...atoms.filter((a) => a.id !== atom.id), ...sub.atoms];
@@ -804,7 +804,7 @@ export function exportCdxml(drawing: Drawing): string {
   const idMap = new Map<string, number>();
   let nextId = 10;
   drawing.atoms.forEach((a) => { idMap.set(a.id, nextId); nextId += 1; });
-  const scale = 14.4 / 40; // ACS 1996 14.4 pt bond length
+  const scale = 14.4 / 54; // ACS 1996 14.4 pt bond length
   const nodesXml = drawing.atoms.map((a) => {
     const cid = idMap.get(a.id)!;
     const x = (a.x * scale).toFixed(2), y = (a.y * scale).toFixed(2);
@@ -851,7 +851,7 @@ export function parseCdxml(xmlText: string): Drawing {
   const parser = new DOMParser();
   const doc = parser.parseFromString(xmlText, 'application/xml');
   if (doc.querySelector('parsererror')) throw new Error('Archivo CDXML inválido.');
-  const scale = 40 / 14.4;
+  const scale = 54 / 14.4;
   const rawNodes = Array.from(doc.querySelectorAll('n'));
   if (!rawNodes.length) throw new Error('No se encontraron átomos en el archivo CDXML.');
   const idMap = new Map<string, string>();
@@ -977,8 +977,8 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
   const maxX = (xs.length ? Math.max(...xs) : 200) + pad;
   const minY = (ys.length ? Math.min(...ys) : 0) - pad;
   const maxY = (ys.length ? Math.max(...ys) : 120) + pad;
-  // ACS 1996 standard: 14.4 pt per 40 px bond => 0.36 * exportScale (default 1.5 => 0.54 for crisp readability)
-  const scale = 0.54 * (style.exportScale ?? 1);
+  // ACS 1996 standard scaled cleanly for 54 px canvas bond length
+  const scale = 0.42 * (style.exportScale ?? 1);
   const W = Math.max(60, (maxX - minX) * scale);
   const H = Math.max(60, (maxY - minY) * scale);
   const tx = (x: number) => ((x - minX) * scale).toFixed(2);
