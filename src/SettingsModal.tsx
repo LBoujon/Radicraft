@@ -23,6 +23,7 @@ type DesktopBridge = {
 
 declare global {
   interface Window {
+    radicraftDesktop?: DesktopBridge;
     chemrawDesktop?: DesktopBridge;
   }
 }
@@ -89,7 +90,7 @@ export function SettingsModal(props: Props) {
   } = props;
 
   const [tab, setTab] = useState<SectionTab>('appearance');
-  const bridge = typeof window !== 'undefined' ? window.chemrawDesktop : undefined;
+  const bridge = typeof window !== 'undefined' ? (window.radicraftDesktop ?? window.chemrawDesktop) : undefined;
   const [winState, setWinState] = useState<DesktopWindowState>({
     width: typeof window !== 'undefined' ? window.innerWidth : 1440,
     height: typeof window !== 'undefined' ? window.innerHeight : 920,
@@ -162,7 +163,7 @@ export function SettingsModal(props: Props) {
         <div className="dialog-head">
           <div>
             <span className="eyebrow">PREFERENCIAS DE USUARIO · GUARDADO AUTOMÁTICO</span>
-            <h2>Opciones de ChemRaw</h2>
+            <h2>Opciones de Radicraft</h2>
           </div>
           <button onClick={onClose} title="Cerrar (Esc)">×</button>
         </div>
@@ -179,7 +180,7 @@ export function SettingsModal(props: Props) {
             <div className="settings-grid">
               <div className="settings-card">
                 <div className="settings-card-title">Tema de la interfaz</div>
-                <p className="settings-hint">Se recuerda automáticamente cada vez que abras ChemRaw.</p>
+                <p className="settings-hint">Se recuerda automáticamente cada vez que abras Radicraft.</p>
                 <div className="settings-seg">
                   <button type="button" className={themeMode === 'dark' ? 'active' : ''} onClick={() => onChangeThemeMode('dark')}>🌙 Oscuro</button>
                   <button type="button" className={themeMode === 'light' ? 'active' : ''} onClick={() => onChangeThemeMode('light')}>☀️ Claro</button>
@@ -272,7 +273,7 @@ export function SettingsModal(props: Props) {
                 <>
                   <div className="settings-card">
                     <div className="settings-card-title">Modo de ventana (App de Escritorio)</div>
-                    <p className="settings-hint">El tamaño, posición y modo de ventana se guardan automáticamente al redimensionar o cerrar ChemRaw.</p>
+                    <p className="settings-hint">El tamaño, posición y modo de ventana se guardan automáticamente al redimensionar o cerrar Radicraft.</p>
                     <div className="settings-seg">
                       <button type="button" className={!winState.maximized && !winState.fullScreen ? 'active' : ''} onClick={() => void applyWinMode('normal')}>🗔 Ventana normal</button>
                       <button type="button" className={winState.maximized && !winState.fullScreen ? 'active' : ''} onClick={() => void applyWinMode('maximized')}>🗖 Maximizada</button>
@@ -316,7 +317,7 @@ export function SettingsModal(props: Props) {
               ) : (
                 <div className="settings-card">
                   <div className="settings-card-title">Ejecutando en navegador web</div>
-                  <p className="settings-hint">Los controles de tamaño de ventana nativa, maximizado y &ldquo;siempre encima&rdquo; están activos automáticamente al abrir ChemRaw como aplicación de escritorio en Linux o Windows (<code>chemraw</code>). También puedes pulsar <strong>F11</strong> en tu navegador para pantalla completa.</p>
+                  <p className="settings-hint">Los controles de tamaño de ventana nativa, maximizado y &ldquo;siempre encima&rdquo; están activos automáticamente al abrir Radicraft como aplicación de escritorio en Linux o Windows (<code>radicraft</code>). También puedes pulsar <strong>F11</strong> en tu navegador para pantalla completa.</p>
                 </div>
               )}
             </div>
@@ -328,7 +329,7 @@ export function SettingsModal(props: Props) {
                 <label className="settings-toggle-row">
                   <div>
                     <strong>Restaurar sesión anterior al iniciar</strong>
-                    <span>Reabre automáticamente las pestañas y moléculas en las que estabas trabajando al cerrar ChemRaw.</span>
+                    <span>Reabre automáticamente las pestañas y moléculas en las que estabas trabajando al cerrar Radicraft.</span>
                   </div>
                   <input type="checkbox" checked={restoreSession} onChange={(e) => onChangeRestoreSession(e.target.checked)} />
                 </label>

@@ -1,8 +1,8 @@
 {
-  "name": "chemraw",
+  "name": "radicraft",
   "private": true,
   "version": "1.0.0",
-  "description": "ChemRaw — Libre como un radical. Editor químico open-source 2D/3D para publicaciones, pósters y química computacional.",
+  "description": "Radicraft — Libre como un radical. Editor químico open-source 2D/3D para publicaciones, pósters y química computacional.",
   "author": "LBoujon",
   "type": "module",
   "main": "electron/main.cjs",
@@ -10,13 +10,13 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "desktop:dev": "CHEMRAW_DEV_URL=http://localhost:5173 electron .",
+    "desktop:dev": "RADICRAFT_DEV_URL=http://localhost:5173 electron .",
     "desktop:build:linux": "npm run build && electron-builder --linux AppImage deb",
     "desktop:build:win": "npm run build && electron-builder --win nsis portable"
   },
   "build": {
-    "appId": "org.chemraw.studio",
-    "productName": "ChemRaw",
+    "appId": "org.radicraft.studio",
+    "productName": "Radicraft",
     "directories": {
       "output": "release"
     },
@@ -46,7 +46,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "ChemRaw"
+      "shortcutName": "Radicraft"
     }
   },
   "dependencies": {

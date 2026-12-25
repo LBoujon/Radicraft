@@ -60,7 +60,7 @@ function createWindow() {
     ...(saved.x !== undefined && saved.y !== undefined ? { x: saved.x, y: saved.y } : {}),
     minWidth: 960,
     minHeight: 640,
-    title: 'ChemRaw — Libre como un radical',
+    title: 'Radicraft — Libre como un radical',
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
     autoHideMenuBar: true,
     backgroundColor: '#12151e',
@@ -78,8 +78,9 @@ function createWindow() {
   if (saved.maximized) win.maximize();
   if (saved.fullScreen) win.setFullScreen(true);
 
-  if (process.env.CHEMRAW_DEV_URL) {
-    win.loadURL(process.env.CHEMRAW_DEV_URL);
+  const devUrl = process.env.RADICRAFT_DEV_URL || process.env.CHEMRAW_DEV_URL;
+  if (devUrl) {
+    win.loadURL(devUrl);
   } else {
     win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
   }
@@ -150,9 +151,9 @@ function getWindowStatePayload(win) {
   };
 }
 
-ipcMain.handle('chemraw:get-window-state', () => getWindowStatePayload(mainWin));
+ipcMain.handle('radicraft:get-window-state', () => getWindowStatePayload(mainWin));
 
-ipcMain.handle('chemraw:set-window-size', (_e, { width, height }) => {
+ipcMain.handle('radicraft:set-window-size', (_e, { width, height }) => {
   if (!mainWin || mainWin.isDestroyed()) return null;
   const w = Math.max(960, Math.min(3840, Math.round(Number(width) || 1440)));
   const h = Math.max(640, Math.min(2400, Math.round(Number(height) || 920)));
@@ -164,7 +165,7 @@ ipcMain.handle('chemraw:set-window-size', (_e, { width, height }) => {
   return getWindowStatePayload(mainWin);
 });
 
-ipcMain.handle('chemraw:set-window-mode', (_e, mode) => {
+ipcMain.handle('radicraft:set-window-mode', (_e, mode) => {
   if (!mainWin || mainWin.isDestroyed()) return null;
   if (mode === 'fullscreen') {
     mainWin.setFullScreen(true);
@@ -179,7 +180,7 @@ ipcMain.handle('chemraw:set-window-mode', (_e, mode) => {
   return getWindowStatePayload(mainWin);
 });
 
-ipcMain.handle('chemraw:set-always-on-top', (_e, flag) => {
+ipcMain.handle('radicraft:set-always-on-top', (_e, flag) => {
   if (!mainWin || mainWin.isDestroyed()) return null;
   mainWin.setAlwaysOnTop(Boolean(flag));
   saveWindowState(mainWin);

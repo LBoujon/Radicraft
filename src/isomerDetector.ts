@@ -12,8 +12,8 @@ function drawingToMolfile(d: Drawing): string {
   const expanded = expandSuperatomsForEngine(d);
   const atomIndex = new Map(expanded.atoms.map((a, i) => [a.id, i + 1]));
   const lines = [
-    'ChemRaw',
-    '  ChemRaw Isomer Detector',
+    'Radicraft',
+    '  Radicraft Isomer Detector',
     '',
     `${String(expanded.atoms.length).padStart(3)}${String(expanded.bonds.length).padStart(3)}  0  0  0  0            999 V2000`,
   ];

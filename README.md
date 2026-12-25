@@ -1,35 +1,32 @@
-# ChemRaw — Libre como un radical
+# Radicraft — *Libre como un radical*
 
-## Editor de estructuras químicas 2D/3D open-source (React + TypeScript + Vite + OpenChemLib) listo para publicaciones y pósters.
+**Radicraft** es un estudio de dibujo molecular 2D/3D y química computacional **open-source (MIT)**, minimalista y de calidad editorial, pensado para unir tres mundos sin fricción:
 
-## Características
-- **Calidad editorial (ACS / RSC / Wiley / Pósters)**: hidrógenos implícitos automáticos orientados (`OH`/`HO`, `NH₂`/`H₂N`), cuñas discontinuas ACS graduadas, enlaces dobles centrados/interiores, escala de exportación (`100% ACS`, `150% Diapositiva`, `200% Póster`), colores selectivos y halos Donador/Aceptor.
-- **Dibujo rápido**: selector rectangular, **selector de lazo libre**, **borrador continuo al mantener clic**, cadena zigzag 120°, tirador de rotación libre, alineación horizontal/vertical, calco de imágenes de fondo, superátomos con conectividad exacta (`COOH`, `OMe`, `NO₂`, `Boc`, `Ts`, `Bpin`, `TMS`…) y atajos sobre hover (`C, N, O, F, P, S, B, I, H, L→Cl, R→Br, 1/2/3, +/-, k→=O, Enter, Supr, V, Space`).
-- **Estados excitados y fotoquímica**: flechas `hν`, decaimiento no radiativo (`IC`/`ISC`), transferencia de carga (`CT`/`FRET`), niveles de energía, recuadros Donador/Aceptor, decoradores `δ+`/`δ−`/`M*` y **diagrama de Jablonski editable** en 1 clic.
-- **Química computacional (Gaussian 16 & ORCA 5/6)**: visor 3D MMFF94 + constructor interactivo de inputs `.com` / `.inp` con DFT, D3BJ, SMD/CPCM y bloque **TD-DFT completo** (`nstates`, `root`, singlete/triplete, TDA, NTOs y `DOSOC` para ISC en ORCA).
-- **Importación inteligente (`Ctrl+K`)**: auto-detecta **SMILES**, **InChI**, **InChIKey**, **CAS**, **PubChem CID** o **Nombre** (con autocompletado en vivo) con modo *Añadir al lienzo*, además de archivos `.mol`, `.sdf` multi-molécula, `.cdxml`, `.xyz`, `.cif`, `.pdb` y salidas `.log`/`.out` de Gaussian/ORCA.
-- **Exportación recortada al bounding box**: **SVG sin fondo**, **PDF vectorial completo**, **PNG 600 DPI transparente**, **CDXML**, **MOL/SDF**, **SMILES**, **XYZ** y **Copiar PNG (`Ctrl+Shift+C`)**.
+1. **Dibujo químico de publicación** — Estilos ACS 1996 / RSC / Wiley / Diapositivas, cuñas graduadas, conectividad exacta de superátomos (`COOH`, `OMe`, `NO₂`, `Boc`…), enlaces dativos/coordinados y puentes de hidrógeno, paleta completa de 17 orbitales (`s, p, sp³, σ, π, d, f`) con imán inteligente, ecuaciones **LaTeX vectoriales (`\ce{}`)** y exportación vectorial pura a **SVG, PDF, PNG (600 DPI) y CDXML**.
+2. **Estereoquímica, propiedades y validación** — Espejo en 1 clic para generar enantiómeros, detector automático de isómeros (*homómeros, enantiómeros, diastereómeros, constitucionales*), descriptores CIP (`R/S`, `E/Z`), masa exacta y aductos de espectrometría de masas (`m/z`), `InChI / InChIKey`, nombre IUPAC, `cLogP / TPSA`, validación estructural no intrusiva y numeración automática de compuestos (`1`, `2`, `3`…).
+3. **Química computacional y fotoquímica** — Generador de inputs para **Gaussian 16 (`.com`)** y **ORCA 5/6 (`.inp`)** (Opt, Freq, TD-DFT, NTO, SMD/CPCM, D3BJ), visor 3D MMFF94 + **Z-Matrix** en segundo plano (cancelable con `Esc`), analizador de resultados `.log`/`.out` con espectros **IR y UV-Vis vectoriales**, diagramas de **Jablonski** y generador de **perfiles de energía / coordenada de reacción**.
 
-## Instalación y uso
+---
 
-### 1. Versión web (sin instalar nada)
-Abre directamente `https://lboujon.github.io/drawchem/` (instalable también como PWA desde Chrome/Edge/Brave).
+## Uso inmediato en Web
+Disponible directamente en navegador (PWA offline-ready):
+- **https://lboujon.github.io/drawchem/**
 
-### 2. Windows (instalador `.exe`)
-Descarga `ChemRaw Setup x.x.x.exe` (instalador con acceso directo en escritorio y menú inicio) o la versión portable desde la pestaña **Releases** (o desde **Actions → Build ChemRaw Desktop**).
-
-### 3. Linux (instalación rápida con `git clone`)
+## Instalación nativa en Linux
 ```bash
-git clone https://github.com/LBoujon/drawchem.git
-cd drawchem
-chmod +x install-linux.sh
+git clone git@github.com:LBoujon/drawchem.git radicraft
+cd radicraft
 ./install-linux.sh
 ```
-Esto compila **ChemRaw** y añade el comando `chemraw` y el acceso directo con icono a tu menú de aplicaciones.
+Esto compila **Radicraft** y añade el comando `radicraft` en tu terminal y el lanzador con icono en tu menú de aplicaciones.
 
-### Modo desarrollo web
-```bash
-npm install
-npm run dev
-```
-Abre `http://localhost:5173` en el navegador.
+## Instalación en Windows
+Descarga `Radicraft Setup x.x.x.exe` (instalador NSIS) o el ejecutable portable desde **Releases** / **Actions → Build Radicraft Desktop**.
+
+---
+
+## Citar Radicraft
+Si utilizas **Radicraft** en artículos, tesis, TFG/TFM o material docente, puedes citarlo mediante el archivo [`CITATION.cff`](./CITATION.cff) incluido en el repositorio.
+
+## Licencia
+Distribuido bajo licencia **MIT** ([`LICENSE`](./LICENSE)).

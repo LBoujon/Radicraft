@@ -1,6 +1,6 @@
 {
-  "name": "ChemRaw — Libre como un radical",
-  "short_name": "ChemRaw",
+  "name": "Radicraft — Libre como un radical",
+  "short_name": "Radicraft",
   "description": "Editor de estructuras químicas open-source para publicaciones, pósters, fotoquímica y química computacional.",
   "start_url": "./",
   "display": "standalone",

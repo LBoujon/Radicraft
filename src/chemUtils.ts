@@ -957,7 +957,7 @@ export function buildZMatrix(atoms3D: Atom3D[]): string {
   return `${lines.join('\n')}\n`;
 }
 
-export function buildGaussianCom(atoms3D: Atom3D[], totalCharge = 0, title = 'ChemRaw 3D'): string {
+export function buildGaussianCom(atoms3D: Atom3D[], totalCharge = 0, title = 'Radicraft 3D'): string {
   const multiplicity = calcDefaultMultiplicity(atoms3D, totalCharge);
   const coords = atoms3D
     .map((a) => ` ${a.element.padEnd(2)}  ${a.x.toFixed(6).padStart(12)}  ${a.y.toFixed(6).padStart(12)}  ${a.z.toFixed(6).padStart(12)}`)
@@ -995,7 +995,7 @@ export function coords3DToMolfile(atoms3D: Atom3D[]): string {
   }
   const lines = [
     'Imported 3D',
-    '  ChemRaw Open-Source',
+    '  Radicraft Open-Source',
     '',
     `${String(kept.length).padStart(3)}${String(bonds.length).padStart(3)}  0  0  0  0            999 V2000`,
   ];
@@ -1247,7 +1247,7 @@ export function exportCdxml(drawing: Drawing): string {
 
   return `<?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE CDXML SYSTEM "http://www.cambridgesoft.com/xml/cdxml.dtd" >
-<CDXML CreationProgram="ChemRaw" BondLength="14.40" LineWidth="0.60">
+<CDXML CreationProgram="Radicraft" BondLength="14.40" LineWidth="0.60">
   <page id="1" BoundingBox="0 0 540 720">
     <fragment id="2">
 ${nodesXml}
@@ -1470,6 +1470,13 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
       ops.push(`${tx(ax)} ${ty(ay)} m ${tx(bx)} ${ty(by)} l S`);
       ops.push(`${tx(ax + ox)} ${ty(ay + oy)} m ${tx(bx + ox)} ${ty(by + oy)} l S`);
       ops.push(`${tx(ax - ox)} ${ty(ay - oy)} m ${tx(bx - ox)} ${ty(by - oy)} l S`);
+    } else if (bond.kind === 'dative') {
+      ops.push(`${tx(ax)} ${ty(ay)} m ${tx(bx)} ${ty(by)} l S`);
+      const hLen = 8, hW = 4.2;
+      const hx = bx - ux * hLen, hy = by - uy * hLen;
+      ops.push(`${tx(bx)} ${ty(by)} m ${tx(hx - uy * hW)} ${ty(hy + ux * hW)} l ${tx(hx + uy * hW)} ${ty(hy - ux * hW)} l h f`);
+    } else if (bond.kind === 'hbond') {
+      ops.push(`q [2.5 2.5] 0 d ${tx(ax)} ${ty(ay)} m ${tx(bx)} ${ty(by)} l S Q`);
     } else {
       ops.push(`${tx(ax)} ${ty(ay)} m ${tx(bx)} ${ty(by)} l S`);
     }
@@ -1608,4 +1615,175 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
   }
   pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
   return new TextEncoder().encode(pdf);
+}
+
+export type CompChemOutputAnalysis = {
+  program: 'Gaussian' | 'ORCA' | 'CompChem';
+  converged?: boolean;
+  scfEnergyHartree?: number;
+  zpeHartree?: number;
+  gibbsHartree?: number;
+  homoLumoGapEv?: number;
+  imaginaryCount: number;
+  frequencies: Array<{ freq: number; intensity: number }>;
+  tddftStates: Array<{ label: string; energyEv: number; nm: number; osc: number }>;
+};
+
+export function parseCompChemOutputAnalysis(content: string): CompChemOutputAnalysis {
+  const isOrca = /\* O   R   C   A \*|ORCA TERMINATED NORMALLY|FINAL SINGLE POINT ENERGY/i.test(content);
+  const isGaussian = /Gaussian,\s*Inc|SCF Done:|Normal termination of Gaussian/i.test(content);
+  const program: CompChemOutputAnalysis['program'] = isOrca ? 'ORCA' : isGaussian ? 'Gaussian' : 'CompChem';
+
+  let converged: boolean | undefined;
+  if (/Normal termination of Gaussian|ORCA TERMINATED NORMALLY/i.test(content)) converged = true;
+  else if (/Error termination|ORCA finished by error/i.test(content)) converged = false;
+
+  let scfEnergyHartree: number | undefined;
+  if (isOrca) {
+    const matches = [...content.matchAll(/FINAL SINGLE POINT ENERGY\s+(-?\d+\.\d+)/g)];
+    if (matches.length) scfEnergyHartree = Number(matches[matches.length - 1][1]);
+  }
+  if (scfEnergyHartree === undefined) {
+    const matches = [...content.matchAll(/SCF Done:\s+E\([^)]+\)\s*=\s*(-?\d+\.\d+)/g)];
+    if (matches.length) scfEnergyHartree = Number(matches[matches.length - 1][1]);
+  }
+
+  let zpeHartree: number | undefined;
+  let gibbsHartree: number | undefined;
+  const gGibbs = content.match(/Sum of electronic and thermal Free Energies=\s*(-?\d+\.\d+)/);
+  if (gGibbs) gibbsHartree = Number(gGibbs[1]);
+  const oGibbs = content.match(/Final Gibbs free energy\s*\.+\s*(-?\d+\.\d+)/i);
+  if (oGibbs) gibbsHartree = Number(oGibbs[1]);
+  const gZpe = content.match(/Sum of electronic and zero-point Energies=\s*(-?\d+\.\d+)/);
+  if (gZpe) zpeHartree = Number(gZpe[1]);
+  const oZpe = content.match(/Zero point energy\s*\.+\s*(-?\d+\.\d+)/i);
+  if (oZpe) zpeHartree = Number(oZpe[1]);
+
+  // HOMO-LUMO gap (Gaussian Alpha occ / virt)
+  let homoLumoGapEv: number | undefined;
+  const occMatches = [...content.matchAll(/Alpha\s+occ\.\s+eigenvalues\s+--\s+([^\n]+)/g)];
+  const virtMatches = [...content.matchAll(/Alpha\s+virt\.\s+eigenvalues\s+--\s+([^\n]+)/g)];
+  if (occMatches.length && virtMatches.length) {
+    const lastOccNums = occMatches[occMatches.length - 1][1].trim().split(/\s+/).map(Number).filter(Number.isFinite);
+    const firstVirtNums = virtMatches[0][1].trim().split(/\s+/).map(Number).filter(Number.isFinite);
+    if (lastOccNums.length && firstVirtNums.length) {
+      const gapEh = firstVirtNums[0] - lastOccNums[lastOccNums.length - 1];
+      if (gapEh > 0 && gapEh < 2) homoLumoGapEv = gapEh * 27.211386;
+    }
+  }
+
+  // Frequencies + IR intensities
+  const frequencies: Array<{ freq: number; intensity: number }> = [];
+  if (isGaussian) {
+    const lines = content.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i += 1) {
+      if (/^\s*Frequencies --/.test(lines[i])) {
+        const fs = lines[i].replace(/^\s*Frequencies --/, '').trim().split(/\s+/).map(Number).filter(Number.isFinite);
+        let ints: number[] = [];
+        for (let k = i + 1; k < Math.min(lines.length, i + 6); k += 1) {
+          if (/^\s*IR Inten\s+--/.test(lines[k])) {
+            ints = lines[k].replace(/^\s*IR Inten\s+--/, '').trim().split(/\s+/).map(Number).filter(Number.isFinite);
+            break;
+          }
+        }
+        fs.forEach((f, idx) => frequencies.push({ freq: f, intensity: ints[idx] ?? 10 }));
+      }
+    }
+  } else if (isOrca) {
+    const irBlock = content.match(/IR SPECTRUM[\s\S]*?-+\s*\n([\s\S]*?)(?:\n\s*\n|The first frequency)/);
+    if (irBlock) {
+      for (const line of irBlock[1].split(/\r?\n/)) {
+        const m = line.match(/^\s*\d+:\s+(-?\d+\.\d+)\s+\d+\.\d+\s+(\d+\.\d+)/);
+        if (m) frequencies.push({ freq: Number(m[1]), intensity: Number(m[2]) });
+      }
+    }
+    if (!frequencies.length) {
+      const vibBlock = content.match(/VIBRATIONAL FREQUENCIES[\s\S]*?-+\s*\n([\s\S]*?)\n\s*\n/);
+      if (vibBlock) {
+        for (const line of vibBlock[1].split(/\r?\n/)) {
+          const m = line.match(/^\s*\d+:\s+(-?\d+\.\d+)\s+cm\*\*-1/);
+          if (m && Math.abs(Number(m[1])) > 0.5) frequencies.push({ freq: Number(m[1]), intensity: 10 });
+        }
+      }
+    }
+  }
+  const imaginaryCount = frequencies.filter((f) => f.freq < -5).length;
+
+  // TD-DFT Excited states
+  const tddftStates: Array<{ label: string; energyEv: number; nm: number; osc: number }> = [];
+  if (isGaussian) {
+    for (const m of content.matchAll(/Excited State\s+(\d+):\s+([^\s]+)\s+(\d+\.\d+)\s+eV\s+(\d+\.\d+)\s+nm\s+f=(\d+\.\d+)/g)) {
+      tddftStates.push({
+        label: `S${m[1]} (${m[2].split('-')[0]})`,
+        energyEv: Number(m[3]),
+        nm: Number(m[4]),
+        osc: Number(m[5]),
+      });
+    }
+  } else if (isOrca) {
+    const absBlock = content.match(/ABSORPTION SPECTRUM VIA TRANSITION ELECTRIC DIPOLE MOMENTS[\s\S]*?-+\s*\n([\s\S]*?)\n\s*\n/);
+    if (absBlock) {
+      for (const line of absBlock[1].split(/\r?\n/)) {
+        // ORCA 5/6 formats: state  energy(cm-1)  wavelength(nm)  fosc ... OR state energy(eV) ...
+        const m = line.match(/^\s*(\d+(?:-\d+[A-Z])?)\s+(\d+\.\d+)\s+(\d+\.\d+)\s+(\d+\.\d+)/);
+        if (m) {
+          const v1 = Number(m[2]);
+          const v2 = Number(m[3]);
+          const osc = Number(m[4]);
+          // v1 > 100 => cm-1 & v2 = nm; else v1 = eV & v2 = nm
+          const nm = v1 > 100 ? v2 : v2 > 50 ? v2 : 1239.8419 / Math.max(0.01, v1);
+          const energyEv = 1239.8419 / Math.max(1, nm);
+          tddftStates.push({ label: `S${tddftStates.length + 1}`, energyEv, nm, osc });
+        }
+      }
+    }
+  }
+
+  return {
+    program,
+    converged,
+    scfEnergyHartree,
+    zpeHartree,
+    gibbsHartree,
+    homoLumoGapEv,
+    imaginaryCount,
+    frequencies,
+    tddftStates,
+  };
+}
+
+export function calcMsAdducts(exactMass: number) {
+  if (!Number.isFinite(exactMass) || exactMass <= 0) return null;
+  const PROTON = 1.007276;
+  const NA = 22.989218;
+  return {
+    mhPlus: exactMass + PROTON,
+    mNaPlus: exactMass + NA,
+    mhMinus: Math.max(0, exactMass - PROTON),
+  };
+}
+
+export function validateDrawingStructure(drawing: Drawing, invalidValenceIds: string[]): string[] {
+  const warnings: string[] = [];
+  if (invalidValenceIds.length > 0) {
+    warnings.push(`${invalidValenceIds.length} átomo(s) con valencia inusual`);
+  }
+  let overlaps = 0;
+  for (let i = 0; i < drawing.atoms.length; i += 1) {
+    for (let j = i + 1; j < drawing.atoms.length; j += 1) {
+      if (Math.hypot(drawing.atoms[i].x - drawing.atoms[j].x, drawing.atoms[i].y - drawing.atoms[j].y) < 11) {
+        overlaps += 1;
+      }
+    }
+  }
+  if (overlaps > 0) warnings.push(`${overlaps} par(es) de átomos superpuestos`);
+  const seenEdges = new Set<string>();
+  let dupBonds = 0;
+  for (const b of drawing.bonds) {
+    const key = [b.a, b.b].sort().join(':');
+    if (seenEdges.has(key)) dupBonds += 1;
+    else seenEdges.add(key);
+  }
+  if (dupBonds > 0) warnings.push(`${dupBonds} enlace(s) duplicado(s)`);
+  return warnings;
 }

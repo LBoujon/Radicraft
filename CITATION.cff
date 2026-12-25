@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use Radicraft in your research, teaching, or publications, please cite it using this metadata."
+title: "Radicraft: Open-Source 2D/3D Chemical Editor & Computational Chemistry Studio"
+version: 1.0.0
+date-released: 2026-12-25
+license: MIT
+type: software
+authors:
+  - family-names: "Boujon"
+    given-names: "Lucas"
+    alias: "LBoujon"
+repository-code: "https://github.com/LBoujon/drawchem"
+url: "https://lboujon.github.io/drawchem/"
+keywords:
+  - chemistry
+  - organic-chemistry
+  - computational-chemistry
+  - photochemistry
+  - gaussian
+  - orca
+  - chemical-editor
+  - open-source

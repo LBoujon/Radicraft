@@ -1,4 +1,4 @@
-name: Deploy ChemRaw to GitHub Pages
+name: Deploy Radicraft to GitHub Pages
 
 on:
   push:

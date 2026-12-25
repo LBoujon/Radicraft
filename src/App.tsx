@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import * as OCL from 'openchemlib';
 import {
-  type Atom, type Atom3D, type Bond, type DocumentStyle, type Drawing, type Note, type NoteKind,
-  GROUP_DEFINITIONS, RING_LIBRARY, buildExpandedGroupSubstructure, buildTemplateFromSmiles, calcElementalAnalysis, calcPhysChemProperties,
+  type Atom, type Atom3D, type Bond, type CompChemOutputAnalysis, type DocumentStyle, type Drawing, type Note, type NoteKind,
+  GROUP_DEFINITIONS, RING_LIBRARY, buildExpandedGroupSubstructure, buildTemplateFromSmiles, calcElementalAnalysis, calcMsAdducts, calcPhysChemProperties,
   coords3DToMolfile, detectImportKind, expandSuperatomsForEngine, exportCdxml, findBondRingCentroid,
   generateVectorPdf, getAtomDisplayInfo, getDecoratorOffset, normalizeGroupKey, parseCdxml, parseCifToMolfile,
-  parseCompChemOutputTo3D, parsePdbToMolfile, parseSdfMulti, parseXyzToMolfile,
+  parseCompChemOutputAnalysis, parseCompChemOutputTo3D, parsePdbToMolfile, parseSdfMulti, parseXyzToMolfile, validateDrawingStructure,
 } from './chemUtils';
 import { Viewer3DModal } from './Viewer3DModal';
 import { CompChemModal } from './CompChemModal';
+import { CompChemResultsModal } from './CompChemResultsModal';
+import { EnergyProfileModal, type EnergyStatePoint } from './EnergyProfileModal';
 import { QuickImportModal } from './QuickImportModal';
 import { ColorPickerRow } from './ColorPickerRow';
 import { LatexModal } from './LatexModal';
@@ -20,7 +22,7 @@ import { detectIsomerRelation } from './isomerDetector';
 import { ORBITAL_KIND_SET, ORBITAL_TOOLS, renderOrbitalSvg, renderOrbitalToolIcon } from './orbitalRenderer';
 
 type Tool =
-  | 'select' | 'lasso' | 'pan' | 'bond' | 'double' | 'triple' | 'wedge' | 'hash' | 'wavy' | 'aromatic'
+  | 'select' | 'lasso' | 'pan' | 'bond' | 'double' | 'triple' | 'wedge' | 'hash' | 'wavy' | 'aromatic' | 'dative' | 'hbond'
   | 'ring' | 'atom' | 'chain' | 'text' | 'latex' | 'arrow' | 'equilibrium' | 'retro'
   | 'hv_arrow' | 'nonrad_arrow' | 'dashed_arrow' | 'energy_level' | 'highlight_box'
   | 'curved' | 'fishhook' | 'plus' | 'bracket' | 'polymer' | 'erase' | 'cip'
@@ -32,7 +34,13 @@ type Tool =
   | 'orbital_lobe' | 'orbital_lobe_empty' | 'orbital_pi'
   | 'orbital_dz2' | 'orbital_dx2y2' | 'orbital_dxy'
   | 'orbital_fz3' | 'orbital_fxyz';
-type RingTemplate = { name: string; n: number; el: string; aromatic?: boolean; fused?: boolean; special?: 'chair' | 'indole' | 'biphenyl' | 'anthracene' | 'quinoline' | 'coumarin'; smiles?: string };
+type CustomTemplateData = {
+  id: string;
+  name: string;
+  atoms: Array<{ dx: number; dy: number; element: string; charge?: number }>;
+  bonds: Array<[number, number, string]>;
+};
+type RingTemplate = { name: string; n: number; el: string; aromatic?: boolean; fused?: boolean; special?: 'chair' | 'indole' | 'biphenyl' | 'anthracene' | 'quinoline' | 'coumarin'; smiles?: string; custom?: CustomTemplateData };
 type DocTab = { id: string; name: string; drawing: Drawing };
 
 const initialDrawing: Drawing = {
@@ -91,7 +99,7 @@ const ringTemplates: RingTemplate[] = [
 ];
 const toolGroups: { title: string; tools: { id: Tool; label: string; icon: string }[] }[] = [
   { title: 'SELECCIÓN', tools: [{ id: 'select', label: 'Seleccionar', icon: 'cursor' }, { id: 'erase', label: 'Borrar', icon: 'eraser' }] },
-  { title: 'ENLACES', tools: [{ id: 'bond', label: 'Enlace sencillo', icon: 'bond' }, { id: 'double', label: 'Enlace doble', icon: 'double' }, { id: 'triple', label: 'Enlace triple', icon: 'triple' }, { id: 'wedge', label: 'Cuña sólida', icon: 'wedge' }, { id: 'hash', label: 'Cuña discontinua', icon: 'hash' }, { id: 'wavy', label: 'Enlace ondulado', icon: 'wavy' }, { id: 'aromatic', label: 'Aromático', icon: 'aromatic' }] },
+  { title: 'ENLACES', tools: [{ id: 'bond', label: 'Enlace sencillo', icon: 'bond' }, { id: 'double', label: 'Enlace doble', icon: 'double' }, { id: 'triple', label: 'Enlace triple', icon: 'triple' }, { id: 'wedge', label: 'Cuña sólida', icon: 'wedge' }, { id: 'hash', label: 'Cuña discontinua', icon: 'hash' }, { id: 'wavy', label: 'Enlace ondulado', icon: 'wavy' }, { id: 'aromatic', label: 'Aromático', icon: 'aromatic' }, { id: 'dative', label: 'Enlace coordinado / dativo (→)', icon: 'dative' }, { id: 'hbond', label: 'Puente de H / interacción no covalente (⋯)', icon: 'hbond' }] },
 ];
 const atomicMass: Record<string, number> = { C: 12, H: 1.007825, N: 14.003074, O: 15.994915, F: 18.998403, Cl: 34.968853, Br: 78.918338, I: 126.904468, S: 31.972071, P: 30.973762, B: 11.009305, Si: 27.976927 };
 const valence: Record<string, number> = { C: 4, N: 3, O: 2, F: 1, Cl: 1, Br: 1, I: 1, S: 2, P: 3, B: 3, Si: 4, H: 1 };
@@ -172,6 +180,8 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
     bond: <path d="m5 17 14-10"/>, double: <><path d="m4 14 14-9M6 19l14-9"/></>, triple: <><path d="m4 12 14-9M5 17l15-9M7 21l14-9"/></>,
     wedge: <path d="m5 17 14-10" strokeWidth="6"/>, hash: <><path d="m5 17 14-10"/>{[0, 1, 2, 3].map((n) => <path key={n} d={`M${8 + n * 2} ${15 - n * 1.43}l1.2 1.5`}/>)}</>,
     wavy: <path d="M4 16c3-8 5 8 8 0s5 8 8-1"/>, aromatic: <><path d="m5 17 14-10"/><circle cx="12" cy="12" r="7" strokeDasharray="2 2"/></>,
+    dative: <><path d="m4 17 15-10"/><path d="m14 6 5 1-2 5"/></>,
+    hbond: <path d="m4 17 16-10" strokeDasharray="2.2 3.2" strokeLinecap="round"/>,
     ring: <><path d="m12 3 8 5v8l-8 5-8-5V8z"/><path d="m12 3v18" opacity=".35"/></>, atom: <><circle cx="12" cy="12" r="8"/><path d="M12 8v8m-4-4h8"/></>, text: <><path d="M4 6V4h16v2M12 4v16m-4 0h8"/></>,
     arrow: <><path d="M3 12h18M16 7l5 5-5 5"/></>,
     hv_arrow: <><path d="M3 15h18M16 10l5 5-5 5"/><text x="11" y="9" textAnchor="middle" fontSize="8" fill="currentColor" stroke="none" fontWeight="700">hν</text></>,
@@ -335,13 +345,13 @@ function kekulizeAromatic(drawing: Drawing): Drawing {
 }
 function molfileOf(drawing: Drawing, includeAtomMap = false) {
   const atomIndex = new Map(drawing.atoms.map((atom, i) => [atom.id, i + 1]));
-  const lines = ['ChemRaw', '  ChemRaw Open-Source', '', `${drawing.atoms.length.toString().padStart(3)}${drawing.bonds.length.toString().padStart(3)}  0  0  0  0            999 V2000`];
+  const lines = ['Radicraft', '  Radicraft Open-Source', '', `${drawing.atoms.length.toString().padStart(3)}${drawing.bonds.length.toString().padStart(3)}  0  0  0  0            999 V2000`];
   drawing.atoms.forEach((a, idx) => {
     const safeEl = includeAtomMap && !(a.element in atomicMass) ? 'C' : a.element.slice(0, 3);
     const mapCol = includeAtomMap ? String(idx + 1).padStart(3) : '  0';
     lines.push(`${(a.x / 40).toFixed(4).padStart(10)}${(-a.y / 40).toFixed(4).padStart(10)}${'0.0000'.padStart(10)} ${safeEl.padEnd(3)} 0  0  0  0  0  0  0  0  0${mapCol}  0  0`);
   });
-  const orders: Record<string, number> = { single: 1, double: 2, triple: 3, aromatic: 4, wedge: 1, hash: 1, wavy: 1 };
+  const orders: Record<string, number> = { single: 1, double: 2, triple: 3, aromatic: 4, wedge: 1, hash: 1, wavy: 1, dative: 1, hbond: 1 };
   drawing.bonds.forEach((b) => lines.push(`${String(atomIndex.get(b.a) ?? 1).padStart(3)}${String(atomIndex.get(b.b) ?? 1).padStart(3)}${String(orders[b.kind] ?? 1).padStart(3)}  0  0  0  0`));
   const charged = drawing.atoms.filter((a) => a.charge && a.charge !== 0);
   for (let i = 0; i < charged.length; i += 8) {
@@ -373,7 +383,8 @@ function ensureOclResources(): Promise<void> {
 }
 
 const STORAGE_KEY = 'molecula-studio-tabs-v1';
-const USER_PREFS_KEY = 'chemraw-user-prefs-v1';
+const USER_PREFS_KEY = 'radicraft-user-prefs-v1';
+const CUSTOM_TEMPLATES_KEY = 'radicraft-custom-templates-v1';
 
 const DEFAULT_OPEN_SECTIONS = {
   select: true,
@@ -431,7 +442,7 @@ function loadUserPrefs(): StoredUserPrefs {
     autoLookupIupac: true,
   };
   try {
-    const raw = localStorage.getItem(USER_PREFS_KEY);
+    const raw = localStorage.getItem(USER_PREFS_KEY) ?? localStorage.getItem('chemraw-user-prefs-v1');
     if (!raw) return defaults;
     const p = JSON.parse(raw) as Partial<StoredUserPrefs>;
     return {
@@ -524,10 +535,13 @@ export default function App() {
   const [styleMenuOpen, setStyleMenuOpen] = useState(false);
   const [stylePanelOpen, setStylePanelOpen] = useState(false);
   const [canvasHeaderOpen, setCanvasHeaderOpen] = useState<boolean>(() => {
-    try { return localStorage.getItem('chemraw-canvas-header-open') !== '0'; } catch { return true; }
+    try {
+      const v = localStorage.getItem('radicraft-canvas-header-open') ?? localStorage.getItem('chemraw-canvas-header-open');
+      return v !== '0';
+    } catch { return true; }
   });
   useEffect(() => {
-    try { localStorage.setItem('chemraw-canvas-header-open', canvasHeaderOpen ? '1' : '0'); } catch { /* ignore */ }
+    try { localStorage.setItem('radicraft-canvas-header-open', canvasHeaderOpen ? '1' : '0'); } catch { /* ignore */ }
   }, [canvasHeaderOpen]);
   const styleSnapshotRef = useRef<DocumentStyle | null>(null);
   const styleSelectorRef = useRef<HTMLDivElement>(null);
@@ -593,6 +607,23 @@ export default function App() {
   const [notice, setNotice] = useState('');
   const [viewer3D, setViewer3D] = useState<{ atoms: Atom3D[]; xyzText: string; totalCharge: number } | null>(null);
   const [compChemData, setCompChemData] = useState<{ atoms: Atom3D[]; totalCharge: number } | null>(null);
+  const [compChemResults, setCompChemResults] = useState<{ filename: string; analysis: CompChemOutputAnalysis } | null>(null);
+  const [energyProfileOpen, setEnergyProfileOpen] = useState(false);
+  const [customTemplates, setCustomTemplates] = useState<CustomTemplateData[]>(() => {
+    try {
+      const raw = localStorage.getItem(CUSTOM_TEMPLATES_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as CustomTemplateData[];
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch { /* ignore */ }
+    return [];
+  });
+  useEffect(() => {
+    try { localStorage.setItem(CUSTOM_TEMPLATES_KEY, JSON.stringify(customTemplates)); } catch { /* ignore */ }
+  }, [customTemplates]);
+  const [iupacName, setIupacName] = useState<{ smiles: string; value: string; inchiKey: string; loading: boolean }>({ smiles: '', value: '', inchiKey: '', loading: false });
+  const iupacCacheRef = useRef<Map<string, { name: string; inchiKey: string }>>(new Map());
   const [calcBusy, setCalcBusy] = useState<{ label: string } | null>(null);
   const conformerWorkerRef = useRef<Worker | null>(null);
   const cancelConformerCalc = useCallback(() => {
@@ -623,8 +654,6 @@ export default function App() {
   const [scaleInput, setScaleInput] = useState('125');
   const [activeColor, setActiveColor] = useState('');
   const [activeHalo, setActiveHalo] = useState('');
-  const [iupacName, setIupacName] = useState<{ smiles: string; value: string; loading: boolean }>({ smiles: '', value: '', loading: false });
-  const iupacCacheRef = useRef<Map<string, string>>(new Map());
   const [openSections, setOpenSections] = useState(initialPrefs.openSections);
   const [ringSearch, setRingSearch] = useState('');
   const [openRingCats, setOpenRingCats] = useState<Record<string, boolean>>({});
@@ -793,30 +822,32 @@ export default function App() {
     return detectIsomerRelation(comps[0], comps[1]);
   }, [selectionAtoms, drawing.atoms, drawing.bonds]);
 
-  // Automatic IUPAC name lookup (PubChem -> NCI Cactus fallback) with debounce & in-memory cache
+  // Automatic IUPAC name + InChIKey lookup (PubChem -> NCI Cactus fallback) with debounce & in-memory cache
   useEffect(() => {
     const smi = autoLookupIupac && showMolecularAnalysis ? activeCanonicalSmiles.trim() : '';
     if (!smi) {
-      setIupacName({ smiles: '', value: '', loading: false });
+      setIupacName({ smiles: '', value: '', inchiKey: '', loading: false });
       return;
     }
     const cached = iupacCacheRef.current.get(smi);
     if (cached !== undefined) {
-      setIupacName({ smiles: smi, value: cached, loading: false });
+      setIupacName({ smiles: smi, value: cached.name, inchiKey: cached.inchiKey, loading: false });
       return;
     }
     const controller = new AbortController();
-    setIupacName({ smiles: smi, value: '', loading: true });
+    setIupacName({ smiles: smi, value: '', inchiKey: '', loading: true });
     const timer = window.setTimeout(async () => {
       let found = '';
+      let foundKey = '';
       try {
         const resp = await fetch(
-          `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/smiles/${encodeURIComponent(smi)}/property/IUPACName/JSON`,
+          `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/smiles/${encodeURIComponent(smi)}/property/IUPACName,InChIKey/JSON`,
           { signal: controller.signal },
         );
         if (resp.ok) {
-          const data = await resp.json() as { PropertyTable?: { Properties?: Array<{ IUPACName?: string }> } };
+          const data = await resp.json() as { PropertyTable?: { Properties?: Array<{ IUPACName?: string; InChIKey?: string }> } };
           found = data.PropertyTable?.Properties?.[0]?.IUPACName?.trim() ?? '';
+          foundKey = data.PropertyTable?.Properties?.[0]?.InChIKey?.trim() ?? '';
         }
       } catch { /* fallback below */ }
       if (!found && !controller.signal.aborted) {
@@ -832,18 +863,20 @@ export default function App() {
         } catch { /* ignore */ }
       }
       if (!controller.signal.aborted) {
-        iupacCacheRef.current.set(smi, found);
-        setIupacName({ smiles: smi, value: found, loading: false });
+        iupacCacheRef.current.set(smi, { name: found, inchiKey: foundKey });
+        setIupacName({ smiles: smi, value: found, inchiKey: foundKey, loading: false });
       }
     }, 450);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [showMolecularAnalysis, activeCanonicalSmiles]);
+  }, [autoLookupIupac, showMolecularAnalysis, activeCanonicalSmiles]);
   const activeCalc = useMemo(() => selectionAtoms.length ? calcFormula(selectionDrawing.atoms, selectionDrawing.bonds) : fallbackProperties, [selectionAtoms.length, selectionDrawing, fallbackProperties]);
   const elementalAnalysis = useMemo(() => calcElementalAnalysis(activeCalc.counts), [activeCalc.counts]);
   const physChem = useMemo(() => calcPhysChemProperties(selectionAtoms.length ? selectionEngine : engineMolecule), [selectionAtoms.length, selectionEngine, engineMolecule]);
+  const msAdducts = useMemo(() => calcMsAdducts(activeExactMass), [activeExactMass]);
+  const structureWarnings = useMemo(() => validateDrawingStructure(drawing, fallbackProperties.invalid), [drawing, fallbackProperties.invalid]);
   const selectedExpandableAtom = useMemo(() => {
     if (selected.length !== 1) return null;
     const atom = atomMap.get(selected[0]);
@@ -1024,6 +1057,23 @@ export default function App() {
     };
   };
   const makeRingGeometry = (template: RingTemplate, p: { x: number; y: number }, freePlace = false) => {
+    if (template.custom) {
+      const centerPt = (!freePlace && gridMode === 'hex') ? snapToHexPoint(p, 'center', 30) : p;
+      const totalAngle = ringAngle + (gridMode === 'hex' && !freePlace ? gridAngle : 0);
+      const rad = (totalAngle * Math.PI) / 180;
+      const cos = Math.cos(rad), sin = Math.sin(rad);
+      const atoms: Atom[] = template.custom.atoms.map((a) => ({
+        id: id(),
+        x: centerPt.x + a.dx * cos - a.dy * sin,
+        y: centerPt.y + a.dx * sin + a.dy * cos,
+        element: a.element,
+        ...(a.charge ? { charge: a.charge } : {}),
+      }));
+      const bonds: Bond[] = template.custom.bonds
+        .filter(([i, j]) => atoms[i] && atoms[j])
+        .map(([i, j, kind]) => ({ id: id(), a: atoms[i].id, b: atoms[j].id, kind }));
+      return freePlace ? { atoms, bonds } : snapGeomToExistingAtoms({ atoms, bonds }, 24);
+    }
     // Magnetic edge fusion for simple polygons when hovering near an existing bond
     if (!freePlace && !template.smiles && !template.special && !template.fused && drawing.bonds.length > 0) {
       const snapBond = findSnapBond(p, 30);
@@ -1454,7 +1504,7 @@ export default function App() {
       (event.currentTarget as SVGElement).setPointerCapture?.(event.pointerId);
       return;
     }
-    const bondTools = ['bond', 'double', 'triple', 'wedge', 'hash', 'wavy', 'aromatic'];
+    const bondTools = ['bond', 'double', 'triple', 'wedge', 'hash', 'wavy', 'aromatic', 'dative', 'hbond'];
     if (tool === 'atom' && atom) {
       event.stopPropagation();
       bondDrag.current = { startId: atom.id, start: { x: atom.x, y: atom.y }, intent: 'atom', endpointElement: element, shiftKey: event.shiftKey };
@@ -2065,6 +2115,135 @@ export default function App() {
     });
     setSelected([...copies.map((a) => a.id), ...noteCopies.map((n) => n.id)]);
   }, [commit, drawing, selected]);
+  const saveSelectionAsCustomTemplate = () => {
+    const srcAtoms = selected.some((sid) => atomMap.has(sid))
+      ? drawing.atoms.filter((a) => selected.includes(a.id))
+      : drawing.atoms;
+    if (!srcAtoms.length) { setNotice('Dibuja o selecciona una estructura para guardarla como plantilla'); return; }
+    const name = window.prompt('Nombre para tu plantilla personalizada:', activeTab.name || 'Mi plantilla')?.trim();
+    if (!name) return;
+    const srcIds = new Set(srcAtoms.map((a) => a.id));
+    const idxMap = new Map(srcAtoms.map((a, i) => [a.id, i]));
+    const cx = srcAtoms.reduce((s, a) => s + a.x, 0) / srcAtoms.length;
+    const cy = srcAtoms.reduce((s, a) => s + a.y, 0) / srcAtoms.length;
+    const tpl: CustomTemplateData = {
+      id: id(),
+      name,
+      atoms: srcAtoms.map((a) => ({ dx: a.x - cx, dy: a.y - cy, element: a.element, ...(a.charge ? { charge: a.charge } : {}) })),
+      bonds: drawing.bonds
+        .filter((b) => srcIds.has(b.a) && srcIds.has(b.b))
+        .map((b) => [idxMap.get(b.a)!, idxMap.get(b.b)!, b.kind]),
+    };
+    setCustomTemplates((prev) => [...prev, tpl]);
+    setNotice(`Plantilla "${name}" guardada en Mis plantillas`);
+  };
+  const autoNumberCompounds = () => {
+    if (!drawing.atoms.length) return;
+    const adj = new Map<string, string[]>(drawing.atoms.map((a) => [a.id, []]));
+    drawing.bonds.forEach((b) => { adj.get(b.a)?.push(b.b); adj.get(b.b)?.push(b.a); });
+    const seen = new Set<string>();
+    const comps: Array<{ cx: number; maxY: number; minY: number }> = [];
+    for (const a of drawing.atoms) {
+      if (seen.has(a.id)) continue;
+      const comp: Atom[] = [];
+      const q = [a.id];
+      seen.add(a.id);
+      while (q.length) {
+        const cur = q.pop()!;
+        const found = atomMap.get(cur);
+        if (found) comp.push(found);
+        for (const nb of adj.get(cur) ?? []) {
+          if (!seen.has(nb)) { seen.add(nb); q.push(nb); }
+        }
+      }
+      if (comp.length) {
+        comps.push({
+          cx: (Math.min(...comp.map((at) => at.x)) + Math.max(...comp.map((at) => at.x))) / 2,
+          minY: Math.min(...comp.map((at) => at.y)),
+          maxY: Math.max(...comp.map((at) => at.y)),
+        });
+      }
+    }
+    comps.sort((a, b) => (Math.abs(a.minY - b.minY) > 90 ? a.minY - b.minY : a.cx - b.cx));
+    const numNotes: Note[] = comps.map((c, idx) => ({
+      id: id(),
+      x: c.cx,
+      y: c.maxY + 34,
+      kind: 'text',
+      text: String(idx + 1),
+      fontSize: 15,
+      bold: true,
+      textAlign: 'middle',
+    }));
+    commit({ ...drawing, notes: [...drawing.notes, ...numNotes] });
+    setNotice(`Numerados ${comps.length} compuesto(s) automáticamente`);
+  };
+  const insertEnergyProfile = (states: EnergyStatePoint[], unit: string, color: string) => {
+    if (states.length < 2) return;
+    const baseX = 180;
+    const baseY = 390;
+    const spanX = 120;
+    const energies = states.map((s) => s.energy);
+    const minE = Math.min(...energies, 0);
+    const maxE = Math.max(...energies, 1);
+    const spanE = Math.max(1, maxE - minE);
+    const mapY = (e: number) => baseY - ((e - minE) / spanE) * 210;
+    const newNotes: Note[] = [];
+    states.forEach((st, idx) => {
+      const cx = baseX + idx * spanX;
+      const cy = mapY(st.energy);
+      newNotes.push({
+        id: id(),
+        x: cx,
+        y: cy,
+        kind: 'energy_level',
+        length: 58,
+        color,
+        text: '',
+      });
+      newNotes.push({
+        id: id(),
+        x: cx,
+        y: cy - 14,
+        kind: 'text',
+        text: `${st.energy > 0 ? `+${st.energy.toFixed(1)}` : st.energy.toFixed(1)} ${unit}`,
+        fontSize: 12,
+        bold: true,
+        textAlign: 'middle',
+        color,
+      });
+      newNotes.push({
+        id: id(),
+        x: cx,
+        y: cy + 20,
+        kind: 'text',
+        text: st.label,
+        fontSize: 13,
+        bold: Boolean(st.isTS),
+        textAlign: 'middle',
+      });
+      if (idx < states.length - 1) {
+        const nx = baseX + (idx + 1) * spanX;
+        const ny = mapY(states[idx + 1].energy);
+        const mx = (cx + nx) / 2;
+        const my = (cy + ny) / 2;
+        const dist = Math.max(24, Math.hypot(nx - cx - 58, ny - cy));
+        const ang = Math.round((Math.atan2(ny - cy, nx - cx - 58) * 180) / Math.PI);
+        newNotes.push({
+          id: id(),
+          x: mx,
+          y: my,
+          kind: 'dashed_arrow',
+          length: dist,
+          angle: ang,
+          color,
+        });
+      }
+    });
+    commit({ ...drawing, notes: [...drawing.notes, ...newNotes] });
+    setEnergyProfileOpen(false);
+    setNotice(`Perfil de energía (${states.length} estados) insertado en el lienzo`);
+  };
   const insertJablonskiDiagram = () => {
     const baseX = drawing.atoms.length ? Math.max(...drawing.atoms.map((a) => a.x)) + 170 : 420;
     const baseY = 330;
@@ -2716,6 +2895,12 @@ export default function App() {
         const mol = OCL.Molecule.fromMolfile(coords3DToMolfile(atoms3D));
         readCall(mol, 'inventCoordinates', [{ keepHydrogens: false, seed: 1 }]);
         imported = kekulizeAromatic(drawingFromMolecule(mol));
+        if (name.endsWith('.log') || name.endsWith('.out')) {
+          const analysis = parseCompChemOutputAnalysis(text);
+          if (analysis.scfEnergyHartree !== undefined || analysis.frequencies.length > 0 || analysis.tddftStates.length > 0) {
+            setCompChemResults({ filename: file.name, analysis });
+          }
+        }
       } else {
         imported = kekulizeAromatic(drawingFromMolecule(OCL.Molecule.fromMolfile(text)));
       }
@@ -3064,7 +3249,12 @@ export default function App() {
         const next = tool === 'triple' ? 'triple' : tool === 'double' ? 'double' : bond.kind === 'single' ? 'double' : bond.kind === 'double' ? 'triple' : 'single';
         commit({ ...drawing, bonds: drawing.bonds.map((b) => b.id === bond.id ? { ...b, kind: next } : b) }); setSelected([bond.id]); return;
       }
-      if (['wedge', 'hash', 'wavy', 'aromatic'].includes(tool)) {
+      if (['wedge', 'hash', 'wavy', 'aromatic', 'dative', 'hbond'].includes(tool)) {
+        if (tool === 'dative' && bond.kind === 'dative') {
+          commit({ ...drawing, bonds: drawing.bonds.map((b) => b.id === bond.id ? { ...b, a: b.b, b: b.a } : b) });
+          setSelected([bond.id]);
+          return;
+        }
         const kind = bond.kind === tool && (tool === 'wedge' || tool === 'hash') ? (tool === 'wedge' ? 'hash' : 'wedge') : tool;
         commit({ ...drawing, bonds: drawing.bonds.map((b) => b.id === bond.id ? { ...b, kind } : b) }); setSelected([bond.id]); return;
       }
@@ -3087,6 +3277,25 @@ export default function App() {
             const mx = ax + (bx - ax) * f, my = ay + (by - ay) * f;
             return <line key={idx} x1={mx + ox * 1.45 * f} y1={my + oy * 1.45 * f} x2={mx - ox * 1.45 * f} y2={my - oy * 1.45 * f}/>;
           })}
+        </g>
+      );
+    }
+    if (bond.kind === 'dative') {
+      const hLen = 9, hW = 4.6;
+      const hx = bx - tux * hLen, hy = by - tuy * hLen;
+      return (
+        <g key={bond.id} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)} stroke={color} strokeWidth={active ? documentStyle.bondWidth + 0.6 : documentStyle.bondWidth} strokeLinecap="round">
+          <line x1={ax} y1={ay} x2={bx} y2={by} stroke="transparent" strokeWidth="10"/>
+          <line x1={ax} y1={ay} x2={hx} y2={hy}/>
+          <path d={`M${bx} ${by} L${hx - tuy * hW} ${hy + tux * hW} L${hx + tuy * hW} ${hy - tux * hW} Z`} fill={color} stroke="none"/>
+        </g>
+      );
+    }
+    if (bond.kind === 'hbond') {
+      return (
+        <g key={bond.id} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)} stroke={color} strokeWidth={active ? documentStyle.bondWidth + 0.6 : documentStyle.bondWidth} strokeLinecap="round">
+          <line x1={ax} y1={ay} x2={bx} y2={by} stroke="transparent" strokeWidth="10"/>
+          <line x1={ax} y1={ay} x2={bx} y2={by} strokeDasharray="3.2 4.2"/>
         </g>
       );
     }
@@ -3144,7 +3353,7 @@ export default function App() {
 
   return <main className={`${dark ? 'app dark' : 'app'} ${documentStyle.darkCanvas ? 'dark-document-style' : ''}`} style={{ '--ui-scale': (uiScale / 100) * 1.15 } as React.CSSProperties}>
     <header className="topbar">
-      <div className="brand"><div className="brand-mark"><svg viewBox="0 0 40 40" fill="none"><path d="M21.9 20.5 L23.5 20.7 M21.9 17.4 L24.5 17.8 M21.9 14.3 L25.5 14.9 M21.9 11.3 L26.5 12.1" stroke={dark ? '#94a3b8' : '#64748b'} strokeWidth="1.3" strokeLinecap="round" opacity=".46"/><path d="M22 25 L30.8 13.2 L35 16.8 Z" fill={dark ? '#818cf8' : '#4f46e5'}/><path d="M32.3 10.9 L36.4 14.4" stroke={dark ? '#818cf8' : '#4f46e5'} strokeWidth="2" strokeLinecap="round" opacity=".78"/><path d="M34 8.2 L38.2 11.8" stroke={dark ? '#fb7185' : '#f43f5e'} strokeWidth="2.4" strokeLinecap="round"/><path d="M4.5 33 L11 25 L22 25 L28.5 33" stroke={dark ? '#e2e8f0' : '#1e293b'} strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"/><path d="M8 34.4 L13.1 28.1" stroke={dark ? '#e2e8f0' : '#1e293b'} strokeWidth="2" strokeLinecap="round"/></svg></div><div><strong>ChemRaw</strong><small>LIBRE COMO UN RADICAL</small></div></div>
+      <div className="brand"><div className="brand-mark"><svg viewBox="0 0 40 40" fill="none"><path d="M21.9 20.5 L23.5 20.7 M21.9 17.4 L24.5 17.8 M21.9 14.3 L25.5 14.9 M21.9 11.3 L26.5 12.1" stroke={dark ? '#94a3b8' : '#64748b'} strokeWidth="1.3" strokeLinecap="round" opacity=".46"/><path d="M22 25 L30.8 13.2 L35 16.8 Z" fill={dark ? '#818cf8' : '#4f46e5'}/><path d="M32.3 10.9 L36.4 14.4" stroke={dark ? '#818cf8' : '#4f46e5'} strokeWidth="2" strokeLinecap="round" opacity=".78"/><path d="M34 8.2 L38.2 11.8" stroke={dark ? '#fb7185' : '#f43f5e'} strokeWidth="2.4" strokeLinecap="round"/><path d="M4.5 33 L11 25 L22 25 L28.5 33" stroke={dark ? '#e2e8f0' : '#1e293b'} strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"/><path d="M8 34.4 L13.1 28.1" stroke={dark ? '#e2e8f0' : '#1e293b'} strokeWidth="2" strokeLinecap="round"/></svg></div><div><strong>Radicraft</strong><small>LIBRE COMO UN RADICAL</small></div></div>
       <div className="doc-title"><span className="live-dot"/> <span>{activeTab.name}</span><span className="saved">Guardado localmente</span></div>
       <div className="top-actions"><button className="top-command" onClick={newProject}>Nuevo</button><label className="top-command file-command">Abrir<input type="file" accept=".json,.mol,.sdf,.cdxml,.xyz,.cif,.pdb,.log,.out,.com,.gjf,.inp" onChange={(e) => openMolFile(e.target.files?.[0], drawing.atoms.length ? 'append' : 'replace')}/></label><button className="top-command" onClick={() => setQuickImportOpen(true)} title="Buscar por nombre, CAS, SMILES, InChI o archivo (Ctrl+K)">Importar ⌘K</button><button className="top-command" onClick={openCompChemBuilder} title="Generar input para Gaussian 16 u ORCA 5/6">Gaussian / ORCA</button><div className="export-wrap"><button className="top-command export-trigger" onClick={() => setExportMenuOpen((open) => !open)}>Exportar <span>⌄</span></button>{exportMenuOpen && <div className="export-menu"><button onClick={() => { exportSvg(); setExportMenuOpen(false); }}>SVG (vectorial)</button><button onClick={() => { exportPdf(); setExportMenuOpen(false); }}>PDF (vectorial)</button><button onClick={() => { exportPng(); setExportMenuOpen(false); }}>PNG ({documentStyle.pngResolution} DPI)</button><button onClick={() => { exportCdxmlFile(); setExportMenuOpen(false); }}>CDXML (ChemDraw)</button><button onClick={() => { exportMol(); setExportMenuOpen(false); }}>MOL / SDF</button><button onClick={() => { exportXyz(); setExportMenuOpen(false); }}>Vista 3D / XYZ / Z-Matrix</button><button onClick={() => { copyPngToClipboard(); setExportMenuOpen(false); }}>Copiar PNG (Ctrl+⇧+C)</button><button onClick={() => { copySvgToClipboard(); setExportMenuOpen(false); }}>Copiar SVG</button></div>}</div><span className="separator"/><button className="icon-btn" title={`Deshacer (Ctrl+Z)${history.length ? ` · ${history.length}` : ''}`} onClick={undo} disabled={!history.length}><Icon name="undo"/></button><button className="icon-btn" title={`Rehacer (Ctrl+Y)${future.length ? ` · ${future.length}` : ''}`} onClick={redo} disabled={!future.length}><Icon name="redo"/></button><button className="outline-btn" onClick={saveProject}><Icon name="save"/> Guardar JSON</button><div className="export-wrap"><button className="icon-btn ui-scale-btn" title={`Tamaño de interfaz (${uiScale}%)`} onClick={() => setUiScaleOpen((o) => !o)}>Aa</button>{uiScaleOpen && <div className="export-menu ui-scale-menu">{[85, 100, 115, 130].map((pct) => <button key={pct} className={uiScale === pct ? 'active-scale' : ''} onClick={() => { setUiScale(pct); setUiScaleOpen(false); }}>Interfaz {pct}%</button>)}</div>}</div><button className="icon-btn" title="Tema claro / oscuro" onClick={() => setThemeMode(dark ? 'light' : 'dark')}><Icon name={dark ? 'sun' : 'moon'}/></button><button className="icon-btn" title="Opciones y preferencias de usuario (Ctrl+,)" onClick={() => setSettingsOpen(true)}><Icon name="settings"/></button></div>
     </header>
@@ -3160,7 +3369,7 @@ export default function App() {
             {openSections.bonds && <>
               <div className="tool-grid">{toolGroups[1].tools.slice(0, 4).map((t) => <button key={t.id} title={t.label} className={`tool-button ${tool === t.id ? 'active' : ''}`} onClick={() => setTool(t.id)}><Icon name={t.icon}/></button>)}</div>
               {openSections.bondsMore && <div className="tool-grid" style={{ marginTop: 5 }}>{toolGroups[1].tools.slice(4).map((t) => <button key={t.id} title={t.label} className={`tool-button ${tool === t.id ? 'active' : ''}`} onClick={() => setTool(t.id)}><Icon name={t.icon}/></button>)}</div>}
-              <button className="section-more-btn" onClick={() => toggleSection('bondsMore')}>{openSections.bondsMore ? '− Menos enlaces' : '+ Cuña discontinua / ondulado / aromático'}</button>
+              <button className="section-more-btn" onClick={() => toggleSection('bondsMore')}>{openSections.bondsMore ? '− Menos enlaces' : '+ Cuña / dativo (→) / H-bond (⋯)'}</button>
             </>}
           </div>
           <div className="tool-group ring-group">
@@ -3169,6 +3378,19 @@ export default function App() {
               <div className="ring-grid"><button className={`ring-tool ${tool === 'ring' && ringTemplate.name === 'Benceno' ? 'active' : ''}`} title="Benceno y plantillas (A)" onClick={() => { setRingTemplate(ringTemplates[0]); setTool('ring'); setRingMenuOpen((open) => !open); }}><Icon name="ring"/><span>⌄</span></button><button className={`ring-tool ${tool === 'ring' && ringTemplate.name === 'Ciclohexano' ? 'active' : ''}`} title="Ciclohexano (6)" onClick={() => { setRingTemplate(ringTemplates[1]); setTool('ring'); setRingMenuOpen(false); }}><svg viewBox="0 0 30 30">{polygon(15, 15, 6, 11).map((p, i, arr) => <line key={i} x1={p.x} y1={p.y} x2={arr[(i + 1) % arr.length].x} y2={arr[(i + 1) % arr.length].y} stroke="currentColor" strokeWidth="1.5"/>)}</svg><span>6</span></button>{[5, 4, 3].map((n) => <button className={`ring-tool ${tool === 'ring' && ringTemplate.n === n && !ringTemplate.aromatic && !ringTemplate.fused && !ringTemplate.smiles ? 'active' : ''}`} key={n} title={`Cicloalcano de ${n} miembros`} onClick={() => { setRingTemplate({ name: `Ciclo ${n}`, n, el: 'cyclo', aromatic: false }); setTool('ring'); setRingMenuOpen(false); }}><svg viewBox="0 0 30 30">{polygon(15, 15, n, 11).map((p, i, arr) => <line key={i} x1={p.x} y1={p.y} x2={arr[(i + 1) % arr.length].x} y2={arr[(i + 1) % arr.length].y} stroke="currentColor" strokeWidth="1.5"/>)}</svg><span>{n}</span></button>)}</div>
               {ringMenuOpen && <div className="ring-popover">{templates.map((item) => <button className={tool === 'ring' && ringTemplate.name === item.name ? 'active' : ''} key={item.name} onClick={() => { setRingTemplate(item); setTool('ring'); setRingMenuOpen(false); }}>{item.name}</button>)}</div>}
               {openSections.ringsMore && <div className="ring-library-box">
+                <div className="custom-tpl-bar">
+                  <button type="button" className="save-tpl-btn" onClick={saveSelectionAsCustomTemplate} title="Guardar la molécula o selección actual en Mis plantillas">+ Guardar en Mis plantillas</button>
+                  {customTemplates.length > 0 && (
+                    <div className="custom-labels" style={{ marginTop: 4 }}>
+                      {customTemplates.map((ct) => (
+                        <span key={ct.id} className="custom-tpl-chip">
+                          <button type="button" className={tool === 'ring' && ringTemplate.name === ct.name ? 'active-chip' : ''} onClick={() => { setRingTemplate({ name: ct.name, n: 6, el: '', custom: ct }); setTool('ring'); setRingMenuOpen(false); }}>{ct.name}</button>
+                          <button type="button" className="tpl-del-x" title="Eliminar plantilla" onClick={() => setCustomTemplates((prev) => prev.filter((x) => x.id !== ct.id))}>×</button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
                 <input className="ring-search-input" value={ringSearch} onChange={(e) => setRingSearch(e.target.value)} placeholder="Filtrar: DMSO, THF, hexano, oleico, PPh3…"/>
                 {(['Aromáticos / PAH', 'Heterociclos', 'Fusionados', 'Azúcares y Ciclos', 'Ácidos grasos', 'Inorgánicas', 'Organometálica', 'Disolventes · Polares próticos', 'Disolventes · Polares apróticos', 'Disolventes · Apolares'] as const).map((cat) => {
                   const q = ringSearch.trim().toLowerCase();
@@ -3224,7 +3446,7 @@ export default function App() {
           </div>
           <div className="tool-group">
             <button className="group-toggle" onClick={() => toggleSection('excited')}><span>ESTADOS EXCITADOS</span><span className="chev">{openSections.excited ? '▾' : '▸'}</span></button>
-            {openSections.excited && <><div className="tool-grid">{(['hv_arrow', 'nonrad_arrow', 'dashed_arrow', 'energy_level', 'highlight_box'] as Tool[]).map((t) => <button key={t} title={({ hv_arrow: 'Fotoexcitación (hν)', nonrad_arrow: 'Decaimiento no radiativo (IC / ISC)', dashed_arrow: 'Transferencia de carga (CT / FRET)', energy_level: 'Nivel de energía (S₀ / S₁ / T₁)', highlight_box: 'Recuadro de resaltado (Donador/Aceptor)' } as Partial<Record<Tool, string>>)[t] ?? t} className={`tool-button ${tool === t ? 'active' : ''}`} onClick={() => setTool(t)}><Icon name={t}/></button>)}</div><button className="jablonski-btn" onClick={insertJablonskiDiagram} title="Insertar diagrama de Jablonski editable (S₀, S₁, T₁)">✦ Diagrama Jablonski</button><div className="custom-labels">{photochemChips.map((chip) => <button key={chip} title={`Insertar etiqueta ${chip}`} onClick={() => { const baseX = drawing.atoms.length ? Math.max(...drawing.atoms.map((a) => a.x)) + 28 : 440; const baseY = drawing.atoms.length ? Math.min(...drawing.atoms.map((a) => a.y)) - 10 : 240; const note: Note = { id: id(), x: baseX, y: baseY, kind: 'text', text: chip }; commit({ ...drawing, notes: [...drawing.notes, note] }); setSelected([note.id]); setTool('select'); }}>{chip}</button>)}</div></>}
+            {openSections.excited && <><div className="tool-grid">{(['hv_arrow', 'nonrad_arrow', 'dashed_arrow', 'energy_level', 'highlight_box'] as Tool[]).map((t) => <button key={t} title={({ hv_arrow: 'Fotoexcitación (hν)', nonrad_arrow: 'Decaimiento no radiativo (IC / ISC)', dashed_arrow: 'Transferencia de carga (CT / FRET)', energy_level: 'Nivel de energía (S₀ / S₁ / T₁)', highlight_box: 'Recuadro de resaltado (Donador/Aceptor)' } as Partial<Record<Tool, string>>)[t] ?? t} className={`tool-button ${tool === t ? 'active' : ''}`} onClick={() => setTool(t)}><Icon name={t}/></button>)}</div><button className="jablonski-btn" onClick={insertJablonskiDiagram} title="Insertar diagrama de Jablonski editable (S₀, S₁, T₁)">✦ Diagrama Jablonski</button><button className="jablonski-btn" style={{ marginTop: 4 }} onClick={() => setEnergyProfileOpen(true)} title="Generar diagrama de coordenada de reacción (ΔG / TS‡)">📈 Perfil de energía</button><div className="custom-labels">{photochemChips.map((chip) => <button key={chip} title={`Insertar etiqueta ${chip}`} onClick={() => { const baseX = drawing.atoms.length ? Math.max(...drawing.atoms.map((a) => a.x)) + 28 : 440; const baseY = drawing.atoms.length ? Math.min(...drawing.atoms.map((a) => a.y)) - 10 : 240; const note: Note = { id: id(), x: baseX, y: baseY, kind: 'text', text: chip }; commit({ ...drawing, notes: [...drawing.notes, note] }); setSelected([note.id]); setTool('select'); }}>{chip}</button>)}</div></>}
           </div>
           <div className="tool-group">
             <button className="group-toggle" onClick={() => toggleSection('stereo')}><span>ESTEREOQUÍMICA</span><span className="chev">{openSections.stereo ? '▾' : '▸'}</span></button>
@@ -3303,7 +3525,7 @@ export default function App() {
         </div><div className="toolbar-foot"><span className="kbd-tip"><kbd>Ctrl</kbd><kbd>K</kbd> Importar · <kbd>?</kbd> Atajos</span><div className="online"><span/> Open-source · local y privado</div></div>
       </aside>
       <section className="center-column">
-        <div className="canvas-toolbar"><div className="doc-tabs">{tabs.map((tab) => <button key={tab.id} className={`doc-tab ${tab.id === activeTab.id ? 'active' : ''}`} onClick={() => { setActiveTabId(tab.id); setSelected([]); }} onDoubleClick={() => setRenamingTab({ id: tab.id, value: tab.name })}>{renamingTab?.id === tab.id ? <input className="tab-rename-input" value={renamingTab.value} autoFocus onClick={(e) => e.stopPropagation()} onChange={(e) => setRenamingTab({ id: tab.id, value: e.target.value })} onBlur={() => { const v = renamingTab.value.trim(); if (v) setTabs((prev) => prev.map((t) => t.id === tab.id ? { ...t, name: v } : t)); setRenamingTab(null); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur(); }}/> : <span>{tab.name}</span>}{tabs.length > 1 && <span className="tab-x" onClick={(e) => { e.stopPropagation(); closeTab(tab.id); }}>×</span>}</button>)}<button className="doc-tab-add" title="Nueva pestaña de molécula" onClick={addTab}>+</button></div><div className="canvas-actions"><button className="subtle-btn cpk-toggle" onClick={() => setCpkMode((mode) => !mode)} title="Alternar color CPK / blanco y negro"><span>{cpkMode ? 'Color CPK' : 'B/N ACS 1996'}</span></button><button className="subtle-btn" onClick={clean} title="Optimizar estructura 2D (Ctrl+Shift+K)"><Icon name="clean"/> Optimizar 2D</button><span className="vsep"/><button className="subtle-btn" onClick={rotate} title="Girar 90° (Tab para ángulo exacto)"><Icon name="rotate"/></button><button className="subtle-btn" title="Escalar selección (porcentaje personalizado)" disabled={!selected.length} onClick={() => { setScaleInput('125'); setScaleDialogOpen(true); }}>⤢</button><button className="subtle-btn" title="Voltear horizontalmente" onClick={() => rotateSelection(true, false)}><Icon name="flip"/></button><button className="subtle-btn" title="Alinear horizontalmente" onClick={() => alignSelection('h')}>⬌</button><button className="subtle-btn" title="Alinear verticalmente" onClick={() => alignSelection('v')}>⬍</button><button className="subtle-btn" title="Duplicar selección (Ctrl+D)" onClick={duplicateSelection}><span className="duplicate-icon">▢</span></button><label className="subtle-btn file-command" title="Cargar imagen de fondo para calcar (oculta al exportar)">Calco<input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) { setTracingImage({ url: URL.createObjectURL(f), opacity: 0.35 }); setNotice('Imagen de calco cargada'); } }}/></label>{tracingImage && <span className="tracing-controls"><EditableNumber value={Math.round(tracingImage.opacity * 100)} min={5} max={100} suffix="%" onChange={(pct) => setTracingImage({ ...tracingImage, opacity: pct / 100 })} /><input type="range" min="0.1" max="0.85" step="0.05" value={tracingImage.opacity} onChange={(e) => setTracingImage({ ...tracingImage, opacity: Number(e.target.value) })} title="Opacidad del calco"/><button className="subtle-btn" onClick={() => setTracingImage(null)} title="Quitar imagen de calco">×</button></span>}</div></div>
+        <div className="canvas-toolbar"><div className="doc-tabs">{tabs.map((tab) => <button key={tab.id} className={`doc-tab ${tab.id === activeTab.id ? 'active' : ''}`} onClick={() => { setActiveTabId(tab.id); setSelected([]); }} onDoubleClick={() => setRenamingTab({ id: tab.id, value: tab.name })}>{renamingTab?.id === tab.id ? <input className="tab-rename-input" value={renamingTab.value} autoFocus onClick={(e) => e.stopPropagation()} onChange={(e) => setRenamingTab({ id: tab.id, value: e.target.value })} onBlur={() => { const v = renamingTab.value.trim(); if (v) setTabs((prev) => prev.map((t) => t.id === tab.id ? { ...t, name: v } : t)); setRenamingTab(null); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur(); }}/> : <span>{tab.name}</span>}{tabs.length > 1 && <span className="tab-x" onClick={(e) => { e.stopPropagation(); closeTab(tab.id); }}>×</span>}</button>)}<button className="doc-tab-add" title="Nueva pestaña de molécula" onClick={addTab}>+</button></div><div className="canvas-actions"><button className="subtle-btn cpk-toggle" onClick={() => setCpkMode((mode) => !mode)} title="Alternar color CPK / blanco y negro"><span>{cpkMode ? 'Color CPK' : 'B/N ACS 1996'}</span></button><button className="subtle-btn" onClick={clean} title="Optimizar estructura 2D (Ctrl+Shift+K)"><Icon name="clean"/> Optimizar 2D</button><span className="vsep"/><button className="subtle-btn" onClick={rotate} title="Girar 90° (Tab para ángulo exacto)"><Icon name="rotate"/></button><button className="subtle-btn" title="Escalar selección (porcentaje personalizado)" disabled={!selected.length} onClick={() => { setScaleInput('125'); setScaleDialogOpen(true); }}>⤢</button><button className="subtle-btn" title="Voltear horizontalmente" onClick={() => rotateSelection(true, false)}><Icon name="flip"/></button><button className="subtle-btn" title="Alinear horizontalmente" onClick={() => alignSelection('h')}>⬌</button><button className="subtle-btn" title="Alinear verticalmente" onClick={() => alignSelection('v')}>⬍</button><button className="subtle-btn" title="Duplicar selección (Ctrl+D)" onClick={duplicateSelection}><span className="duplicate-icon">▢</span></button><button className="subtle-btn" title="Numerar automáticamente todos los compuestos del lienzo (1, 2, 3…)" onClick={autoNumberCompounds} disabled={!drawing.atoms.length}>#1</button><label className="subtle-btn file-command" title="Cargar imagen de fondo para calcar (oculta al exportar)">Calco<input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) { setTracingImage({ url: URL.createObjectURL(f), opacity: 0.35 }); setNotice('Imagen de calco cargada'); } }}/></label>{tracingImage && <span className="tracing-controls"><EditableNumber value={Math.round(tracingImage.opacity * 100)} min={5} max={100} suffix="%" onChange={(pct) => setTracingImage({ ...tracingImage, opacity: pct / 100 })} /><input type="range" min="0.1" max="0.85" step="0.05" value={tracingImage.opacity} onChange={(e) => setTracingImage({ ...tracingImage, opacity: Number(e.target.value) })} title="Opacidad del calco"/><button className="subtle-btn" onClick={() => setTracingImage(null)} title="Quitar imagen de calco">×</button></span>}</div></div>
         <div className="canvas-stage" style={documentStyle.canvasBg ? ({ background: documentStyle.canvasBg, '--canvas': documentStyle.canvasBg } as React.CSSProperties) : undefined} onDragOver={(e) => { e.preventDefault(); setDraggingFile(true); }} onDragLeave={() => setDraggingFile(false)} onDrop={handleDropFile}>{draggingFile && <div className="drop-overlay">Suelta aquí un archivo químico (.mol, .sdf, .cdxml, .xyz, .cif, .pdb, .log/.out) o una imagen para calcar</div>}<div className={`paper-label ${canvasHeaderOpen ? '' : 'collapsed'}`}>{!canvasHeaderOpen ? <button type="button" className="paper-expand-btn" title="Mostrar opciones del lienzo" onClick={() => setCanvasHeaderOpen(true)}><span className="paper-icon">◈</span><span>Estilo</span><span className="paper-chev">▸</span></button> : <><span className="paper-icon">◈</span> Lienzo químico <span className="paper-dot"/><div className="style-selector" ref={styleSelectorRef}><button onClick={() => setStyleMenuOpen((open) => !open)}>{documentStyle.name} <span>⌄</span></button>{styleMenuOpen && <div className="style-menu">{documentPresets.map((preset) => <button key={preset.id} className={documentStyle.id === preset.id ? 'active' : ''} onClick={() => { setDocumentStyle(preset); setCpkMode(preset.cpk); setStyleMenuOpen(false); styleSnapshotRef.current = { ...preset }; setStylePanelOpen(true); }}><strong>{preset.name}</strong><small>{preset.bondWidth.toFixed(1)} px · doble {preset.doubleGap}%</small></button>)}</div>}<button className="style-customize" onClick={() => (stylePanelOpen ? applyStylePanel() : openStylePanel())}>Personalizar estilo</button>{stylePanelOpen && <div className="style-panel"><div className="sp-head"><span>ESTILO DEL LIENZO</span><button type="button" title="Cancelar (Esc)" onClick={cancelStylePanel}>×</button></div><label><span className="sp-label-row">Grosor de enlace <EditableNumber value={documentStyle.bondWidth} min={0.5} max={5} step={0.1} decimals={1} suffix=" px" onChange={(v) => setDocumentStyle({ ...documentStyle, bondWidth: v })} /></span><input type="range" min="0.7" max="3.2" step="0.1" value={Math.min(3.2, Math.max(0.7, documentStyle.bondWidth))} onChange={(e) => setDocumentStyle({ ...documentStyle, bondWidth: Number(e.target.value) })}/></label><label><span className="sp-label-row">Separación doble/triple <EditableNumber value={documentStyle.doubleGap} min={8} max={36} suffix="%" onChange={(v) => setDocumentStyle({ ...documentStyle, doubleGap: v })} /></span><input type="range" min="10" max="24" step="1" value={Math.min(24, Math.max(10, documentStyle.doubleGap))} onChange={(e) => setDocumentStyle({ ...documentStyle, doubleGap: Number(e.target.value) })}/></label><label>Tipografía <select value={documentStyle.font} onChange={(e) => setDocumentStyle({ ...documentStyle, font: e.target.value })}><option value="Arial, Helvetica, sans-serif">Arial / Helvetica</option><option value="Inter, Arial, sans-serif">Inter</option><option value="Times New Roman, Georgia, serif">Times / Serif</option></select></label><label><span className="sp-label-row">Tamaño de etiqueta <EditableNumber value={documentStyle.labelSize} min={8} max={40} suffix=" px" onChange={(v) => setDocumentStyle({ ...documentStyle, labelSize: v })} /></span><input type="range" min="12" max="24" step="1" value={Math.min(24, Math.max(12, documentStyle.labelSize))} onChange={(e) => setDocumentStyle({ ...documentStyle, labelSize: Number(e.target.value) })}/></label><label><span>Heteroátomos</span><select value={documentStyle.cpk ? 'cpk' : 'bw'} onChange={(e) => { const cpk = e.target.value === 'cpk'; setDocumentStyle({ ...documentStyle, cpk }); setCpkMode(cpk); }}><option value="bw">Blanco y negro</option><option value="cpk">Colores CPK</option></select></label><div className="sp-section"><ColorPickerRow label="Fondo del lienzo" swatches={CANVAS_BG_SWATCHES} value={documentStyle.canvasBg || (documentStyle.darkCanvas ? '#20222c' : '#fafbfc')} onChange={(hex) => setDocumentStyle({ ...documentStyle, canvasBg: hex, darkCanvas: isHexDark(hex) })} /></div><label className="check-row"><input type="checkbox" checked={documentStyle.showMethyl} onChange={(e) => setDocumentStyle({ ...documentStyle, showMethyl: e.target.checked })}/> Mostrar CH₃ explícitos</label><label className="check-row"><input type="checkbox" checked={documentStyle.transparent} onChange={(e) => setDocumentStyle({ ...documentStyle, transparent: e.target.checked })}/> Fondo transparente al exportar</label><label>Resolución PNG <select value={documentStyle.pngResolution} onChange={(e) => setDocumentStyle({ ...documentStyle, pngResolution: Number(e.target.value) as 1 | 300 | 600 })}><option value="1">1× / pantalla</option><option value="300">300 DPI</option><option value="600">600 DPI</option></select></label><label>Escala de publicación <select value={documentStyle.exportScale ?? 1} onChange={(e) => setDocumentStyle({ ...documentStyle, exportScale: Number(e.target.value) })}><option value="1">100% (ACS 1996)</option><option value="1.5">150% (Diapositiva)</option><option value="2">200% (Póster)</option></select></label><div className="sp-actions"><button type="button" className="outline-btn" onClick={cancelStylePanel}>Cancelar (Esc)</button><button type="button" className="primary-btn" onClick={applyStylePanel}>Aplicar (Enter)</button></div></div>}</div><button type="button" className="paper-collapse-btn" title="Minimizar opciones del lienzo" onClick={() => { setStyleMenuOpen(false); applyStylePanel(); setCanvasHeaderOpen(false); }}>◂</button></>}</div><svg ref={svgRef} className={`canvas ${tool !== 'select' && tool !== 'pan' ? 'drawing' : ''} ${spacePanning || tool === 'pan' ? 'panning' : ''}`} onClick={onCanvasClick} onPointerDown={(e) => { if (e.target === e.currentTarget || tool === 'erase' || tool === 'lasso' || tool === 'ring' || tool === 'pan' || tool === 'chain') handlePointerDown(e); }} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onPointerLeave={() => { setRingCursor(null); setEraseCursor(null); setMirrorCursor(null); setOrbitalCursor(null); }} onWheel={(e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom((z) => Math.max(40, Math.min(200, z + (e.deltaY < 0 ? 10 : -10)))); } else setPan((p) => ({ x: p.x - e.deltaX, y: p.y - e.deltaY })); }} onContextMenu={(e) => e.preventDefault()}>
           {gridMode === 'dots' && <><defs><pattern id="dots" width={28 * (gridScale / 100)} height={28 * (gridScale / 100)} patternUnits="userSpaceOnUse"><circle cx="1.2" cy="1.2" r=".8" fill={documentStyle.darkCanvas ? '#3b4254' : '#dfe3e8'}/></pattern></defs><rect width="100%" height="100%" fill="url(#dots)" pointerEvents="none"/></>}
           {gridMode === 'hex' && <><defs><pattern id="hexgrid" width={HEX_W.toFixed(3)} height={HEX_H} patternUnits="userSpaceOnUse" patternTransform={`translate(${pan.x} ${pan.y}) scale(${(zoom / 100) * (gridScale / 100)}) rotate(${gridAngle})`}><path d={`M${(HEX_W / 2).toFixed(3)} 0 V${BOND_LENGTH * 0.5} L${HEX_W.toFixed(3)} ${BOND_LENGTH} V${BOND_LENGTH * 2} L${(HEX_W / 2).toFixed(3)} ${BOND_LENGTH * 2.5} V${HEX_H} M${(HEX_W / 2).toFixed(3)} ${BOND_LENGTH * 0.5} L0 ${BOND_LENGTH} V${BOND_LENGTH * 2} L${(HEX_W / 2).toFixed(3)} ${BOND_LENGTH * 2.5}`} fill="none" stroke={documentStyle.darkCanvas ? '#363d52' : '#e4e8f0'} strokeWidth="1"/></pattern></defs><rect width="100%" height="100%" fill="url(#hexgrid)" pointerEvents="none"/></>}
@@ -3543,10 +3765,24 @@ export default function App() {
             <p>{isomerRelation.detail}</p>
           </div>
         )}
+        {structureWarnings.length > 0 && (
+          <div className="struct-warn-box" title="Advertencias no intrusivas de validación química">
+            <strong>⚠ Revisar estructura</strong>
+            <span>{structureWarnings.join(' · ')}</span>
+          </div>
+        )}
         {showMolecularAnalysis ? <>
-          <div className="molecule-card"><div className="molecule-card-top"><div className="molecule-glyph"><svg viewBox="0 0 40 40" fill="none"><path d="M21.9 20.5 L23.5 20.7 M21.9 17.4 L24.5 17.8 M21.9 14.3 L25.5 14.9 M21.9 11.3 L26.5 12.1" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" opacity=".45"/><path d="M22 25 L30.8 13.2 L35 16.8 Z" fill="currentColor"/><path d="M32.3 10.9 L36.4 14.4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" opacity=".75"/><path d="M34 8.2 L38.2 11.8" stroke="#f43f5e" strokeWidth="2.4" strokeLinecap="round"/><path d="M4.5 33 L11 25 L22 25 L28.5 33" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"/><path d="M8 34.4 L13.1 28.1" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg></div><div><strong>{activeTab.name}</strong><span>{selectionAtoms.length ? 'Selección activa' : 'Compuesto único'}</span></div><button className="card-menu" title="Insertar análisis en el lienzo" onClick={insertAnalysisBox}>+T</button></div><div className="formula">{activeFormula}</div><div className="formula-caption">{propertyScope.toUpperCase()} · FÓRMULA MOLECULAR{fallbackProperties.invalid.length > 0 && <span className="valence-warning"> · {fallbackProperties.invalid.length} valencia(s) por revisar</span>}</div></div>
+          <div className="molecule-card"><div className="molecule-card-top"><div className="molecule-glyph"><svg viewBox="0 0 40 40" fill="none"><path d="M21.9 20.5 L23.5 20.7 M21.9 17.4 L24.5 17.8 M21.9 14.3 L25.5 14.9 M21.9 11.3 L26.5 12.1" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" opacity=".45"/><path d="M22 25 L30.8 13.2 L35 16.8 Z" fill="currentColor"/><path d="M32.3 10.9 L36.4 14.4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" opacity=".75"/><path d="M34 8.2 L38.2 11.8" stroke="#f43f5e" strokeWidth="2.4" strokeLinecap="round"/><path d="M4.5 33 L11 25 L22 25 L28.5 33" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"/><path d="M8 34.4 L13.1 28.1" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg></div><div><strong>{activeTab.name}</strong><span>{selectionAtoms.length ? 'Selección activa' : 'Compuesto único'}</span></div><button className="card-menu" title="Insertar análisis en el lienzo" onClick={insertAnalysisBox}>+T</button></div><div className="formula">{activeFormula}</div><div className="formula-caption">{propertyScope.toUpperCase()} · FÓRMULA MOLECULAR</div></div>
           <div className="stats-grid"><div className="stat-card"><span>Masa exacta</span><strong>{activeExactMass.toFixed(4)} <small>Da</small></strong></div><div className="stat-card"><span>Peso molecular</span><strong>{activeMolecularWeight.toFixed(2)} <small>g/mol</small></strong></div></div>
+          {msAdducts && (
+            <div className="ms-adducts-row" title="Iones frecuentes en espectrometría de masas ESI (m/z)">
+              <span><b>[M+H]⁺</b> {msAdducts.mhPlus.toFixed(4)}</span>
+              <span><b>[M+Na]⁺</b> {msAdducts.mNaPlus.toFixed(4)}</span>
+              <span><b>[M−H]⁻</b> {msAdducts.mhMinus.toFixed(4)}</span>
+            </div>
+          )}
           <div className="identifier"><div className="field-label">NOMBRE IUPAC <span className="iupac-actions">{iupacName.value && <span className="copy" onClick={() => { const maxY = Math.max(...drawing.atoms.map((a) => a.y)); const cx = drawing.atoms.reduce((s, a) => s + a.x, 0) / (drawing.atoms.length || 1); commit({ ...drawing, notes: [...drawing.notes, { id: id(), x: cx - 70, y: maxY + 38, kind: 'text', text: iupacName.value }] }); setNotice('Nombre IUPAC insertado en el lienzo'); }}>+ Lienzo</span>}{iupacName.value && <span className="copy" onClick={() => { navigator.clipboard?.writeText(iupacName.value); setNotice('Nombre IUPAC copiado'); }}>Copiar</span>}</span></div><div className={`code-box ${!iupacName.value ? 'muted' : ''}`}>{iupacName.loading ? 'Calculando IUPAC…' : (iupacName.value || 'No disponible para esta estructura')}</div></div>
+          {iupacName.inchiKey && <div className="identifier"><div className="field-label">INCHIKEY <span className="copy" onClick={() => { navigator.clipboard?.writeText(iupacName.inchiKey); setNotice('InChIKey copiado'); }}>Copiar</span></div><div className="code-box">{iupacName.inchiKey}</div></div>}
           <div className="identifier"><div className="field-label">SMILES CANÓNICO <span className="copy" onClick={() => { if (activeCanonicalSmiles) { navigator.clipboard?.writeText(activeCanonicalSmiles); setNotice('SMILES copiado'); } }}>Copiar</span></div><div className="code-box">{activeCanonicalSmiles || 'No disponible para esta estructura'}</div></div>
           <div className="identifier"><div className="field-label">ANÁLISIS ELEMENTAL <span className="copy" onClick={insertAnalysisBox}>Insertar en lienzo</span></div><div className="code-box">{elementalAnalysis.text}</div></div>
           {(physChem.cLogP !== undefined || physChem.tpsa !== undefined) && <div className="physchem-grid"><div className="physchem-pill"><span>cLogP</span><strong>{physChem.cLogP?.toFixed(2) ?? '—'}</strong></div><div className="physchem-pill"><span>TPSA (Å²)</span><strong>{physChem.tpsa?.toFixed(1) ?? '—'}</strong></div><div className="physchem-pill"><span>HBD / HBA</span><strong>{physChem.hbd ?? 0} / {physChem.hba ?? 0}</strong></div></div>}
@@ -3726,8 +3962,8 @@ export default function App() {
         onChangeAutoLookupIupac={setAutoLookupIupac}
         onExportSettings={() => {
           const payload = localStorage.getItem(USER_PREFS_KEY) ?? '{}';
-          download('chemraw-opciones.json', payload, 'application/json');
-          setNotice('Opciones exportadas a chemraw-opciones.json');
+          download('radicraft-opciones.json', payload, 'application/json');
+          setNotice('Opciones exportadas a radicraft-opciones.json');
         }}
         onImportSettings={async (file) => {
           try {
@@ -3775,6 +4011,43 @@ export default function App() {
         <span>{calcBusy.label}</span>
         <button type="button" onClick={cancelConformerCalc} title="Cancelar cálculo (Esc o Ctrl+Z)">Cancelar (Esc)</button>
       </div>
+    )}
+    {energyProfileOpen && (
+      <EnergyProfileModal
+        swatches={colorSwatches}
+        onInsert={insertEnergyProfile}
+        onClose={() => setEnergyProfileOpen(false)}
+      />
+    )}
+    {compChemResults && (
+      <CompChemResultsModal
+        analysis={compChemResults.analysis}
+        filename={compChemResults.filename}
+        onDownloadSvg={(fname, svgText) => { download(fname, svgText, 'image/svg+xml'); setNotice(`Espectro ${fname} descargado`); }}
+        onCreateJablonski={(states) => {
+          const baseX = 280, baseY = 380;
+          const notes: Note[] = [
+            { id: id(), x: baseX, y: baseY, kind: 'energy_level', length: 90, text: 'S₀ (0.00 eV)', color: '#334155' },
+          ];
+          const maxEv = Math.max(...states.map((s) => s.energyEv), 3);
+          states.forEach((s, idx) => {
+            const y = baseY - (s.energyEv / maxEv) * 190 - 30;
+            notes.push({
+              id: id(),
+              x: baseX + (idx % 2 === 0 ? 0 : 120),
+              y,
+              kind: 'energy_level',
+              length: 84,
+              text: `${s.label} (${s.energyEv.toFixed(2)} eV · ${Math.round(s.nm)} nm)`,
+              color: idx === 0 ? '#4f46e5' : '#ec4899',
+            });
+          });
+          commit({ ...drawing, notes: [...drawing.notes, ...notes] });
+          setCompChemResults(null);
+          setNotice('Diagrama Jablonski generado desde TD-DFT');
+        }}
+        onClose={() => setCompChemResults(null)}
+      />
     )}
     {viewer3D && <Viewer3DModal atoms={viewer3D.atoms} totalCharge={viewer3D.totalCharge} title={activeTab.name} onClose={() => setViewer3D(null)} onOpenCompChem={() => { setCompChemData({ atoms: viewer3D.atoms, totalCharge: viewer3D.totalCharge }); setViewer3D(null); }} onDownloadXyz={() => { download(`${activeTab.name.toLowerCase().replace(/\s+/g, '_')}.xyz`, viewer3D.xyzText, 'chemical/x-xyz'); setNotice('Archivo .xyz descargado'); }} onDownloadZmat={(zmatText) => { download(`${activeTab.name.toLowerCase().replace(/\s+/g, '_')}.zmat`, zmatText, 'text/plain'); setNotice('Archivo .zmat descargado'); }} onCopyZmat={(zmatText) => { navigator.clipboard?.writeText(zmatText); setNotice('Z-Matrix copiada al portapapeles'); }} onDownloadGaussian={(comText) => { download(`${activeTab.name.toLowerCase().replace(/\s+/g, '_')}.com`, comText, 'text/plain'); setNotice('Archivo Gaussian .com descargado'); }} />}
   </main>;

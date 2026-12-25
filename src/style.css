@@ -415,8 +415,8 @@
 .calc-busy-bar button{height:28px;padding:0 11px;border:1px solid var(--line);border-radius:6px;background:var(--soft);color:var(--ink);font-size:12px;font-weight:600}
 .calc-busy-bar button:hover{border-color:#ef4444;color:#dc2626}
 .app.dark .calc-busy-bar button:hover{color:#f87171}
-.calc-spinner{width:15px;height:15px;border:2.5px solid var(--line);border-top-color:#5d6ee5;border-radius:50%;animation:chemraw-spin .75s linear infinite;flex:none}
-@keyframes chemraw-spin{to{transform:rotate(360deg)}}
+.calc-spinner{width:15px;height:15px;border:2.5px solid var(--line);border-top-color:#5d6ee5;border-radius:50%;animation:radicraft-spin .75s linear infinite;flex:none}
+@keyframes radicraft-spin{to{transform:rotate(360deg)}}
 
 /* Stereochemical Isomer Detector Card in right panel */
 .isomer-card{padding:11px 13px;border:1.5px solid #6366f1;border-radius:10px;background:var(--soft);display:grid;gap:4px;margin-bottom:12px}
@@ -432,3 +432,35 @@
 .app.dark .orbital-btn.active{background:#2c3356;border-color:#818cf8;color:#c7d2fe}
 .subtool-config{margin-top:8px;padding:8px 9px;border:1px solid var(--line);border-radius:8px;background:var(--soft);display:grid;gap:6px;font-size:12px;color:var(--ink)}
 .subtool-config input[type=range]{width:100%}
+
+/* Custom User Templates, MS Adducts, Structural Warnings, Energy Profile & CompChem Spectra */
+.custom-tpl-bar{display:grid;gap:4px;padding-bottom:6px;border-bottom:1px dashed var(--line)}
+.save-tpl-btn{height:27px;border:1px dashed #5d6ee5;border-radius:6px;background:var(--indigo-soft);color:#4f60d6;font-size:11.5px;font-weight:600;padding:0 8px}
+.app.dark .save-tpl-btn{background:#2c3356;color:#c7d2fe;border-color:#818cf8}
+.custom-tpl-chip{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:5px;overflow:hidden;background:var(--soft)}
+.custom-tpl-chip button{border:0!important;border-radius:0!important;margin:0}
+.tpl-del-x{padding:0 5px!important;color:var(--muted);font-weight:700}
+.tpl-del-x:hover{color:#ef4444}
+.struct-warn-box{padding:8px 11px;border:1px solid #f59e0b;border-radius:8px;background:#fef3c720;color:var(--ink);font-size:11.5px;display:grid;gap:2px;margin-bottom:10px}
+.struct-warn-box strong{color:#d97706;font-size:12px}
+.app.dark .struct-warn-box strong{color:#fbbf24}
+.ms-adducts-row{display:flex;flex-wrap:wrap;gap:6px 10px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--soft);font-size:11px;color:var(--muted);margin-bottom:10px}
+.ms-adducts-row b{color:var(--ink);font-weight:700}
+.energy-profile-dialog{width:min(560px,96vw)}
+.ep-preview{padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--paper);margin-bottom:12px;color:var(--ink)}
+.ep-controls{display:grid;gap:9px}
+.ep-rows{display:grid;gap:6px;max-height:190px;overflow-y:auto}
+.ep-row{display:grid;grid-template-columns:1fr auto auto auto;align-items:center;gap:8px}
+.ep-row .text-input{height:30px;font-size:12.5px}
+.ep-ts-check{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted);cursor:pointer}
+.ep-del{width:26px;height:26px;border:1px solid var(--line);border-radius:6px;background:var(--soft);color:var(--muted)}
+.ep-del:hover:not(:disabled){color:#ef4444;border-color:#fca5a5}
+.cc-res-cards{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cc-res-cards strong{font-size:14px;color:var(--ink)}
+.cc-res-cards small{font-size:11.5px;color:var(--muted)}
+.spectrum-svg{background:var(--paper);border:1px solid var(--line);border-radius:8px;margin-top:6px;color:var(--ink)}
+.cc-table-scroll{max-height:175px;overflow-y:auto}
+.cc-mini-table{width:100%;border-collapse:collapse;font-size:12px}
+.cc-mini-table th,.cc-mini-table td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left}
+.cc-mini-table th{color:var(--muted);font-weight:700}
+.cc-mini-table tr.imag-row td{color:#ef4444;font-weight:700}
