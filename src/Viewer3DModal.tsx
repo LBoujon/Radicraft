@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Atom3D, COVALENT_RADII, CPK_COLORS, buildGaussianCom } from './chemUtils';
+import { Atom3D, COVALENT_RADII, CPK_COLORS, buildGaussianCom, buildZMatrix } from './chemUtils';
 
 type Props = {
   atoms: Atom3D[];
@@ -7,17 +7,21 @@ type Props = {
   title: string;
   onClose: () => void;
   onDownloadXyz: () => void;
+  onDownloadZmat?: (zmatText: string) => void;
+  onCopyZmat?: (zmatText: string) => void;
   onDownloadGaussian: (comText: string) => void;
   onOpenCompChem?: () => void;
 };
 
-export function Viewer3DModal({ atoms, totalCharge, title, onClose, onDownloadXyz, onDownloadGaussian, onOpenCompChem }: Props) {
+export function Viewer3DModal({ atoms, totalCharge, title, onClose, onDownloadXyz, onDownloadZmat, onCopyZmat, onDownloadGaussian, onOpenCompChem }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [viewMode, setViewMode] = useState<'3d' | 'zmat'>('3d');
   const [rot, setRot] = useState({ x: 0.35, y: 0.55 });
   const [zoom, setZoom] = useState(1);
   const [picked, setPicked] = useState<number[]>([]);
   const dragging = useRef<{ x: number; y: number } | null>(null);
   const moved = useRef(false);
+  const zmatText = useMemo(() => buildZMatrix(atoms), [atoms]);
 
   const centered = useMemo(() => {
     if (!atoms.length) return [];
@@ -150,49 +154,64 @@ export function Viewer3DModal({ atoms, totalCharge, title, onClose, onDownloadXy
           </div>
           <button onClick={onClose}>×</button>
         </div>
-        <canvas
-          ref={canvasRef}
-          width={540}
-          height={360}
-          className="viewer-3d-canvas"
-          onPointerDown={(e) => {
-            dragging.current = { x: e.clientX, y: e.clientY };
-            moved.current = false;
-            e.currentTarget.setPointerCapture?.(e.pointerId);
-          }}
-          onPointerMove={(e) => {
-            if (!dragging.current) return;
-            const dx = e.clientX - dragging.current.x;
-            const dy = e.clientY - dragging.current.y;
-            if (Math.hypot(dx, dy) > 3) moved.current = true;
-            setRot((r) => ({ x: r.x + dy * 0.01, y: r.y + dx * 0.01 }));
-            dragging.current = { x: e.clientX, y: e.clientY };
-          }}
-          onPointerUp={(e) => {
-            const wasClick = !moved.current;
-            dragging.current = null;
-            if (wasClick) {
-              const rect = e.currentTarget.getBoundingClientRect();
-              const x = ((e.clientX - rect.left) / rect.width) * 540;
-              const y = ((e.clientY - rect.top) / rect.height) * 360;
-              const hit = [...projected].sort((a, b) => b.z - a.z).find((p) => Math.hypot(p.sx - x, p.sy - y) <= p.r + 4);
-              if (hit) setPicked((prev) => prev.length >= 3 ? [hit.idx] : [...prev, hit.idx]);
-              else setPicked([]);
-            }
-          }}
-          onWheel={(e) => {
-            e.preventDefault();
-            setZoom((z) => Math.max(0.4, Math.min(2.6, z + (e.deltaY < 0 ? 0.12 : -0.12))));
-          }}
-        />
-        <div className="viewer-3d-measure">{measurement}</div>
+        <div className="cc-tabs" style={{ marginBottom: 10 }}>
+          <button className={viewMode === '3d' ? 'active' : ''} onClick={() => setViewMode('3d')}>Vista 3D interactiva</button>
+          <button className={viewMode === 'zmat' ? 'active' : ''} onClick={() => setViewMode('zmat')}>Z-Matrix (coordenadas internas)</button>
+        </div>
+        {viewMode === '3d' ? (
+          <>
+            <canvas
+              ref={canvasRef}
+              width={540}
+              height={360}
+              className="viewer-3d-canvas"
+              onPointerDown={(e) => {
+                dragging.current = { x: e.clientX, y: e.clientY };
+                moved.current = false;
+                e.currentTarget.setPointerCapture?.(e.pointerId);
+              }}
+              onPointerMove={(e) => {
+                if (!dragging.current) return;
+                const dx = e.clientX - dragging.current.x;
+                const dy = e.clientY - dragging.current.y;
+                if (Math.hypot(dx, dy) > 3) moved.current = true;
+                setRot((r) => ({ x: r.x + dy * 0.01, y: r.y + dx * 0.01 }));
+                dragging.current = { x: e.clientX, y: e.clientY };
+              }}
+              onPointerUp={(e) => {
+                const wasClick = !moved.current;
+                dragging.current = null;
+                if (wasClick) {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const x = ((e.clientX - rect.left) / rect.width) * 540;
+                  const y = ((e.clientY - rect.top) / rect.height) * 360;
+                  const hit = [...projected].sort((a, b) => b.z - a.z).find((p) => Math.hypot(p.sx - x, p.sy - y) <= p.r + 4);
+                  if (hit) setPicked((prev) => prev.length >= 3 ? [hit.idx] : [...prev, hit.idx]);
+                  else setPicked([]);
+                }
+              }}
+              onWheel={(e) => {
+                e.preventDefault();
+                setZoom((z) => Math.max(0.4, Math.min(2.6, z + (e.deltaY < 0 ? 0.12 : -0.12))));
+              }}
+            />
+            <div className="viewer-3d-measure">{measurement}</div>
+          </>
+        ) : (
+          <textarea className="cc-preview" rows={14} value={zmatText} readOnly spellCheck={false} />
+        )}
         <div className="dialog-actions">
-          <button className="outline-btn" onClick={() => { setRot({ x: 0.35, y: 0.55 }); setZoom(1); setPicked([]); }}>Reset vista</button>
-          {onOpenCompChem ? (
-            <button className="outline-btn" onClick={onOpenCompChem}>Constructor Gaussian / ORCA…</button>
+          {viewMode === '3d' ? (
+            <button className="outline-btn" onClick={() => { setRot({ x: 0.35, y: 0.55 }); setZoom(1); setPicked([]); }}>Reset vista</button>
           ) : (
-            <button className="outline-btn" onClick={() => onDownloadGaussian(buildGaussianCom(atoms, totalCharge, title))}>Descargar .com (Gaussian)</button>
+            onCopyZmat && <button className="outline-btn" onClick={() => onCopyZmat(zmatText)}>Copiar Z-Matrix</button>
           )}
+          {onOpenCompChem ? (
+            <button className="outline-btn" onClick={onOpenCompChem}>Gaussian / ORCA…</button>
+          ) : (
+            <button className="outline-btn" onClick={() => onDownloadGaussian(buildGaussianCom(atoms, totalCharge, title))}>Descargar .com</button>
+          )}
+          {onDownloadZmat && <button className="outline-btn" onClick={() => onDownloadZmat(zmatText)}>Descargar .zmat</button>}
           <button className="primary-btn" onClick={onDownloadXyz}>Descargar .xyz</button>
         </div>
       </div>
