@@ -52,6 +52,12 @@ Radicraft brings those workflows together in a single, clean workspace that runs
 ### 🌐 Web (no installation)
 Open **[https://lboujon.github.io/drawchem/](https://lboujon.github.io/drawchem/)** in any modern browser. It works offline as a PWA and keeps your drawings locally.
 
+### 📱 iOS & iPadOS (iPhone / iPad + Apple Pencil)
+Radicraft runs natively as a full-screen standalone app on iPhone and iPad with touch & **Apple Pencil** drawing and 2-finger pinch-to-zoom:
+1. Open **[https://lboujon.github.io/drawchem/](https://lboujon.github.io/drawchem/)** in **Safari**.
+2. Tap the **Share** button (`⬆︎`) → **Add to Home Screen**.
+3. Launch **Radicraft** directly from your Home Screen (no browser bar, offline-ready).
+
 ### 🐧 Linux (native desktop app)
 Requires **Node.js ≥ 18** and `npm`:
 

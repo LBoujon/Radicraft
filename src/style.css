@@ -483,3 +483,16 @@
 .theme-token-inputs{display:flex;align-items:center;gap:6px}
 .theme-token-inputs input[type=color]{width:26px;height:26px;padding:0;border:1px solid var(--line);border-radius:6px;background:transparent;cursor:pointer}
 .theme-token-inputs .hex-input{width:84px;flex:none}
+
+/* iOS / iPadOS & Touch / Apple Pencil ergonomics */
+.app{height:100dvh;min-height:0;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+.canvas{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+@media (max-width: 820px){
+  .topbar{padding:0 10px;gap:6px;overflow-x:auto}
+  .brand{width:auto}
+  .doc-title{display:none}
+  .leftbar{width:200px}
+  .canvas-quickbar{left:8px;bottom:8px;height:38px}
+  .canvas-quickbar > button{width:32px;height:30px}
+  .grid-popover{width:min(290px,88vw)}
+}
