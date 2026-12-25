@@ -1,7 +1,13 @@
-# Radicraft
+<p align="center">
+  <img src="./public/favicon.svg" alt="Logo de Radicraft" width="88" />
+</p>
 
-> **Libre como un radical.**  
-> [🇬🇧 Read in English](./README.md) · [🌐 Abrir versión Web](https://lboujon.github.io/drawchem/)
+<h1 align="center">Radicraft</h1>
+
+<p align="center">
+  <strong>Libre como un radical.</strong><br />
+  <a href="./README.md">🇬🇧 Read in English</a> · <a href="https://lboujon.github.io/drawchem/">🌐 Abrir versión Web</a>
+</p>
 
 **Radicraft** es una aplicación open-source de dibujo químico y química computacional para escritorio y web, diseñada para ser ligera, minimalista y lista para publicar — sin suscripciones, sin cuentas y sin menús sobrecargados.
 
