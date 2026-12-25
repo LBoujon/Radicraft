@@ -239,10 +239,11 @@ export function getAtomDisplayInfo(
 
   // Standard valence calculation
   let baseVal = IMPLICIT_H_VALENCE[atom.element] ?? 0;
-  // Handle hypervalent S (4, 6) and P (5)
+  // Handle hypervalent S (4, 6), P (5), and anionic B/Al (BH4-, AlH4-)
   if (atom.element === 'S' && orderSum > 2) baseVal = orderSum <= 4 ? 4 : 6;
   if (atom.element === 'P' && orderSum > 3) baseVal = 5;
-  const effVal = Math.max(0, baseVal + (atom.charge ?? 0) - (atom.radical ? 1 : 0));
+  let effVal = Math.max(0, baseVal + (atom.charge ?? 0) - (atom.radical ? 1 : 0));
+  if (atom.element === 'B' && (atom.charge ?? 0) < 0) effVal = 4;
   const implicitH = atom.element === 'H' ? 0 : Math.max(0, Math.floor(effVal - orderSum));
 
   // Carbon visibility rules (ACS 1996)
@@ -329,7 +330,14 @@ export const GROUP_DEFINITIONS: Record<string, {
 
 export type RingLibraryItem = {
   name: string;
-  category: 'Aromáticos / PAH' | 'Heterociclos' | 'Fusionados' | 'Azúcares y Ciclos';
+  category:
+    | 'Aromáticos / PAH'
+    | 'Heterociclos'
+    | 'Fusionados'
+    | 'Azúcares y Ciclos'
+    | 'Ácidos grasos'
+    | 'Inorgánicas'
+    | 'Organometálica';
   smiles: string;
 };
 
@@ -383,6 +391,48 @@ export const RING_LIBRARY: RingLibraryItem[] = [
   { name: 'D-Glucopiranosa', category: 'Azúcares y Ciclos', smiles: 'OC[C@H]1O[C@@H](O)[C@H](O)[C@@H](O)[C@@H]1O' },
   { name: 'D-Ribofuranosa', category: 'Azúcares y Ciclos', smiles: 'OC[C@H]1O[C@@H](O)[C@H](O)[C@@H]1O' },
   { name: 'Núcleo Esteroide', category: 'Azúcares y Ciclos', smiles: 'C1CCC2C(C1)CCC3C2CCC4CCCC34' },
+  // Ácidos grasos
+  { name: 'Ác. Láurico (C12:0)', category: 'Ácidos grasos', smiles: 'CCCCCCCCCCCC(=O)O' },
+  { name: 'Ác. Mirístico (C14:0)', category: 'Ácidos grasos', smiles: 'CCCCCCCCCCCCCC(=O)O' },
+  { name: 'Ác. Palmítico (C16:0)', category: 'Ácidos grasos', smiles: 'CCCCCCCCCCCCCCCC(=O)O' },
+  { name: 'Ác. Esteárico (C18:0)', category: 'Ácidos grasos', smiles: 'CCCCCCCCCCCCCCCCCC(=O)O' },
+  { name: 'Ác. Oleico (C18:1 cis)', category: 'Ácidos grasos', smiles: 'CCCCCCCC/C=C\\CCCCCCCC(=O)O' },
+  { name: 'Ác. Linoleico (C18:2)', category: 'Ácidos grasos', smiles: 'CCCCC/C=C\\C/C=C\\CCCCCCCC(=O)O' },
+  { name: 'Ác. α-Linolénico (C18:3)', category: 'Ácidos grasos', smiles: 'CC/C=C\\C/C=C\\C/C=C\\CCCCCCCC(=O)O' },
+  { name: 'Ác. Araquidónico (C20:4)', category: 'Ácidos grasos', smiles: 'CCCCC/C=C\\C/C=C\\C/C=C\\C/C=C\\CCCC(=O)O' },
+  // Inorgánicas y reactivos comunes
+  { name: 'H₂O (Agua)', category: 'Inorgánicas', smiles: 'O' },
+  { name: 'H₃O⁺ (Hidronio)', category: 'Inorgánicas', smiles: '[OH3+]' },
+  { name: 'OH⁻ (Hidróxido)', category: 'Inorgánicas', smiles: '[OH-]' },
+  { name: 'CO₂', category: 'Inorgánicas', smiles: 'O=C=O' },
+  { name: 'CO', category: 'Inorgánicas', smiles: '[C-]#[O+]' },
+  { name: 'NH₃', category: 'Inorgánicas', smiles: 'N' },
+  { name: 'HCl', category: 'Inorgánicas', smiles: 'Cl' },
+  { name: 'HBr', category: 'Inorgánicas', smiles: 'Br' },
+  { name: 'NaCl', category: 'Inorgánicas', smiles: '[Na+].[Cl-]' },
+  { name: 'NaOH', category: 'Inorgánicas', smiles: '[Na+].[OH-]' },
+  { name: 'K₂CO₃', category: 'Inorgánicas', smiles: '[K+].[K+].[O-]C(=O)[O-]' },
+  { name: 'NaBH₄', category: 'Inorgánicas', smiles: '[Na+].[BH4-]' },
+  { name: 'H₂SO₄', category: 'Inorgánicas', smiles: 'OS(=O)(=O)O' },
+  { name: 'HNO₃', category: 'Inorgánicas', smiles: 'O[N+](=O)[O-]' },
+  { name: 'H₃PO₄', category: 'Inorgánicas', smiles: 'OP(=O)(O)O' },
+  { name: 'SOCl₂', category: 'Inorgánicas', smiles: 'O=S(Cl)Cl' },
+  { name: 'H₂O₂', category: 'Inorgánicas', smiles: 'OO' },
+  { name: 'O₃ (Ozono)', category: 'Inorgánicas', smiles: '[O-][O+]=O' },
+  // Organometálica y ligandos
+  { name: 'PPh₃', category: 'Organometálica', smiles: 'c1ccc(cc1)P(c2ccccc2)c3ccccc3' },
+  { name: 'PhMgBr (Grignard)', category: 'Organometálica', smiles: 'c1ccc(cc1)[Mg]Br' },
+  { name: 'MeMgBr', category: 'Organometálica', smiles: 'C[Mg]Br' },
+  { name: 'n-BuLi', category: 'Organometálica', smiles: 'CCCC[Li]' },
+  { name: 'PhB(OH)₂ (Suzuki)', category: 'Organometálica', smiles: 'OB(O)c1ccccc1' },
+  { name: 'Pd(OAc)₂', category: 'Organometálica', smiles: 'CC(=O)O[Pd]OC(=O)C' },
+  { name: 'PdCl₂', category: 'Organometálica', smiles: 'Cl[Pd]Cl' },
+  { name: 'Cisplatino', category: 'Organometálica', smiles: 'N[Pt](N)(Cl)Cl' },
+  { name: '2,2′-Bipiridina (bpy)', category: 'Organometálica', smiles: 'c1ccnc(c1)c2ccccn2' },
+  { name: '1,10-Fenantrolina', category: 'Organometálica', smiles: 'c1cnc2c(c1)ccc3cccnc23' },
+  { name: 'Salen', category: 'Organometálica', smiles: 'Oc1ccccc1/C=N/CC/N=C/c2ccccc2O' },
+  { name: 'dppe', category: 'Organometálica', smiles: 'c1ccc(cc1)P(CCP(c2ccccc2)c3ccccc3)c4ccccc4' },
+  { name: 'BINAP', category: 'Organometálica', smiles: 'c1ccc(cc1)P(c2ccccc2)c3ccc4ccccc4c3-c5c(ccc6ccccc56)P(c7ccccc7)c8ccccc8' },
 ];
 
 const smilesTemplateCache = new Map<string, {

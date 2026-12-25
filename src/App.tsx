@@ -2475,8 +2475,8 @@ export default function App() {
               <div className="ring-grid"><button className={`ring-tool ${tool === 'ring' && ringTemplate.name === 'Benceno' ? 'active' : ''}`} title="Benceno y plantillas (A)" onClick={() => { setRingTemplate(ringTemplates[0]); setTool('ring'); setRingMenuOpen((open) => !open); }}><Icon name="ring"/><span>⌄</span></button><button className={`ring-tool ${tool === 'ring' && ringTemplate.name === 'Ciclohexano' ? 'active' : ''}`} title="Ciclohexano (6)" onClick={() => { setRingTemplate(ringTemplates[1]); setTool('ring'); setRingMenuOpen(false); }}><svg viewBox="0 0 30 30">{polygon(15, 15, 6, 11).map((p, i, arr) => <line key={i} x1={p.x} y1={p.y} x2={arr[(i + 1) % arr.length].x} y2={arr[(i + 1) % arr.length].y} stroke="currentColor" strokeWidth="1.5"/>)}</svg><span>6</span></button>{[5, 4, 3].map((n) => <button className={`ring-tool ${tool === 'ring' && ringTemplate.n === n && !ringTemplate.aromatic && !ringTemplate.fused && !ringTemplate.smiles ? 'active' : ''}`} key={n} title={`Cicloalcano de ${n} miembros`} onClick={() => { setRingTemplate({ name: `Ciclo ${n}`, n, el: 'cyclo', aromatic: false }); setTool('ring'); setRingMenuOpen(false); }}><svg viewBox="0 0 30 30">{polygon(15, 15, n, 11).map((p, i, arr) => <line key={i} x1={p.x} y1={p.y} x2={arr[(i + 1) % arr.length].x} y2={arr[(i + 1) % arr.length].y} stroke="currentColor" strokeWidth="1.5"/>)}</svg><span>{n}</span></button>)}</div>
               {ringMenuOpen && <div className="ring-popover">{templates.map((item) => <button className={tool === 'ring' && ringTemplate.name === item.name ? 'active' : ''} key={item.name} onClick={() => { setRingTemplate(item); setTool('ring'); setRingMenuOpen(false); }}>{item.name}</button>)}</div>}
               {openSections.ringsMore && <div className="ring-library-box">
-                <input className="ring-search-input" value={ringSearch} onChange={(e) => setRingSearch(e.target.value)} placeholder="Filtrar: antraceno, pirano, azúcar…"/>
-                {(['Aromáticos / PAH', 'Heterociclos', 'Fusionados', 'Azúcares y Ciclos'] as const).map((cat) => {
+                <input className="ring-search-input" value={ringSearch} onChange={(e) => setRingSearch(e.target.value)} placeholder="Filtrar: oleico, H2O, PPh3, antraceno…"/>
+                {(['Aromáticos / PAH', 'Heterociclos', 'Fusionados', 'Azúcares y Ciclos', 'Ácidos grasos', 'Inorgánicas', 'Organometálica'] as const).map((cat) => {
                   const q = ringSearch.trim().toLowerCase();
                   const items = [
                     ...(cat === 'Azúcares y Ciclos' ? [{ name: 'Ciclohexano (silla)', category: cat, smiles: '' }] : []),
@@ -2500,7 +2500,7 @@ export default function App() {
                   );
                 })}
               </div>}
-              <button className="section-more-btn" onClick={() => toggleSection('ringsMore')}>{openSections.ringsMore ? '− Menos anillos' : `+ Más anillos y azúcares (${RING_LIBRARY.length + 1})`}</button>
+              <button className="section-more-btn" onClick={() => toggleSection('ringsMore')}>{openSections.ringsMore ? '− Menos plantillas' : `+ Biblioteca completa (${RING_LIBRARY.length + 1})`}</button>
             </>}
           </div>
           <div className="tool-group">
