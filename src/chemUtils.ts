@@ -336,6 +336,8 @@ export const RING_LIBRARY: RingLibraryItem[] = [
   { name: 'Bifenilo', category: 'Aromáticos / PAH', smiles: 'c1ccc(cc1)c2ccccc2' },
   { name: 'Fluoreno', category: 'Aromáticos / PAH', smiles: 'c1ccc2c(c1)Cc3ccccc23' },
   { name: 'Carbazol', category: 'Aromáticos / PAH', smiles: 'c1ccc2c(c1)[nH]c3ccccc23' },
+  { name: 'E-Estilbeno', category: 'Aromáticos / PAH', smiles: 'c1ccc(/C=C/c2ccccc2)cc1' },
+  { name: 'Z-Estilbeno', category: 'Aromáticos / PAH', smiles: 'c1ccc(/C=C\\c2ccccc2)cc1' },
   { name: 'BODIPY', category: 'Aromáticos / PAH', smiles: 'F[B-]1(F)n2cccc2c(c3ccc[n+]13)' },
   // Heterociclos 5/6
   { name: 'Piridina', category: 'Heterociclos', smiles: 'c1ccncc1' },
