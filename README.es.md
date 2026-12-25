@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="./public/favicon.svg" alt="Logo de Radicraft" width="88" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./public/logo-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="./public/favicon.svg" />
+    <img src="./public/favicon.svg" alt="Logo de Radicraft" width="88" />
+  </picture>
 </p>
 
 <h1 align="center">Radicraft</h1>
