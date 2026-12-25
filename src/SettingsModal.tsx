@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { DocumentStyle } from './chemUtils';
 import { ColorPickerRow } from './ColorPickerRow';
 import { EditableNumber } from './EditableNumber';
+import { type AppLang, tr } from './i18n';
 
 export type ThemeMode = 'dark' | 'light' | 'system';
 
@@ -29,6 +30,8 @@ declare global {
 }
 
 type Props = {
+  lang: AppLang;
+  onChangeLang: (lang: AppLang) => void;
   themeMode: ThemeMode;
   onChangeThemeMode: (mode: ThemeMode) => void;
   uiScale: number;
@@ -73,6 +76,7 @@ const WINDOW_PRESETS = [
 
 export function SettingsModal(props: Props) {
   const {
+    lang, onChangeLang,
     themeMode, onChangeThemeMode,
     uiScale, onChangeUiScale,
     panelOpen, onChangePanelOpen,
@@ -162,38 +166,47 @@ export function SettingsModal(props: Props) {
       <div className="dialog settings-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="dialog-head">
           <div>
-            <span className="eyebrow">PREFERENCIAS DE USUARIO · GUARDADO AUTOMÁTICO</span>
-            <h2>Opciones de Radicraft</h2>
+            <span className="eyebrow">{tr(lang, 'settingsEyebrow')}</span>
+            <h2>{tr(lang, 'settingsTitle')}</h2>
           </div>
-          <button onClick={onClose} title="Cerrar (Esc)">×</button>
+          <button onClick={onClose} title="Esc">×</button>
         </div>
 
         <div className="settings-tabs">
-          <button type="button" className={tab === 'appearance' ? 'active' : ''} onClick={() => setTab('appearance')}>Apariencia</button>
-          <button type="button" className={tab === 'canvas' ? 'active' : ''} onClick={() => setTab('canvas')}>Lienzo y Dibujo</button>
-          <button type="button" className={tab === 'window' ? 'active' : ''} onClick={() => setTab('window')}>Ventana</button>
-          <button type="button" className={tab === 'workflow' ? 'active' : ''} onClick={() => setTab('workflow')}>Flujo y Datos</button>
+          <button type="button" className={tab === 'appearance' ? 'active' : ''} onClick={() => setTab('appearance')}>{tr(lang, 'tabAppearance')}</button>
+          <button type="button" className={tab === 'canvas' ? 'active' : ''} onClick={() => setTab('canvas')}>{tr(lang, 'tabCanvas')}</button>
+          <button type="button" className={tab === 'window' ? 'active' : ''} onClick={() => setTab('window')}>{tr(lang, 'tabWindow')}</button>
+          <button type="button" className={tab === 'workflow' ? 'active' : ''} onClick={() => setTab('workflow')}>{tr(lang, 'tabWorkflow')}</button>
         </div>
 
         <div className="settings-body">
           {tab === 'appearance' && (
             <div className="settings-grid">
               <div className="settings-card">
-                <div className="settings-card-title">Tema de la interfaz</div>
-                <p className="settings-hint">Se recuerda automáticamente cada vez que abras Radicraft.</p>
+                <div className="settings-card-title">{tr(lang, 'languageTitle')}</div>
+                <p className="settings-hint">{tr(lang, 'languageHint')}</p>
+                <div className="settings-seg" style={{ gridTemplateColumns: '1fr 1fr' }}>
+                  <button type="button" className={lang === 'es' ? 'active' : ''} onClick={() => onChangeLang('es')}>🇪🇸 Español</button>
+                  <button type="button" className={lang === 'en' ? 'active' : ''} onClick={() => onChangeLang('en')}>🇬🇧 English</button>
+                </div>
+              </div>
+
+              <div className="settings-card">
+                <div className="settings-card-title">{tr(lang, 'themeTitle')}</div>
+                <p className="settings-hint">{tr(lang, 'themeHint')}</p>
                 <div className="settings-seg">
-                  <button type="button" className={themeMode === 'dark' ? 'active' : ''} onClick={() => onChangeThemeMode('dark')}>🌙 Oscuro</button>
-                  <button type="button" className={themeMode === 'light' ? 'active' : ''} onClick={() => onChangeThemeMode('light')}>☀️ Claro</button>
-                  <button type="button" className={themeMode === 'system' ? 'active' : ''} onClick={() => onChangeThemeMode('system')}>💻 Automático (Sistema)</button>
+                  <button type="button" className={themeMode === 'dark' ? 'active' : ''} onClick={() => onChangeThemeMode('dark')}>{tr(lang, 'themeDark')}</button>
+                  <button type="button" className={themeMode === 'light' ? 'active' : ''} onClick={() => onChangeThemeMode('light')}>{tr(lang, 'themeLight')}</button>
+                  <button type="button" className={themeMode === 'system' ? 'active' : ''} onClick={() => onChangeThemeMode('system')}>{tr(lang, 'themeSystem')}</button>
                 </div>
               </div>
 
               <div className="settings-card">
                 <div className="settings-row-between">
-                  <span className="settings-card-title">Tamaño de fuente e interfaz</span>
+                  <span className="settings-card-title">{tr(lang, 'uiScaleTitle')}</span>
                   <EditableNumber value={uiScale} min={80} max={150} suffix="%" onChange={onChangeUiScale} />
                 </div>
-                <p className="settings-hint">Escala todos los menús, barras y paneles sin alterar las coordenadas ni el tamaño real de exportación de tus moléculas.</p>
+                <p className="settings-hint">{tr(lang, 'uiScaleHint')}</p>
                 <input type="range" min={80} max={150} step={5} value={uiScale} onChange={(e) => onChangeUiScale(Number(e.target.value))} />
                 <div className="gp-chips" style={{ marginTop: 6 }}>
                   {[85, 95, 100, 110, 115, 125, 135].map((pct) => (
@@ -205,8 +218,8 @@ export function SettingsModal(props: Props) {
               <div className="settings-card">
                 <label className="settings-toggle-row">
                   <div>
-                    <strong>Panel derecho de análisis molecular visible</strong>
-                    <span>Muestra fórmula, peso molecular, nombre IUPAC y SMILES cuando hay 1 molécula o selección activa.</span>
+                    <strong>{tr(lang, 'rightPanelTitle')}</strong>
+                    <span>{tr(lang, 'rightPanelHint')}</span>
                   </div>
                   <input type="checkbox" checked={panelOpen} onChange={(e) => onChangePanelOpen(e.target.checked)} />
                 </label>
@@ -362,8 +375,8 @@ export function SettingsModal(props: Props) {
         </div>
 
         <div className="dialog-actions">
-          <span className="settings-footer-note">Atajo rápido: <kbd>Ctrl+,</kbd></span>
-          <button type="button" className="primary-btn" onClick={onClose}>Listo</button>
+          <span className="settings-footer-note">{tr(lang, 'quickShortcut')} <kbd>Ctrl+,</kbd></span>
+          <button type="button" className="primary-btn" onClick={onClose}>{tr(lang, 'done')}</button>
         </div>
       </div>
     </div>

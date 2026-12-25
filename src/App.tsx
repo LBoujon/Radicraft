@@ -17,6 +17,7 @@ import { LatexModal } from './LatexModal';
 import { TextModal, renderRichTextSpans } from './TextModal';
 import { EditableNumber } from './EditableNumber';
 import { SettingsModal, type ThemeMode } from './SettingsModal';
+import { type AppLang, type I18nKey, tr } from './i18n';
 import { getCachedLatexSvg, renderLatexToSvgAsync } from './latexSvg';
 import { detectIsomerRelation } from './isomerDetector';
 import { ORBITAL_KIND_SET, ORBITAL_TOOLS, renderOrbitalSvg, renderOrbitalToolIcon } from './orbitalRenderer';
@@ -402,6 +403,7 @@ const DEFAULT_OPEN_SECTIONS = {
 };
 
 type StoredUserPrefs = {
+  lang: AppLang;
   themeMode: ThemeMode;
   uiScale: number;
   panelOpen: boolean;
@@ -427,6 +429,7 @@ function loadUserPrefs(): StoredUserPrefs {
     }
   })();
   const defaults: StoredUserPrefs = {
+    lang: 'es',
     themeMode: 'system',
     uiScale: legacyScale,
     panelOpen: true,
@@ -446,6 +449,7 @@ function loadUserPrefs(): StoredUserPrefs {
     if (!raw) return defaults;
     const p = JSON.parse(raw) as Partial<StoredUserPrefs>;
     return {
+      lang: p.lang === 'en' || p.lang === 'es' ? p.lang : defaults.lang,
       themeMode: p.themeMode === 'dark' || p.themeMode === 'light' || p.themeMode === 'system' ? p.themeMode : defaults.themeMode,
       uiScale: typeof p.uiScale === 'number' && p.uiScale >= 80 && p.uiScale <= 150 ? p.uiScale : defaults.uiScale,
       panelOpen: typeof p.panelOpen === 'boolean' ? p.panelOpen : defaults.panelOpen,
@@ -504,6 +508,8 @@ export default function App() {
   const [element, setElement] = useState('C');
   const [zoom, setZoom] = useState(100);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [lang, setLang] = useState<AppLang>(initialPrefs.lang);
+  const t = useCallback((key: I18nKey) => tr(lang, key), [lang]);
   const [themeMode, setThemeMode] = useState<ThemeMode>(initialPrefs.themeMode);
   const [systemDark, setSystemDark] = useState<boolean>(() =>
     typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches),
@@ -688,6 +694,7 @@ export default function App() {
   const [smartGuidesEnabled, setSmartGuidesEnabled] = useState(initialPrefs.smartGuidesEnabled);
   useEffect(() => {
     const prefs: StoredUserPrefs = {
+      lang,
       themeMode,
       uiScale,
       panelOpen,
@@ -706,7 +713,7 @@ export default function App() {
       localStorage.setItem(USER_PREFS_KEY, JSON.stringify(prefs));
       localStorage.setItem('chemraw-ui-scale-v2', String(uiScale));
     } catch { /* ignore */ }
-  }, [themeMode, uiScale, panelOpen, cipEnabled, documentStyle, openSections, gridMode, gridSnap, gridScale, gridAngle, smartGuidesEnabled, restoreSession, autoLookupIupac]);
+  }, [lang, themeMode, uiScale, panelOpen, cipEnabled, documentStyle, openSections, gridMode, gridSnap, gridScale, gridAngle, smartGuidesEnabled, restoreSession, autoLookupIupac]);
   const [activeGuides, setActiveGuides] = useState<{ x?: number; y?: number }>({});
   const [history, setHistory] = useState<Drawing[]>([]);
   const [future, setFuture] = useState<Drawing[]>([]);
@@ -3346,27 +3353,27 @@ export default function App() {
 
   return <main className={`${dark ? 'app dark' : 'app'} ${documentStyle.darkCanvas ? 'dark-document-style' : ''}`} style={{ '--ui-scale': (uiScale / 100) * 1.15 } as React.CSSProperties}>
     <header className="topbar">
-      <div className="brand"><div className="brand-mark"><svg viewBox="0 0 40 40" fill="none"><path d="M21.9 20.5 L23.5 20.7 M21.9 17.4 L24.5 17.8 M21.9 14.3 L25.5 14.9 M21.9 11.3 L26.5 12.1" stroke={dark ? '#94a3b8' : '#64748b'} strokeWidth="1.3" strokeLinecap="round" opacity=".46"/><path d="M22 25 L30.8 13.2 L35 16.8 Z" fill={dark ? '#818cf8' : '#4f46e5'}/><path d="M32.3 10.9 L36.4 14.4" stroke={dark ? '#818cf8' : '#4f46e5'} strokeWidth="2" strokeLinecap="round" opacity=".78"/><path d="M34 8.2 L38.2 11.8" stroke={dark ? '#fb7185' : '#f43f5e'} strokeWidth="2.4" strokeLinecap="round"/><path d="M4.5 33 L11 25 L22 25 L28.5 33" stroke={dark ? '#e2e8f0' : '#1e293b'} strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"/><path d="M8 34.4 L13.1 28.1" stroke={dark ? '#e2e8f0' : '#1e293b'} strokeWidth="2" strokeLinecap="round"/></svg></div><div><strong>Radicraft</strong><small>LIBRE COMO UN RADICAL</small></div></div>
-      <div className="doc-title"><span className="live-dot"/> <span>{activeTab.name}</span><span className="saved">Guardado localmente</span></div>
-      <div className="top-actions"><button className="top-command" onClick={newProject}>Nuevo</button><label className="top-command file-command">Abrir<input type="file" accept=".json,.mol,.sdf,.cdxml,.xyz,.cif,.pdb,.log,.out,.com,.gjf,.inp" onChange={(e) => openMolFile(e.target.files?.[0], drawing.atoms.length ? 'append' : 'replace')}/></label><button className="top-command" onClick={() => setQuickImportOpen(true)} title="Buscar por nombre, CAS, SMILES, InChI o archivo (Ctrl+K)">Importar ⌘K</button><button className="top-command" onClick={openCompChemBuilder} title="Generar input para Gaussian 16 u ORCA 5/6">Gaussian / ORCA</button><div className="export-wrap"><button className="top-command export-trigger" onClick={() => setExportMenuOpen((open) => !open)}>Exportar <span>⌄</span></button>{exportMenuOpen && <div className="export-menu"><button onClick={() => { exportSvg(); setExportMenuOpen(false); }}>SVG (vectorial)</button><button onClick={() => { exportPdf(); setExportMenuOpen(false); }}>PDF (vectorial)</button><button onClick={() => { exportPng(); setExportMenuOpen(false); }}>PNG ({documentStyle.pngResolution} DPI)</button><button onClick={() => { exportCdxmlFile(); setExportMenuOpen(false); }}>CDXML (ChemDraw)</button><button onClick={() => { exportMol(); setExportMenuOpen(false); }}>MOL / SDF</button><button onClick={() => { exportXyz(); setExportMenuOpen(false); }}>Vista 3D / XYZ / Z-Matrix</button><button onClick={() => { copyPngToClipboard(); setExportMenuOpen(false); }}>Copiar PNG (Ctrl+⇧+C)</button><button onClick={() => { copySvgToClipboard(); setExportMenuOpen(false); }}>Copiar SVG</button></div>}</div><span className="separator"/><button className="icon-btn" title={`Deshacer (Ctrl+Z)${history.length ? ` · ${history.length}` : ''}`} onClick={undo} disabled={!history.length}><Icon name="undo"/></button><button className="icon-btn" title={`Rehacer (Ctrl+Y)${future.length ? ` · ${future.length}` : ''}`} onClick={redo} disabled={!future.length}><Icon name="redo"/></button><button className="outline-btn" onClick={saveProject}><Icon name="save"/> Guardar JSON</button><div className="export-wrap"><button className="icon-btn ui-scale-btn" title={`Tamaño de interfaz (${uiScale}%)`} onClick={() => setUiScaleOpen((o) => !o)}>Aa</button>{uiScaleOpen && <div className="export-menu ui-scale-menu">{[85, 100, 115, 130].map((pct) => <button key={pct} className={uiScale === pct ? 'active-scale' : ''} onClick={() => { setUiScale(pct); setUiScaleOpen(false); }}>Interfaz {pct}%</button>)}</div>}</div><button className="icon-btn" title="Tema claro / oscuro" onClick={() => setThemeMode(dark ? 'light' : 'dark')}><Icon name={dark ? 'sun' : 'moon'}/></button><button className="icon-btn" title="Opciones y preferencias de usuario (Ctrl+,)" onClick={() => setSettingsOpen(true)}><Icon name="settings"/></button></div>
+      <div className="brand"><div className="brand-mark"><svg viewBox="0 0 40 40" fill="none"><path d="M21.9 20.5 L23.5 20.7 M21.9 17.4 L24.5 17.8 M21.9 14.3 L25.5 14.9 M21.9 11.3 L26.5 12.1" stroke={dark ? '#94a3b8' : '#64748b'} strokeWidth="1.3" strokeLinecap="round" opacity=".46"/><path d="M22 25 L30.8 13.2 L35 16.8 Z" fill={dark ? '#818cf8' : '#4f46e5'}/><path d="M32.3 10.9 L36.4 14.4" stroke={dark ? '#818cf8' : '#4f46e5'} strokeWidth="2" strokeLinecap="round" opacity=".78"/><path d="M34 8.2 L38.2 11.8" stroke={dark ? '#fb7185' : '#f43f5e'} strokeWidth="2.4" strokeLinecap="round"/><path d="M4.5 33 L11 25 L22 25 L28.5 33" stroke={dark ? '#e2e8f0' : '#1e293b'} strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"/><path d="M8 34.4 L13.1 28.1" stroke={dark ? '#e2e8f0' : '#1e293b'} strokeWidth="2" strokeLinecap="round"/></svg></div><div><strong>Radicraft</strong><small>{t('tagline')}</small></div></div>
+      <div className="doc-title"><span className="live-dot"/> <span>{activeTab.name}</span><span className="saved">{t('savedLocally')}</span></div>
+      <div className="top-actions"><button className="top-command" onClick={newProject}>{t('newDoc')}</button><label className="top-command file-command">{t('open')}<input type="file" accept=".json,.mol,.sdf,.cdxml,.xyz,.cif,.pdb,.log,.out,.com,.gjf,.inp" onChange={(e) => openMolFile(e.target.files?.[0], drawing.atoms.length ? 'append' : 'replace')}/></label><button className="top-command" onClick={() => setQuickImportOpen(true)} title="Buscar por nombre, CAS, SMILES, InChI o archivo (Ctrl+K)">{t('importBtn')}</button><button className="top-command" onClick={openCompChemBuilder} title="Generar input para Gaussian 16 u ORCA 5/6">Gaussian / ORCA</button><div className="export-wrap"><button className="top-command export-trigger" onClick={() => setExportMenuOpen((open) => !open)}>{t('exportBtn')} <span>⌄</span></button>{exportMenuOpen && <div className="export-menu"><button onClick={() => { exportSvg(); setExportMenuOpen(false); }}>SVG (vectorial)</button><button onClick={() => { exportPdf(); setExportMenuOpen(false); }}>PDF (vectorial)</button><button onClick={() => { exportPng(); setExportMenuOpen(false); }}>PNG ({documentStyle.pngResolution} DPI)</button><button onClick={() => { exportCdxmlFile(); setExportMenuOpen(false); }}>CDXML (ChemDraw)</button><button onClick={() => { exportMol(); setExportMenuOpen(false); }}>MOL / SDF</button><button onClick={() => { exportXyz(); setExportMenuOpen(false); }}>Vista 3D / XYZ / Z-Matrix</button><button onClick={() => { copyPngToClipboard(); setExportMenuOpen(false); }}>Copiar PNG (Ctrl+⇧+C)</button><button onClick={() => { copySvgToClipboard(); setExportMenuOpen(false); }}>Copiar SVG</button></div>}</div><span className="separator"/><button className="icon-btn" title={`Deshacer (Ctrl+Z)${history.length ? ` · ${history.length}` : ''}`} onClick={undo} disabled={!history.length}><Icon name="undo"/></button><button className="icon-btn" title={`Rehacer (Ctrl+Y)${future.length ? ` · ${future.length}` : ''}`} onClick={redo} disabled={!future.length}><Icon name="redo"/></button><button className="outline-btn" onClick={saveProject}><Icon name="save"/> {t('saveJson')}</button><div className="export-wrap"><button className="icon-btn ui-scale-btn" title={`Tamaño de interfaz (${uiScale}%)`} onClick={() => setUiScaleOpen((o) => !o)}>Aa</button>{uiScaleOpen && <div className="export-menu ui-scale-menu">{[85, 100, 115, 130].map((pct) => <button key={pct} className={uiScale === pct ? 'active-scale' : ''} onClick={() => { setUiScale(pct); setUiScaleOpen(false); }}>Interfaz {pct}%</button>)}</div>}</div><button className="icon-btn" title="Tema claro / oscuro" onClick={() => setThemeMode(dark ? 'light' : 'dark')}><Icon name={dark ? 'sun' : 'moon'}/></button><button className="icon-btn" title="Opciones y preferencias de usuario (Ctrl+,)" onClick={() => setSettingsOpen(true)}><Icon name="settings"/></button></div>
     </header>
     <div className="workspace">
       <aside className="leftbar">
         <div className="tool-scroll">
           <div className="tool-group">
-            <button className="group-toggle" onClick={() => toggleSection('select')}><span>SELECCIÓN</span><span className="chev">{openSections.select ? '▾' : '▸'}</span></button>
+            <button className="group-toggle" onClick={() => toggleSection('select')}><span>{t('secSelect')}</span><span className="chev">{openSections.select ? '▾' : '▸'}</span></button>
             {openSections.select && <div className="tool-grid"><button className={`tool-button ${tool === 'select' ? 'active' : ''}`} title="Seleccionar rectangular (V)" onClick={() => setTool('select')}><Icon name="cursor"/></button><button className={`tool-button ${tool === 'lasso' ? 'active' : ''}`} title="Selector de lazo libre (Q)" onClick={() => setTool('lasso')}><Icon name="lasso"/></button><button className={`tool-button ${tool === 'pan' ? 'active' : ''}`} title="Mover lienzo / Mano (M o Space)" onClick={() => setTool('pan')}><Icon name="hand"/></button><button className={`tool-button ${tool === 'erase' ? 'active' : ''}`} title="Borrador continuo (E)" onClick={() => setTool('erase')}><Icon name="eraser"/></button></div>}
           </div>
           <div className="tool-group">
-            <button className="group-toggle" onClick={() => toggleSection('bonds')}><span>ENLACES</span><span className="chev">{openSections.bonds ? '▾' : '▸'}</span></button>
+            <button className="group-toggle" onClick={() => toggleSection('bonds')}><span>{t('secBonds')}</span><span className="chev">{openSections.bonds ? '▾' : '▸'}</span></button>
             {openSections.bonds && <>
               <div className="tool-grid">{toolGroups[1].tools.slice(0, 4).map((t) => <button key={t.id} title={t.label} className={`tool-button ${tool === t.id ? 'active' : ''}`} onClick={() => setTool(t.id)}><Icon name={t.icon}/></button>)}</div>
               {openSections.bondsMore && <div className="tool-grid" style={{ marginTop: 5 }}>{toolGroups[1].tools.slice(4).map((t) => <button key={t.id} title={t.label} className={`tool-button ${tool === t.id ? 'active' : ''}`} onClick={() => setTool(t.id)}><Icon name={t.icon}/></button>)}</div>}
-              <button className="section-more-btn" onClick={() => toggleSection('bondsMore')}>{openSections.bondsMore ? '− Menos enlaces' : '+ Cuña / dativo (→) / H-bond (⋯)'}</button>
+              <button className="section-more-btn" onClick={() => toggleSection('bondsMore')}>{openSections.bondsMore ? t('lessBonds') : t('moreBonds')}</button>
             </>}
           </div>
           <div className="tool-group ring-group">
-            <button className="group-toggle" onClick={() => toggleSection('rings')}><span>ANILLOS</span><span className="chev">{openSections.rings ? '▾' : '▸'}</span></button>
+            <button className="group-toggle" onClick={() => toggleSection('rings')}><span>{t('secRings')}</span><span className="chev">{openSections.rings ? '▾' : '▸'}</span></button>
             {openSections.rings && <>
               <div className="ring-grid"><button className={`ring-tool ${tool === 'ring' && ringTemplate.name === 'Benceno' ? 'active' : ''}`} title="Benceno y plantillas (A)" onClick={() => { setRingTemplate(ringTemplates[0]); setTool('ring'); setRingMenuOpen((open) => !open); }}><Icon name="ring"/><span>⌄</span></button><button className={`ring-tool ${tool === 'ring' && ringTemplate.name === 'Ciclohexano' ? 'active' : ''}`} title="Ciclohexano (6)" onClick={() => { setRingTemplate(ringTemplates[1]); setTool('ring'); setRingMenuOpen(false); }}><svg viewBox="0 0 30 30">{polygon(15, 15, 6, 11).map((p, i, arr) => <line key={i} x1={p.x} y1={p.y} x2={arr[(i + 1) % arr.length].x} y2={arr[(i + 1) % arr.length].y} stroke="currentColor" strokeWidth="1.5"/>)}</svg><span>6</span></button>{[5, 4, 3].map((n) => <button className={`ring-tool ${tool === 'ring' && ringTemplate.n === n && !ringTemplate.aromatic && !ringTemplate.fused && !ringTemplate.smiles ? 'active' : ''}`} key={n} title={`Cicloalcano de ${n} miembros`} onClick={() => { setRingTemplate({ name: `Ciclo ${n}`, n, el: 'cyclo', aromatic: false }); setTool('ring'); setRingMenuOpen(false); }}><svg viewBox="0 0 30 30">{polygon(15, 15, n, 11).map((p, i, arr) => <line key={i} x1={p.x} y1={p.y} x2={arr[(i + 1) % arr.length].x} y2={arr[(i + 1) % arr.length].y} stroke="currentColor" strokeWidth="1.5"/>)}</svg><span>{n}</span></button>)}</div>
               {ringMenuOpen && <div className="ring-popover">{templates.map((item) => <button className={tool === 'ring' && ringTemplate.name === item.name ? 'active' : ''} key={item.name} onClick={() => { setRingTemplate(item); setTool('ring'); setRingMenuOpen(false); }}>{item.name}</button>)}</div>}
@@ -3415,34 +3422,34 @@ export default function App() {
                   );
                 })}
               </div>}
-              <button className="section-more-btn" onClick={() => toggleSection('ringsMore')}>{openSections.ringsMore ? '− Menos plantillas' : `+ Biblioteca completa (${RING_LIBRARY.length + 1})`}</button>
+              <button className="section-more-btn" onClick={() => toggleSection('ringsMore')}>{openSections.ringsMore ? t('lessTemplates') : `${t('fullLibrary')} (${RING_LIBRARY.length + 1})`}</button>
             </>}
           </div>
           <div className="tool-group">
-            <button className="group-toggle" onClick={() => toggleSection('tools')}><span>HERRAMIENTAS</span><span className="chev">{openSections.tools ? '▾' : '▸'}</span></button>
+            <button className="group-toggle" onClick={() => toggleSection('tools')}><span>{t('secTools')}</span><span className="chev">{openSections.tools ? '▾' : '▸'}</span></button>
             {openSections.tools && <div className="tool-grid"><button className={`tool-button ${tool === 'chain' ? 'active' : ''}`} title="Cadena acíclica (G)" onClick={() => setTool('chain')}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M3 17 8 7l5 10 8-10"/><circle cx="3" cy="17" r="1"/><circle cx="8" cy="7" r="1"/><circle cx="13" cy="17" r="1"/><circle cx="21" cy="7" r="1"/></svg></button><button className={`tool-button ${tool === 'text' ? 'active' : ''}`} title="Texto enriquecido (T)" onClick={() => { setTool('text'); setTextModal({ x: 460, y: 330, text: '', fontFamily: documentStyle.font, fontSize: 16, bold: false, italic: false, underline: false, textAlign: 'start', color: '' }); }}>T₂</button><button className={`tool-button ${tool === 'latex' ? 'active' : ''}`} title="Ecuación LaTeX vectorial (soporta \ce{})" onClick={() => { setTool('latex'); setLatexModal({ x: 460, y: 330, tex: '', fontSize: 18, color: '' }); }} style={{ fontWeight: 700, fontSize: 15 }}>Σ</button><button className={`tool-button ${tool === 'polymer' ? 'active' : ''}`} title="Corchete de polímero" onClick={() => setTool('polymer')}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M8 4H5v16h3m8-16h3v16h-3"/><text x="12" y="15" textAnchor="middle" fontSize="9" fill="currentColor" stroke="none">n</text></svg></button></div>}
           </div>
           <div className="tool-group">
-            <button className="group-toggle" onClick={() => toggleSection('atoms')}><span>ÁTOMOS</span><span className="chev">{openSections.atoms ? '▾' : '▸'}</span></button>
+            <button className="group-toggle" onClick={() => toggleSection('atoms')}><span>{t('secAtoms')}</span><span className="chev">{openSections.atoms ? '▾' : '▸'}</span></button>
             {openSections.atoms && <>
               <div className="element-grid">{elements.map((e) => <button key={e} className={`element-button ${element === e ? 'chosen' : ''}`} onClick={() => { setElement(e); setTool('atom'); }} title={`Átomo ${e}`}>{e}</button>)}</div>
               <div className="custom-labels">
                 {['OH', 'NH₂', 'OMe', 'COOH', 'NO₂'].map((s) => <button key={s} onClick={() => { setElement(s); setTool('atom'); }}>{s}</button>)}
                 {openSections.groupsMore && customLabels.filter((s) => !['OH', 'NH₂', 'OMe', 'COOH', 'NO₂'].includes(s)).map((s) => <button key={s} onClick={() => { setElement(s); setTool('atom'); }}>{s}</button>)}
               </div>
-              <button className="section-more-btn" onClick={() => toggleSection('groupsMore')}>{openSections.groupsMore ? '− Menos grupos' : '+ Más grupos funcionales'}</button>
+              <button className="section-more-btn" onClick={() => toggleSection('groupsMore')}>{openSections.groupsMore ? t('lessGroups') : t('moreGroups')}</button>
             </>}
           </div>
           <div className="tool-group">
-            <button className="group-toggle" onClick={() => toggleSection('reaction')}><span>REACCIÓN</span><span className="chev">{openSections.reaction ? '▾' : '▸'}</span></button>
+            <button className="group-toggle" onClick={() => toggleSection('reaction')}><span>{t('secReaction')}</span><span className="chev">{openSections.reaction ? '▾' : '▸'}</span></button>
             {openSections.reaction && <div className="tool-grid">{(['arrow', 'curved', 'fishhook', 'equilibrium', 'retro', 'plus', 'bracket', 'polymer'] as Tool[]).map((t) => <button key={t} title={({ arrow: 'Flecha (doble clic para condiciones)', equilibrium: 'Equilibrio', retro: 'Retrosíntesis', curved: 'Flecha curva (2 e⁻)', fishhook: 'Flecha radical (1 e⁻)', plus: 'Signo más', bracket: 'Corchetes', polymer: 'Polímero' } as Partial<Record<Tool, string>>)[t] ?? t} className={`tool-button ${tool === t ? 'active' : ''}`} onClick={() => setTool(t)}><Icon name={t}/></button>)}</div>}
           </div>
           <div className="tool-group">
-            <button className="group-toggle" onClick={() => toggleSection('excited')}><span>ESTADOS EXCITADOS</span><span className="chev">{openSections.excited ? '▾' : '▸'}</span></button>
+            <button className="group-toggle" onClick={() => toggleSection('excited')}><span>{t('secExcited')}</span><span className="chev">{openSections.excited ? '▾' : '▸'}</span></button>
             {openSections.excited && <><div className="tool-grid">{(['hv_arrow', 'nonrad_arrow', 'dashed_arrow', 'energy_level', 'highlight_box'] as Tool[]).map((t) => <button key={t} title={({ hv_arrow: 'Fotoexcitación (hν)', nonrad_arrow: 'Decaimiento no radiativo (IC / ISC)', dashed_arrow: 'Transferencia de carga (CT / FRET)', energy_level: 'Nivel de energía (S₀ / S₁ / T₁)', highlight_box: 'Recuadro de resaltado (Donador/Aceptor)' } as Partial<Record<Tool, string>>)[t] ?? t} className={`tool-button ${tool === t ? 'active' : ''}`} onClick={() => setTool(t)}><Icon name={t}/></button>)}</div><button className="jablonski-btn" onClick={insertJablonskiDiagram} title="Insertar diagrama de Jablonski editable (S₀, S₁, T₁)">✦ Diagrama Jablonski</button><button className="jablonski-btn" style={{ marginTop: 4 }} onClick={() => setEnergyProfileOpen(true)} title="Generar diagrama de coordenada de reacción (ΔG / TS‡)">📈 Perfil de energía</button><div className="custom-labels">{photochemChips.map((chip) => <button key={chip} title={`Insertar etiqueta ${chip}`} onClick={() => { const baseX = drawing.atoms.length ? Math.max(...drawing.atoms.map((a) => a.x)) + 28 : 440; const baseY = drawing.atoms.length ? Math.min(...drawing.atoms.map((a) => a.y)) - 10 : 240; const note: Note = { id: id(), x: baseX, y: baseY, kind: 'text', text: chip }; commit({ ...drawing, notes: [...drawing.notes, note] }); setSelected([note.id]); setTool('select'); }}>{chip}</button>)}</div></>}
           </div>
           <div className="tool-group">
-            <button className="group-toggle" onClick={() => toggleSection('stereo')}><span>ESTEREOQUÍMICA</span><span className="chev">{openSections.stereo ? '▾' : '▸'}</span></button>
+            <button className="group-toggle" onClick={() => toggleSection('stereo')}><span>{t('secStereo')}</span><span className="chev">{openSections.stereo ? '▾' : '▸'}</span></button>
             {openSections.stereo && (
               <>
                 <div className="tool-grid">
@@ -3472,7 +3479,7 @@ export default function App() {
             )}
           </div>
           <div className="tool-group">
-            <button className="group-toggle" onClick={() => toggleSection('orbitals')}><span>ORBITALES Y PARES</span><span className="chev">{openSections.orbitals ? '▾' : '▸'}</span></button>
+            <button className="group-toggle" onClick={() => toggleSection('orbitals')}><span>{t('secOrbitals')}</span><span className="chev">{openSections.orbitals ? '▾' : '▸'}</span></button>
             {openSections.orbitals && (
               <>
                 <div className="orbital-subhead">s · p · Híbridos · Pares</div>
@@ -3629,7 +3636,26 @@ export default function App() {
             })}
             {selectionBounds && (tool === 'select' || tool === 'lasso') && (
               <g className="selection-rot-handle">
-                <rect x={selectionBounds.minX - 16} y={selectionBounds.minY - 16} width={selectionBounds.maxX - selectionBounds.minX + 32} height={selectionBounds.maxY - selectionBounds.minY + 32} rx="6" fill="none" stroke="#6678e8" strokeWidth="1.1" strokeDasharray="4 3" pointerEvents="none"/>
+                <rect
+                  x={selectionBounds.minX - 16}
+                  y={selectionBounds.minY - 16}
+                  width={selectionBounds.maxX - selectionBounds.minX + 32}
+                  height={selectionBounds.maxY - selectionBounds.minY + 32}
+                  rx="6"
+                  fill="rgba(93, 110, 229, 0.045)"
+                  stroke="#6678e8"
+                  strokeWidth="1.2"
+                  strokeDasharray="4 3"
+                  style={{ cursor: 'move' }}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    const p = point(e);
+                    dragSnapshot.current = drawing;
+                    movedPointer.current = false;
+                    setDrag({ id: selected[0] ?? 'sel-box', x: p.x, y: p.y });
+                    (e.currentTarget as SVGElement).setPointerCapture?.(e.pointerId);
+                  }}
+                />
                 <line x1={selectionBounds.cx} y1={selectionBounds.minY - 16} x2={selectionBounds.cx} y2={selectionBounds.minY - 36} stroke="#6678e8" strokeWidth="1.2" pointerEvents="none"/>
                 <circle cx={selectionBounds.cx} cy={selectionBounds.minY - 40} r="6.5" fill="#fff" stroke="#5d6ee5" strokeWidth="1.8" style={{ cursor: 'grab' }} onPointerDown={(e) => {
                   e.stopPropagation();
@@ -3750,26 +3776,26 @@ export default function App() {
         </div>}{tool === 'ring' && <button onClick={() => { setRotationInput(String(ringAngle)); setRotationDialog('ring'); }} className={ringAngle !== 0 ? 'active' : ''} title={`Ángulo de anillo: ${ringAngle}° (R para +30° · Tab o clic para ángulo personalizado)`} style={{ width: 'auto', padding: '0 8px', fontSize: 12, fontWeight: 700 }}>↻ {ringAngle}°</button>}{tool === 'mirror' && <button onClick={() => { setRotationInput(String(mirrorAngle)); setRotationDialog('mirror'); }} className="active" title={`Ángulo del plano espejo: ${mirrorAngle}° (90° = vertical, 0° = horizontal · R o Tab para cambiar)`} style={{ width: 'auto', padding: '0 8px', fontSize: 12, fontWeight: 700 }}>🪞 {mirrorAngle}°</button>}{ORBITAL_KIND_SET.has(tool) && <button onClick={() => { setRotationInput(String(orbitalAngle)); setRotationDialog('orbital'); }} className={orbitalAngle !== 0 ? 'active' : ''} title={`Ángulo del orbital: ${orbitalAngle}° (R para +30° · Tab o clic para ángulo personalizado)`} style={{ width: 'auto', padding: '0 8px', fontSize: 12, fontWeight: 700 }}>↻ {orbitalAngle}°</button>}<button onClick={fitToContent} title="Encuadrar molécula en pantalla">⊞</button><span className="qb-sep"/><button onClick={newProject} disabled={!drawing.atoms.length && !drawing.notes.length} title="Vaciar lienzo (se puede deshacer con Ctrl+Z)">⌫</button></div><div className="canvas-hint">{tool === 'select' ? 'Arrastra para seleccionar · Doble clic en átomo/flecha para editar · Ctrl+K importar' : tool === 'lasso' ? 'Arrastra a mano alzada para rodear átomos/notas · Shift para sumar' : tool === 'erase' ? 'Haz clic o mantén pulsado y arrastra para borrar continuamente' : tool === 'mirror' ? `Mueve el cursor para situar el plano espejo (${mirrorAngle}°) y haz 1 clic para crear el enantiómero · Pulsa R / [ ] o Tab para cambiar ángulo` : ORBITAL_KIND_SET.has(tool) ? `Haz clic para colocar orbital (${orbitalAngle}°) · Pulsa R / [ ] o Tab para rotar · Doble clic para editar` : tool === 'chain' ? (chainStart ? `2º clic para fijar cadena · Pulsa F / R para alternar cis/trans en el enlace actual · Tab invertir · Esc cancelar` : 'Haz 1er clic para iniciar la cadena alifática (sin mantener pulsado)') : tool === 'ring' ? `Clic para colocar ${ringTemplate.name} (${ringAngle}°) · Pulsa R / Tab o [ ] para rotar` : 'Haz clic o arrastra en el lienzo para dibujar'}</div><div className="zoom-controls"><button onClick={() => setZoom((z) => Math.max(25, z - 10))}><Icon name="zoomOut" size={16}/></button><span><EditableNumber value={zoom} min={25} max={300} suffix="%" onChange={setZoom} /></span><button onClick={() => setZoom((z) => Math.min(300, z + 10))}><Icon name="zoomIn" size={16}/></button><button className="fit-btn" title="Encuadrar molécula en pantalla" onClick={fitToContent}>↗</button></div></div>
         <div className="bottom-strip"><div className="bottom-status"><span className="status-dot"/> Todos los cambios están guardados <span className="status-sep">·</span> {drawing.atoms.length} átomos <span className="status-sep">·</span> {drawing.bonds.length} enlaces</div><div className="bottom-keys"><kbd>V</kbd> Selección <kbd>Q</kbd> Lazo <kbd>E</kbd> Borrar <kbd>Ctrl+K</kbd> Importar <button className="cheatsheet-trigger" onClick={() => setCheatsheetOpen(true)} title="Abrir guía rápida de atajos (? o F1)">? Atajos</button></div></div>
       </section>
-      <aside className={`rightbar ${panelOpen ? '' : 'panel-collapsed'}`}><div className="panel-heading"><div><span className="eyebrow">ANÁLISIS MOLECULAR</span><h2>Propiedades</h2></div><button className="dots-btn" aria-label={panelOpen ? 'Contraer propiedades' : 'Expandir propiedades'} title={panelOpen ? 'Contraer panel' : 'Expandir panel'} onClick={() => setPanelOpen((open) => !open)}>{panelOpen ? '›' : '‹'}</button></div>
+      <aside className={`rightbar ${panelOpen ? '' : 'panel-collapsed'}`}><div className="panel-heading"><div><span className="eyebrow">{t('molecularAnalysis')}</span><h2>{t('properties')}</h2></div><button className="dots-btn" aria-label={panelOpen ? 'Contraer propiedades' : 'Expandir propiedades'} title={panelOpen ? 'Contraer panel' : 'Expandir panel'} onClick={() => setPanelOpen((open) => !open)}>{panelOpen ? '›' : '‹'}</button></div>
         {isomerRelation && (
           <div className="isomer-card" style={{ borderColor: isomerRelation.badgeColor }}>
-            <span className="eyebrow">RELACIÓN ESTEREOQUÍMICA</span>
+            <span className="eyebrow">{t('stereoRelation')}</span>
             <strong style={{ color: isomerRelation.badgeColor }}>{isomerRelation.label}</strong>
             <p>{isomerRelation.detail}</p>
           </div>
         )}
         {structureWarnings.length > 0 && (
           <div className="struct-warn-box" title="Advertencias no intrusivas de validación química">
-            <strong>⚠ Revisar estructura</strong>
+            <strong>{t('reviewStructure')}</strong>
             <span>{structureWarnings.join(' · ')}</span>
           </div>
         )}
         {showMolecularAnalysis ? <>
-          <div className="molecule-card"><div className="molecule-card-top"><div className="molecule-glyph"><svg viewBox="0 0 40 40" fill="none"><path d="M21.9 20.5 L23.5 20.7 M21.9 17.4 L24.5 17.8 M21.9 14.3 L25.5 14.9 M21.9 11.3 L26.5 12.1" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" opacity=".45"/><path d="M22 25 L30.8 13.2 L35 16.8 Z" fill="currentColor"/><path d="M32.3 10.9 L36.4 14.4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" opacity=".75"/><path d="M34 8.2 L38.2 11.8" stroke="#f43f5e" strokeWidth="2.4" strokeLinecap="round"/><path d="M4.5 33 L11 25 L22 25 L28.5 33" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"/><path d="M8 34.4 L13.1 28.1" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg></div><div><strong>{activeTab.name}</strong><span>{selectionAtoms.length ? 'Selección activa' : 'Compuesto único'}</span></div><button className="card-menu" title="Insertar análisis en el lienzo" onClick={insertAnalysisBox}>+T</button></div><div className="formula">{activeFormula}</div><div className="formula-caption">{propertyScope.toUpperCase()} · FÓRMULA MOLECULAR</div></div>
-          <div className="stats-grid"><div className="stat-card"><span>Masa exacta</span><strong>{activeExactMass.toFixed(4)} <small>Da</small></strong></div><div className="stat-card"><span>Peso molecular</span><strong>{activeMolecularWeight.toFixed(2)} <small>g/mol</small></strong></div></div>
+          <div className="molecule-card"><div className="molecule-card-top"><div className="molecule-glyph"><svg viewBox="0 0 40 40" fill="none"><path d="M21.9 20.5 L23.5 20.7 M21.9 17.4 L24.5 17.8 M21.9 14.3 L25.5 14.9 M21.9 11.3 L26.5 12.1" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" opacity=".45"/><path d="M22 25 L30.8 13.2 L35 16.8 Z" fill="currentColor"/><path d="M32.3 10.9 L36.4 14.4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" opacity=".75"/><path d="M34 8.2 L38.2 11.8" stroke="#f43f5e" strokeWidth="2.4" strokeLinecap="round"/><path d="M4.5 33 L11 25 L22 25 L28.5 33" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"/><path d="M8 34.4 L13.1 28.1" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg></div><div><strong>{activeTab.name}</strong><span>{selectionAtoms.length ? t('activeSelection') : t('singleCompound')}</span></div><button className="card-menu" title="Insertar análisis en el lienzo" onClick={insertAnalysisBox}>+T</button></div><div className="formula">{activeFormula}</div><div className="formula-caption">{propertyScope.toUpperCase()} · {t('molecularFormula')}</div></div>
+          <div className="stats-grid"><div className="stat-card"><span>{t('exactMass')}</span><strong>{activeExactMass.toFixed(4)} <small>Da</small></strong></div><div className="stat-card"><span>{t('molWeight')}</span><strong>{activeMolecularWeight.toFixed(2)} <small>g/mol</small></strong></div></div>
           {msAdducts && (
             <div className="identifier" style={{ marginTop: 8 }}>
-              <div className="field-label">ADUCTOS MS (ESI m/z)</div>
+              <div className="field-label">{t('msAdducts')}</div>
               <div className="ms-adducts-row" title="Iones frecuentes en espectrometría de masas ESI (m/z)">
                 <span><b>[M+H]⁺</b> {msAdducts.mhPlus.toFixed(4)}</span>
                 <span><b>[M+Na]⁺</b> {msAdducts.mNaPlus.toFixed(4)}</span>
@@ -3777,10 +3803,10 @@ export default function App() {
               </div>
             </div>
           )}
-          <div className="identifier"><div className="field-label">NOMBRE IUPAC <span className="iupac-actions">{iupacName.value && <span className="copy" onClick={() => { const maxY = Math.max(...drawing.atoms.map((a) => a.y)); const cx = drawing.atoms.reduce((s, a) => s + a.x, 0) / (drawing.atoms.length || 1); commit({ ...drawing, notes: [...drawing.notes, { id: id(), x: cx - 70, y: maxY + 38, kind: 'text', text: iupacName.value }] }); setNotice('Nombre IUPAC insertado en el lienzo'); }}>+ Lienzo</span>}{iupacName.value && <span className="copy" onClick={() => { navigator.clipboard?.writeText(iupacName.value); setNotice('Nombre IUPAC copiado'); }}>Copiar</span>}</span></div><div className={`code-box ${!iupacName.value ? 'muted' : ''}`}>{iupacName.loading ? 'Calculando IUPAC…' : (iupacName.value || 'No disponible para esta estructura')}</div></div>
-          {iupacName.inchiKey && <div className="identifier"><div className="field-label">INCHIKEY <span className="copy" onClick={() => { navigator.clipboard?.writeText(iupacName.inchiKey); setNotice('InChIKey copiado'); }}>Copiar</span></div><div className="code-box">{iupacName.inchiKey}</div></div>}
-          <div className="identifier"><div className="field-label">SMILES CANÓNICO <span className="copy" onClick={() => { if (activeCanonicalSmiles) { navigator.clipboard?.writeText(activeCanonicalSmiles); setNotice('SMILES copiado'); } }}>Copiar</span></div><div className="code-box">{activeCanonicalSmiles || 'No disponible para esta estructura'}</div></div>
-          <div className="identifier"><div className="field-label">ANÁLISIS ELEMENTAL <span className="copy" onClick={insertAnalysisBox}>Insertar en lienzo</span></div><div className="code-box">{elementalAnalysis.text}</div></div>
+          <div className="identifier"><div className="field-label">{t('iupacName')} <span className="iupac-actions">{iupacName.value && <span className="copy" onClick={() => { const maxY = Math.max(...drawing.atoms.map((a) => a.y)); const cx = drawing.atoms.reduce((s, a) => s + a.x, 0) / (drawing.atoms.length || 1); commit({ ...drawing, notes: [...drawing.notes, { id: id(), x: cx - 70, y: maxY + 38, kind: 'text', text: iupacName.value }] }); setNotice('Nombre IUPAC insertado en el lienzo'); }}>{t('toCanvas')}</span>}{iupacName.value && <span className="copy" onClick={() => { navigator.clipboard?.writeText(iupacName.value); setNotice('Nombre IUPAC copiado'); }}>{t('copy')}</span>}</span></div><div className={`code-box ${!iupacName.value ? 'muted' : ''}`}>{iupacName.loading ? t('calculatingIupac') : (iupacName.value || t('notAvailable'))}</div></div>
+          {iupacName.inchiKey && <div className="identifier"><div className="field-label">INCHIKEY <span className="copy" onClick={() => { navigator.clipboard?.writeText(iupacName.inchiKey); setNotice('InChIKey copiado'); }}>{t('copy')}</span></div><div className="code-box">{iupacName.inchiKey}</div></div>}
+          <div className="identifier"><div className="field-label">{t('canonicalSmiles')} <span className="copy" onClick={() => { if (activeCanonicalSmiles) { navigator.clipboard?.writeText(activeCanonicalSmiles); setNotice('SMILES copiado'); } }}>{t('copy')}</span></div><div className="code-box">{activeCanonicalSmiles || t('notAvailable')}</div></div>
+          <div className="identifier"><div className="field-label">{t('elementalAnalysis')} <span className="copy" onClick={insertAnalysisBox}>{t('insertOnCanvas')}</span></div><div className="code-box">{elementalAnalysis.text}</div></div>
           {(physChem.cLogP !== undefined || physChem.tpsa !== undefined) && <div className="physchem-grid"><div className="physchem-pill"><span>cLogP</span><strong>{physChem.cLogP?.toFixed(2) ?? '—'}</strong></div><div className="physchem-pill"><span>TPSA (Å²)</span><strong>{physChem.tpsa?.toFixed(1) ?? '—'}</strong></div><div className="physchem-pill"><span>HBD / HBA</span><strong>{physChem.hbd ?? 0} / {physChem.hba ?? 0}</strong></div></div>}
         </> : (
           <div className="analysis-empty">
@@ -3929,6 +3955,8 @@ export default function App() {
     {dialog && <div className="modal-backdrop" onClick={() => setDialog(null)}><div className="dialog" onClick={(e) => e.stopPropagation()}><div className="dialog-head"><div><span className="eyebrow">{dialog === 'name' ? 'PUBCHEM' : dialog === 'smiles' ? 'IMPORTAR ESTRUCTURA' : 'ANOTACIÓN'}</span><h2>{dialog === 'name' ? 'Estructura desde nombre' : dialog === 'smiles' ? 'Añadir una molécula' : 'Añadir texto'}</h2></div><button onClick={() => setDialog(null)}>×</button></div>{dialog === 'name' ? <><label className="dialog-label">Nombre químico, IUPAC, español o común</label><input className="text-input" value={dialogText} onChange={(e) => setDialogText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void importFromName(); }} placeholder="Ej. nifedipina, caffeine, aspirin, DMF, 2-methylphenol" autoFocus/></> : dialog === 'smiles' ? <><label className="dialog-label">Pega una cadena SMILES o elige un archivo (.mol, .sdf, .cdxml, .xyz, .cif)</label><textarea rows={4} value={dialogText} onChange={(e) => setDialogText(e.target.value)} placeholder="Ej. c1ccccc1" autoFocus/><label className="file-drop"><Icon name="import"/> Seleccionar archivo MOL / SDF / CDXML / XYZ / CIF<input type="file" accept=".mol,.sdf,.cdxml,.xyz,.cif,.json" onChange={(e) => openMolFile(e.target.files?.[0])}/></label></> : <><label className="dialog-label">Texto que aparecerá en el lienzo</label><input className="text-input" value={dialogText} onChange={(e) => setDialogText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addTextNote(); }} placeholder="p. ej. disolvente, temperatura, hν, S₁…" autoFocus/></>}<div className="dialog-actions"><button className="outline-btn" onClick={() => setDialog(null)}>Cancelar</button><button className="primary-btn" onClick={dialog === 'name' ? importFromName : dialog === 'smiles' ? parseSmiles : addTextNote}>{dialog === 'name' ? 'Buscar en PubChem' : dialog === 'smiles' ? 'Importar estructura' : 'Añadir texto'}</button></div></div></div>}
     {settingsOpen && (
       <SettingsModal
+        lang={lang}
+        onChangeLang={setLang}
         themeMode={themeMode}
         onChangeThemeMode={setThemeMode}
         uiScale={uiScale}
@@ -3964,6 +3992,7 @@ export default function App() {
         onImportSettings={async (file) => {
           try {
             const p = JSON.parse(await file.text()) as Partial<StoredUserPrefs>;
+            if (p.lang === 'es' || p.lang === 'en') setLang(p.lang);
             if (p.themeMode) setThemeMode(p.themeMode);
             if (typeof p.uiScale === 'number') setUiScale(p.uiScale);
             if (typeof p.panelOpen === 'boolean') setPanelOpen(p.panelOpen);
@@ -3983,6 +4012,7 @@ export default function App() {
           }
         }}
         onResetDefaults={() => {
+          setLang('es');
           setThemeMode('system');
           setUiScale(100);
           setPanelOpen(true);
