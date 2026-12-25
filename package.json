@@ -1,12 +1,43 @@
 {
-  "name": "molecula-studio",
+  "name": "chemraw",
   "private": true,
   "version": "1.0.0",
+  "description": "ChemRaw — Libre como un radical. Editor químico open-source 2D/3D para publicaciones, pósters y química computacional.",
+  "author": "LBoujon",
   "type": "module",
+  "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "desktop:dev": "CHEMRAW_DEV_URL=http://localhost:5173 electron .",
+    "desktop:build:linux": "npm run build && electron-builder --linux AppImage deb",
+    "desktop:build:win": "npm run build && electron-builder --win nsis portable"
+  },
+  "build": {
+    "appId": "org.chemraw.studio",
+    "productName": "ChemRaw",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/main.cjs",
+      "package.json"
+    ],
+    "linux": {
+      "category": "Science",
+      "target": [
+        "AppImage",
+        "deb"
+      ]
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    }
   },
   "dependencies": {
     "openchemlib": "^9.21.0",
@@ -17,6 +48,8 @@
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "typescript": "~5.6.3",
     "vite": "^5.4.11"
   }

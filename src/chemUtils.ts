@@ -9,6 +9,10 @@ export type Atom = {
   radical?: boolean;
   lonePair?: boolean;
   cip?: string;
+  color?: string;
+  highlight?: string;
+  partialCharge?: 'δ+' | 'δ−';
+  excited?: boolean;
 };
 
 export type Bond = {
@@ -16,17 +20,42 @@ export type Bond = {
   a: string;
   b: string;
   kind: string;
+  color?: string;
 };
+
+export type NoteKind =
+  | 'arrow'
+  | 'equilibrium'
+  | 'retro'
+  | 'hv_arrow'
+  | 'nonrad_arrow'
+  | 'dashed_arrow'
+  | 'plus'
+  | 'bracket'
+  | 'polymer'
+  | 'text'
+  | 'curved'
+  | 'fishhook'
+  | 'highlight_box'
+  | 'energy_level';
 
 export type Note = {
   id: string;
   x: number;
   y: number;
-  kind: 'arrow' | 'equilibrium' | 'retro' | 'plus' | 'bracket' | 'polymer' | 'text' | 'curved' | 'fishhook';
+  kind: NoteKind;
   text?: string;
+  topText?: string;
+  bottomText?: string;
   subscript?: string;
   cx?: number;
   cy?: number;
+  length?: number;
+  angle?: number; // degrees
+  width?: number;
+  height?: number;
+  color?: string;
+  fontSize?: number;
 };
 
 export type Drawing = {
@@ -47,6 +76,7 @@ export type DocumentStyle = {
   transparent: boolean;
   pngResolution: 1 | 300 | 600;
   showMethyl: boolean;
+  exportScale?: number; // 1 = ACS 100% (14.4pt bond), 1.5 = slide, 2 = poster
 };
 
 export type Atom3D = {
@@ -57,49 +87,238 @@ export type Atom3D = {
 };
 
 export const ATOMIC_NUMBERS: Record<string, number> = {
-  H: 1, B: 5, C: 6, N: 7, O: 8, F: 9, Si: 14, P: 15, S: 16, Cl: 17, Br: 35, I: 53,
+  H: 1, He: 2, Li: 3, Be: 4, B: 5, C: 6, N: 7, O: 8, F: 9, Ne: 10,
+  Na: 11, Mg: 12, Al: 13, Si: 14, P: 15, S: 16, Cl: 17, Ar: 18,
+  K: 19, Ca: 20, Ti: 22, Cr: 24, Mn: 25, Fe: 26, Co: 27, Ni: 28, Cu: 29, Zn: 30,
+  Se: 34, Br: 35, Ru: 44, Rh: 45, Pd: 46, Ag: 47, Sn: 50, I: 53, Ir: 77, Pt: 78, Au: 79,
 };
 
+export const Z_TO_ELEMENT: Record<number, string> = Object.fromEntries(
+  Object.entries(ATOMIC_NUMBERS).map(([el, z]) => [z, el]),
+);
+
 export const STANDARD_ATOMIC_WEIGHT: Record<string, number> = {
-  H: 1.008, B: 10.81, C: 12.011, N: 14.007, O: 15.999, F: 18.998,
-  Si: 28.085, P: 30.974, S: 32.06, Cl: 35.45, Br: 79.904, I: 126.904,
+  H: 1.008, Li: 6.94, B: 10.81, C: 12.011, N: 14.007, O: 15.999, F: 18.998,
+  Na: 22.99, Mg: 24.305, Al: 26.982, Si: 28.085, P: 30.974, S: 32.06, Cl: 35.45,
+  K: 39.098, Fe: 55.845, Co: 58.933, Ni: 58.693, Cu: 63.546, Zn: 65.38,
+  Se: 78.971, Br: 79.904, Ru: 101.07, Pd: 106.42, Sn: 118.71, I: 126.904, Ir: 192.22, Pt: 195.08, Au: 196.97,
 };
 
 // Cordero et al. (Dalton Trans., 2008, 2832) covalent radii in Angstroms
 export const COVALENT_RADII: Record<string, number> = {
   H: 0.31, B: 0.84, C: 0.76, N: 0.71, O: 0.66, F: 0.57,
-  Si: 1.11, P: 1.07, S: 1.05, Cl: 1.02, Br: 1.20, I: 1.39,
+  Si: 1.11, P: 1.07, S: 1.05, Cl: 1.02, Se: 1.20, Br: 1.20, I: 1.39,
+  Fe: 1.32, Ru: 1.46, Pd: 1.39, Ir: 1.41, Pt: 1.36, Au: 1.36, Cu: 1.32, Zn: 1.22,
 };
 
 export const CPK_COLORS: Record<string, string> = {
   C: '#333b48', H: '#d8dee9', N: '#3b66d4', O: '#d94848', F: '#4fb85e',
   Cl: '#2d9b63', Br: '#9e4c32', I: '#7653a8', S: '#d4b235', P: '#d4822a',
-  B: '#e08989', Si: '#c29c78',
+  B: '#e08989', Si: '#c29c78', Se: '#e09030', Fe: '#c86030', Ru: '#248f8f',
+  Pd: '#006985', Ir: '#175487', Pt: '#8e96a8', Au: '#d4af37', Cu: '#c88033',
 };
 
-// Abbreviation expansion templates (relative coordinates at ~40px bond length, anchored at attachment point)
+export const IMPLICIT_H_VALENCE: Record<string, number> = {
+  C: 4, N: 3, O: 2, S: 2, P: 3, B: 3, Si: 4, F: 1, Cl: 1, Br: 1, I: 1, Se: 2,
+};
+
+const SUB_DIGITS = ['₀', '₁', '₂', '₃', '₄', '₅', '₆', '₇', '₈', '₉'];
+export function toSubscriptNum(n: number): string {
+  return String(n).split('').map((c) => SUB_DIGITS[Number(c)] ?? c).join('');
+}
+
+export function bondNumericOrder(kind: string): number {
+  return kind === 'double' ? 2 : kind === 'triple' ? 3 : kind === 'aromatic' ? 1.5 : 1;
+}
+
+/**
+ * Computes publication-standard display text for an atom, including automatic
+ * implicit hydrogens on heteroatoms oriented away from incoming bonds
+ * (e.g. "HO" when bonded on the right, "OH" when bonded on the left).
+ */
+/**
+ * Computes the clearest (x, y) offset around an atom for charges (+/−),
+ * partial charges (δ+/δ−), excited star (*), radicals, or lone pairs,
+ * automatically avoiding all attached bonds so symbols never sit on a bond.
+ */
+export function getDecoratorOffset(
+  atom: Atom,
+  bonds: Bond[],
+  atomMap: Map<string, Atom>,
+  labelText = '',
+): { x: number; y: number } {
+  const bondAngles: number[] = [];
+  for (const b of bonds) {
+    if (b.a !== atom.id && b.b !== atom.id) continue;
+    const other = atomMap.get(b.a === atom.id ? b.b : b.a);
+    if (!other) continue;
+    bondAngles.push(Math.atan2(other.y - atom.y, other.x - atom.x));
+  }
+
+  // Candidate directions in order of chemical convention preference (radians, SVG y-down)
+  const candidates = [
+    -Math.PI / 4,        // top-right (classic superscript)
+    -Math.PI / 2,        // top
+    (-3 * Math.PI) / 4,  // top-left
+    Math.PI / 4,         // bottom-right
+    Math.PI / 2,         // bottom
+    (3 * Math.PI) / 4,   // bottom-left
+    0,                   // right
+    Math.PI,             // left
+  ];
+
+  const angleDist = (a: number, b: number) => {
+    let d = Math.abs(a - b) % (2 * Math.PI);
+    if (d > Math.PI) d = 2 * Math.PI - d;
+    return d;
+  };
+
+  let bestAngle = candidates[0];
+  let bestScore = -1;
+  candidates.forEach((cand, idx) => {
+    const minClearance = bondAngles.length
+      ? Math.min(...bondAngles.map((ba) => angleDist(cand, ba)))
+      : Math.PI;
+    // Slight preference bonus for classic top-right / top when clearance is already ample (>= 55 deg)
+    const prefBonus = minClearance >= 0.96 ? (candidates.length - idx) * 0.04 : 0;
+    const score = minClearance + prefBonus;
+    if (score > bestScore) {
+      bestScore = score;
+      bestAngle = cand;
+    }
+  });
+
+  const extraX = Math.max(0, (labelText.length - 1) * 4.0);
+  const rx = 15 + extraX;
+  const ry = 15;
+  return {
+    x: Math.cos(bestAngle) * rx,
+    y: Math.sin(bestAngle) * ry,
+  };
+}
+
+export function getAtomDisplayInfo(
+  atom: Atom,
+  bonds: Bond[],
+  atomMap: Map<string, Atom>,
+  showMethyl: boolean,
+): { text: string; hidden: boolean; implicitH: number; hOnLeft: boolean } {
+  const connected = bonds.filter((b) => b.a === atom.id || b.b === atom.id);
+  const degree = connected.length;
+  const orderSum = connected.reduce((sum, b) => sum + bondNumericOrder(b.kind), 0);
+
+  // Average vector from this atom toward its neighbors
+  let avgDx = 0;
+  let avgDy = 0;
+  for (const b of connected) {
+    const other = atomMap.get(b.a === atom.id ? b.b : b.a);
+    if (!other) continue;
+    const dx = other.x - atom.x;
+    const dy = other.y - atom.y;
+    const len = Math.hypot(dx, dy) || 1;
+    avgDx += dx / len;
+    avgDy += dy / len;
+  }
+  const hOnLeft = degree > 0 && avgDx > 0.25 && Math.abs(avgDx) >= Math.abs(avgDy) * 0.45;
+
+  // Custom group label (e.g. NO2, COOH, Boc, Ph...) with directional left/right formula
+  if (!(atom.element in IMPLICIT_H_VALENCE) && atom.element !== 'H') {
+    const gKey = normalizeGroupKey(atom.element);
+    const grp = GROUP_DEFINITIONS[gKey];
+    if (grp) {
+      return { text: hOnLeft && grp.leftLabel ? grp.leftLabel : grp.label, hidden: false, implicitH: 0, hOnLeft };
+    }
+    return { text: atom.element, hidden: false, implicitH: 0, hOnLeft: false };
+  }
+
+  // Standard valence calculation
+  let baseVal = IMPLICIT_H_VALENCE[atom.element] ?? 0;
+  // Handle hypervalent S (4, 6) and P (5)
+  if (atom.element === 'S' && orderSum > 2) baseVal = orderSum <= 4 ? 4 : 6;
+  if (atom.element === 'P' && orderSum > 3) baseVal = 5;
+  const effVal = Math.max(0, baseVal + (atom.charge ?? 0) - (atom.radical ? 1 : 0));
+  const implicitH = atom.element === 'H' ? 0 : Math.max(0, Math.floor(effVal - orderSum));
+
+  // Carbon visibility rules (ACS 1996)
+  if (atom.element === 'C') {
+    const isTerminalMethyl = showMethyl && degree === 1 && implicitH === 3;
+    const isIsolated = degree === 0;
+    const hasDecor = Boolean(atom.charge || atom.radical || atom.lonePair || atom.partialCharge || atom.excited);
+    if (!isTerminalMethyl && !isIsolated && !hasDecor) {
+      return { text: '', hidden: true, implicitH, hOnLeft };
+    }
+    if (implicitH === 0) return { text: 'C', hidden: false, implicitH: 0, hOnLeft };
+    const hPart = implicitH === 1 ? 'H' : `H${toSubscriptNum(implicitH)}`;
+    return { text: hOnLeft ? `${hPart}C` : `C${hPart}`, hidden: false, implicitH, hOnLeft };
+  }
+
+  // Heteroatoms: always show element + automatic implicit H
+  if (implicitH <= 0) {
+    return { text: atom.element, hidden: false, implicitH: 0, hOnLeft };
+  }
+  const hPart = implicitH === 1 ? 'H' : `H${toSubscriptNum(implicitH)}`;
+  // Standalone molecules like H2O, HCl, HBr, HI, HF, H2S put H first by convention
+  if (degree === 0 && ['O', 'S', 'F', 'Cl', 'Br', 'I', 'Se'].includes(atom.element)) {
+    return { text: `${hPart}${atom.element}`, hidden: false, implicitH, hOnLeft: true };
+  }
+  return {
+    text: hOnLeft ? `${hPart}${atom.element}` : `${atom.element}${hPart}`,
+    hidden: false,
+    implicitH,
+    hOnLeft,
+  };
+}
+
+// Expanded abbreviation / superatom templates
+// Every `smiles` is prefixed with `[Xe]` during expansion so the attachment atom
+// is unambiguously the unique neighbor of Xe (e.g. C for COOH, O for OMe, N for NO2, S for Ts).
 export const GROUP_DEFINITIONS: Record<string, {
   label: string;
+  leftLabel?: string;
   formulaDelta: Record<string, number>;
   smiles: string;
 }> = {
-  'OH': { label: 'OH', formulaDelta: { O: 1, H: 1 }, smiles: 'O' },
-  'NH2': { label: 'NH₂', formulaDelta: { N: 1, H: 2 }, smiles: 'N' },
-  'OMe': { label: 'OMe', formulaDelta: { C: 1, H: 3, O: 1 }, smiles: 'OC' },
-  'OEt': { label: 'OEt', formulaDelta: { C: 2, H: 5, O: 1 }, smiles: 'OCC' },
-  'NO2': { label: 'NO₂', formulaDelta: { N: 1, O: 2 }, smiles: '[N+](=O)[O-]' },
-  'COOH': { label: 'COOH', formulaDelta: { C: 1, H: 1, O: 2 }, smiles: 'C(=O)O' },
-  'COOMe': { label: 'COOMe', formulaDelta: { C: 2, H: 3, O: 2 }, smiles: 'C(=O)OC' },
-  'CF3': { label: 'CF₃', formulaDelta: { C: 1, F: 3 }, smiles: 'C(F)(F)F' },
-  'CN': { label: 'CN', formulaDelta: { C: 1, N: 1 }, smiles: 'C#N' },
-  'Ph': { label: 'Ph', formulaDelta: { C: 6, H: 5 }, smiles: 'c1ccccc1' },
-  'Ac': { label: 'Ac', formulaDelta: { C: 2, H: 3, O: 1 }, smiles: 'C(=O)C' },
-  'Me': { label: 'Me', formulaDelta: { C: 1, H: 3 }, smiles: 'C' },
-  'Et': { label: 'Et', formulaDelta: { C: 2, H: 5 }, smiles: 'CC' },
-  'iPr': { label: 'iPr', formulaDelta: { C: 3, H: 7 }, smiles: 'C(C)C' },
-  'tBu': { label: 'tBu', formulaDelta: { C: 4, H: 9 }, smiles: 'C(C)(C)C' },
-  'Boc': { label: 'Boc', formulaDelta: { C: 5, H: 9, O: 2 }, smiles: 'C(=O)OC(C)(C)C' },
-  'SO2Me': { label: 'SO₂Me', formulaDelta: { S: 1, O: 2, C: 1, H: 3 }, smiles: 'S(=O)(=O)C' },
+  'OH': { label: 'OH', leftLabel: 'HO', formulaDelta: { O: 1, H: 1 }, smiles: 'O' },
+  'NH2': { label: 'NH₂', leftLabel: 'H₂N', formulaDelta: { N: 1, H: 2 }, smiles: 'N' },
+  'NMe2': { label: 'NMe₂', leftLabel: 'Me₂N', formulaDelta: { N: 1, C: 2, H: 6 }, smiles: 'N(C)C' },
+  'NHAc': { label: 'NHAc', leftLabel: 'AcHN', formulaDelta: { N: 1, C: 2, H: 4, O: 1 }, smiles: 'NC(=O)C' },
+  'OMe': { label: 'OMe', leftLabel: 'MeO', formulaDelta: { C: 1, H: 3, O: 1 }, smiles: 'OC' },
+  'OEt': { label: 'OEt', leftLabel: 'EtO', formulaDelta: { C: 2, H: 5, O: 1 }, smiles: 'OCC' },
+  'OPh': { label: 'OPh', leftLabel: 'PhO', formulaDelta: { C: 6, H: 5, O: 1 }, smiles: 'Oc1ccccc1' },
+  'OAc': { label: 'OAc', leftLabel: 'AcO', formulaDelta: { C: 2, H: 3, O: 2 }, smiles: 'OC(=O)C' },
+  'OTf': { label: 'OTf', leftLabel: 'TfO', formulaDelta: { C: 1, F: 3, O: 3, S: 1 }, smiles: 'OS(=O)(=O)C(F)(F)F' },
+  'NO2': { label: 'NO₂', leftLabel: 'O₂N', formulaDelta: { N: 1, O: 2 }, smiles: '[N+](=O)[O-]' },
+  'NO': { label: 'NO', leftLabel: 'ON', formulaDelta: { N: 1, O: 1 }, smiles: 'N=O' },
+  'N3': { label: 'N₃', leftLabel: 'N₃', formulaDelta: { N: 3 }, smiles: 'N=[N+]=[N-]' },
+  'CHO': { label: 'CHO', leftLabel: 'OHC', formulaDelta: { C: 1, H: 1, O: 1 }, smiles: 'C=O' },
+  'COOH': { label: 'COOH', leftLabel: 'HOOC', formulaDelta: { C: 1, H: 1, O: 2 }, smiles: 'C(=O)O' },
+  'CO2H': { label: 'CO₂H', leftLabel: 'HO₂C', formulaDelta: { C: 1, H: 1, O: 2 }, smiles: 'C(=O)O' },
+  'COOMe': { label: 'COOMe', leftLabel: 'MeOOC', formulaDelta: { C: 2, H: 3, O: 2 }, smiles: 'C(=O)OC' },
+  'CO2Me': { label: 'CO₂Me', leftLabel: 'MeO₂C', formulaDelta: { C: 2, H: 3, O: 2 }, smiles: 'C(=O)OC' },
+  'COOEt': { label: 'COOEt', leftLabel: 'EtOOC', formulaDelta: { C: 3, H: 5, O: 2 }, smiles: 'C(=O)OCC' },
+  'CO2Et': { label: 'CO₂Et', leftLabel: 'EtO₂C', formulaDelta: { C: 3, H: 5, O: 2 }, smiles: 'C(=O)OCC' },
+  'CONH2': { label: 'CONH₂', leftLabel: 'H₂NOC', formulaDelta: { C: 1, H: 2, N: 1, O: 1 }, smiles: 'C(=O)N' },
+  'CF3': { label: 'CF₃', leftLabel: 'F₃C', formulaDelta: { C: 1, F: 3 }, smiles: 'C(F)(F)F' },
+  'CN': { label: 'CN', leftLabel: 'NC', formulaDelta: { C: 1, N: 1 }, smiles: 'C#N' },
+  'Ph': { label: 'Ph', leftLabel: 'Ph', formulaDelta: { C: 6, H: 5 }, smiles: 'c1ccccc1' },
+  'Bn': { label: 'Bn', leftLabel: 'Bn', formulaDelta: { C: 7, H: 7 }, smiles: 'Cc1ccccc1' },
+  'Bz': { label: 'Bz', leftLabel: 'Bz', formulaDelta: { C: 7, H: 5, O: 1 }, smiles: 'C(=O)c1ccccc1' },
+  'Ac': { label: 'Ac', leftLabel: 'Ac', formulaDelta: { C: 2, H: 3, O: 1 }, smiles: 'C(=O)C' },
+  'Me': { label: 'Me', leftLabel: 'Me', formulaDelta: { C: 1, H: 3 }, smiles: 'C' },
+  'Et': { label: 'Et', leftLabel: 'Et', formulaDelta: { C: 2, H: 5 }, smiles: 'CC' },
+  'iPr': { label: 'iPr', leftLabel: 'iPr', formulaDelta: { C: 3, H: 7 }, smiles: 'C(C)C' },
+  'tBu': { label: 'tBu', leftLabel: 'tBu', formulaDelta: { C: 4, H: 9 }, smiles: 'C(C)(C)C' },
+  'Boc': { label: 'Boc', leftLabel: 'Boc', formulaDelta: { C: 5, H: 9, O: 2 }, smiles: 'C(=O)OC(C)(C)C' },
+  'Cbz': { label: 'Cbz', leftLabel: 'Cbz', formulaDelta: { C: 8, H: 7, O: 2 }, smiles: 'C(=O)OCc1ccccc1' },
+  'Ts': { label: 'Ts', leftLabel: 'Ts', formulaDelta: { C: 7, H: 7, O: 2, S: 1 }, smiles: 'S(=O)(=O)c1ccc(C)cc1' },
+  'Ms': { label: 'Ms', leftLabel: 'Ms', formulaDelta: { C: 1, H: 3, O: 2, S: 1 }, smiles: 'S(=O)(=O)C' },
+  'Tf': { label: 'Tf', leftLabel: 'Tf', formulaDelta: { C: 1, F: 3, O: 2, S: 1 }, smiles: 'S(=O)(=O)C(F)(F)F' },
+  'SO2Me': { label: 'SO₂Me', leftLabel: 'MeO₂S', formulaDelta: { S: 1, O: 2, C: 1, H: 3 }, smiles: 'S(=O)(=O)C' },
+  'SO3H': { label: 'SO₃H', leftLabel: 'HO₃S', formulaDelta: { S: 1, O: 3, H: 1 }, smiles: 'S(=O)(=O)O' },
+  'SMe': { label: 'SMe', leftLabel: 'MeS', formulaDelta: { S: 1, C: 1, H: 3 }, smiles: 'SC' },
+  'TMS': { label: 'TMS', leftLabel: 'TMS', formulaDelta: { Si: 1, C: 3, H: 9 }, smiles: '[Si](C)(C)C' },
+  'TBS': { label: 'TBS', leftLabel: 'TBS', formulaDelta: { Si: 1, C: 6, H: 15 }, smiles: '[Si](C)(C)C(C)(C)C' },
+  'Bpin': { label: 'Bpin', leftLabel: 'Bpin', formulaDelta: { B: 1, C: 6, H: 12, O: 2 }, smiles: 'B1OC(C)(C)C(C)(C)O1' },
 };
 
 export function normalizeGroupKey(raw: string): string {
@@ -108,6 +327,169 @@ export function normalizeGroupKey(raw: string): string {
     '₅': '5', '₆': '6', '₇': '7', '₈': '8', '₉': '9',
   };
   return raw.replace(/^[–—-]\s*/, '').replace(/[₀-₉]/g, (c) => subToAscii[c] ?? c).trim();
+}
+
+type OclMolLike = {
+  inventCoordinates(opts?: object): void;
+  getAllAtoms(): number;
+  getAtomX(i: number): number;
+  getAtomY(i: number): number;
+  getAtomLabel(i: number): string;
+  getAtomCharge(i: number): number;
+  getAllBonds(): number;
+  getBondAtom(idx: number, bond: number): number;
+  getBondOrder(bond: number): number;
+};
+
+/**
+ * Builds an oriented 2D substructure for a functional group using `[Xe]` as an
+ * unambiguous attachment-point marker so the bond always connects to the exact
+ * right atom (C for COOH, O for OMe, N for NO2, S for Ts, B for Bpin, etc.)
+ * and rotates the expanded group cleanly away from the parent atom.
+ */
+export function buildExpandedGroupSubstructure(
+  groupKey: string,
+  anchor: { x: number; y: number },
+  parentPos: { x: number; y: number } | null,
+  bondLength = 40,
+  idPrefix = 'exp',
+): { atoms: Atom[]; bonds: Bond[]; rootId: string } | null {
+  const grp = GROUP_DEFINITIONS[groupKey];
+  if (!grp) return null;
+  try {
+    const mol = OCL.Molecule.fromSmiles(`[Xe]${grp.smiles}`) as unknown as OclMolLike;
+    mol.inventCoordinates({ keepHydrogens: false, seed: 1 });
+    const count = mol.getAllAtoms();
+    const bCount = mol.getAllBonds();
+    if (count < 2) return null;
+
+    // Locate the Xe dummy atom and its unique neighbor (the true attachment atom)
+    let xeIdx = -1;
+    for (let i = 0; i < count; i += 1) {
+      if (mol.getAtomLabel(i) === 'Xe') { xeIdx = i; break; }
+    }
+    if (xeIdx === -1) return null;
+
+    let attachIdx = -1;
+    for (let i = 0; i < bCount; i += 1) {
+      const a = mol.getBondAtom(0, i);
+      const b = mol.getBondAtom(1, i);
+      if (a === xeIdx) { attachIdx = b; break; }
+      if (b === xeIdx) { attachIdx = a; break; }
+    }
+    if (attachIdx === -1) return null;
+
+    // Raw OCL coordinates (invert Y for SVG canvas)
+    const rawPts = Array.from({ length: count }, (_, i) => ({
+      x: mol.getAtomX(i),
+      y: -mol.getAtomY(i),
+    }));
+
+    // Scale to match canvas bondLength
+    const xeToAttach = Math.hypot(
+      rawPts[attachIdx].x - rawPts[xeIdx].x,
+      rawPts[attachIdx].y - rawPts[xeIdx].y,
+    ) || 1;
+    const scale = bondLength / xeToAttach;
+
+    // Compute rotation so (xe -> attach) aligns with (parentPos -> anchor)
+    const srcAngle = Math.atan2(
+      rawPts[attachIdx].y - rawPts[xeIdx].y,
+      rawPts[attachIdx].x - rawPts[xeIdx].x,
+    );
+    const dstAngle = parentPos
+      ? Math.atan2(anchor.y - parentPos.y, anchor.x - parentPos.x)
+      : 0;
+    const rot = dstAngle - srcAngle;
+    const cos = Math.cos(rot), sin = Math.sin(rot);
+
+    const idxToId = new Map<number, string>();
+    const atoms: Atom[] = [];
+    for (let i = 0; i < count; i += 1) {
+      if (i === xeIdx) continue;
+      const nid = `${idPrefix}_${i}_${Math.random().toString(36).slice(2, 6)}`;
+      idxToId.set(i, nid);
+      const dx = (rawPts[i].x - rawPts[attachIdx].x) * scale;
+      const dy = (rawPts[i].y - rawPts[attachIdx].y) * scale;
+      const charge = mol.getAtomCharge(i);
+      atoms.push({
+        id: nid,
+        x: anchor.x + dx * cos - dy * sin,
+        y: anchor.y + dx * sin + dy * cos,
+        element: mol.getAtomLabel(i) || 'C',
+        ...(charge ? { charge } : {}),
+      });
+    }
+
+    const kinds: Record<number, string> = { 1: 'single', 2: 'double', 3: 'triple', 4: 'aromatic' };
+    const bonds: Bond[] = [];
+    for (let i = 0; i < bCount; i += 1) {
+      const a = mol.getBondAtom(0, i);
+      const b = mol.getBondAtom(1, i);
+      if (a === xeIdx || b === xeIdx) continue;
+      const idA = idxToId.get(a);
+      const idB = idxToId.get(b);
+      if (!idA || !idB) continue;
+      bonds.push({
+        id: `${idPrefix}b_${i}_${Math.random().toString(36).slice(2, 6)}`,
+        a: idA,
+        b: idB,
+        kind: kinds[mol.getBondOrder(i)] ?? 'single',
+      });
+    }
+
+    // Kekulize any aromatic bonds in the expanded substructure (e.g. Ph, Ts, Bz)
+    const used = new Set<string>();
+    bonds.forEach((bond) => {
+      if (bond.kind !== 'aromatic') return;
+      if (!used.has(bond.a) && !used.has(bond.b)) {
+        bond.kind = 'double';
+        used.add(bond.a);
+        used.add(bond.b);
+      } else {
+        bond.kind = 'single';
+      }
+    });
+
+    const rootId = idxToId.get(attachIdx);
+    if (!rootId) return null;
+    return { atoms, bonds, rootId };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Expands superatom/abbreviated group labels (NO2, Boc, Ph, CF3, COOH, OMe...)
+ * into real atoms & bonds with exact attachment connectivity so OpenChemLib
+ * computes accurate SMILES, MW, 3D conformers, and Gaussian/ORCA inputs.
+ */
+export function expandSuperatomsForEngine(drawing: Drawing): Drawing {
+  let atoms = [...drawing.atoms];
+  let bonds = [...drawing.bonds];
+  let changed = false;
+
+  for (const atom of drawing.atoms) {
+    if (atom.element in ATOMIC_NUMBERS) continue;
+    const key = normalizeGroupKey(atom.element);
+    if (!GROUP_DEFINITIONS[key]) continue;
+    const parentBond = bonds.find((b) => b.a === atom.id || b.b === atom.id);
+    const parentId = parentBond ? (parentBond.a === atom.id ? parentBond.b : parentBond.a) : null;
+    const parentAtom = parentId ? atoms.find((a) => a.id === parentId) ?? null : null;
+    const sub = buildExpandedGroupSubstructure(key, atom, parentAtom, 40, `exp_${atom.id}`);
+    if (!sub) continue;
+    changed = true;
+    atoms = [...atoms.filter((a) => a.id !== atom.id), ...sub.atoms];
+    bonds = [
+      ...bonds.map((b) => ({
+        ...b,
+        a: b.a === atom.id ? sub.rootId : b.a,
+        b: b.b === atom.id ? sub.rootId : b.b,
+      })),
+      ...sub.bonds,
+    ];
+  }
+  return changed ? { atoms, bonds, notes: drawing.notes } : drawing;
 }
 
 export function calcElementalAnalysis(counts: Record<string, number>): {
@@ -158,17 +540,21 @@ export function calcPhysChemProperties(molecule: object | null): {
   }
 }
 
-export function buildGaussianCom(atoms3D: Atom3D[], totalCharge = 0, title = 'Molecula Studio 3D'): string {
+export function calcDefaultMultiplicity(atoms3D: Atom3D[], totalCharge = 0): number {
   const totalElectrons = atoms3D.reduce((sum, a) => sum + (ATOMIC_NUMBERS[a.element] ?? 6), 0) - totalCharge;
-  const multiplicity = totalElectrons % 2 === 0 ? 1 : 2;
+  return totalElectrons % 2 === 0 ? 1 : 2;
+}
+
+export function buildGaussianCom(atoms3D: Atom3D[], totalCharge = 0, title = 'ChemRaw 3D'): string {
+  const multiplicity = calcDefaultMultiplicity(atoms3D, totalCharge);
   const coords = atoms3D
     .map((a) => ` ${a.element.padEnd(2)}  ${a.x.toFixed(6).padStart(12)}  ${a.y.toFixed(6).padStart(12)}  ${a.z.toFixed(6).padStart(12)}`)
     .join('\n');
-  return `#p B3LYP/6-311G(d,p) Opt\n\n${title}\n\n${totalCharge} ${multiplicity}\n${coords}\n\n`;
+  return `%nprocshared=8\n%mem=16GB\n#p B3LYP/6-311G(d,p) EmpiricalDispersion=GD3BJ Opt Freq\n\n${title}\n\n${totalCharge} ${multiplicity}\n${coords}\n\n`;
 }
 
 // Convert 3D coordinates + elements to a MOL V2000 string by inferring covalent bonds
-function coords3DToMolfile(atoms3D: Atom3D[]): string {
+export function coords3DToMolfile(atoms3D: Atom3D[]): string {
   const heavyIndices: number[] = [];
   atoms3D.forEach((a, idx) => {
     if (a.element !== 'H') heavyIndices.push(idx);
@@ -182,7 +568,6 @@ function coords3DToMolfile(atoms3D: Atom3D[]): string {
       const dist = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
       const rSum = (COVALENT_RADII[a.element] ?? 0.77) + (COVALENT_RADII[b.element] ?? 0.77);
       if (dist > 0.4 && dist <= rSum + 0.42) {
-        // Rough double/triple heuristic for C-C, C-O, C-N
         let order = 1;
         const pair = [a.element, b.element].sort().join('-');
         if (pair === 'C-C' && dist < 1.24) order = 3;
@@ -198,7 +583,7 @@ function coords3DToMolfile(atoms3D: Atom3D[]): string {
   }
   const lines = [
     'Imported 3D',
-    '  Molecula Studio',
+    '  ChemRaw Open-Source',
     '',
     `${String(kept.length).padStart(3)}${String(bonds.length).padStart(3)}  0  0  0  0            999 V2000`,
   ];
@@ -213,7 +598,7 @@ function coords3DToMolfile(atoms3D: Atom3D[]): string {
   return `${lines.join('\n')}\nM  END\n`;
 }
 
-export function parseXyzToMolfile(xyzText: string): string {
+export function parseXyzTo3D(xyzText: string): Atom3D[] {
   const lines = xyzText.trim().split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (lines.length < 3) throw new Error('Archivo XYZ demasiado corto.');
   const declared = parseInt(lines[0], 10);
@@ -229,7 +614,125 @@ export function parseXyzToMolfile(xyzText: string): string {
     }
   }
   if (!atoms3D.length) throw new Error('No se encontraron coordenadas atómicas en el XYZ.');
+  return atoms3D;
+}
+
+export function parseXyzToMolfile(xyzText: string): string {
+  return coords3DToMolfile(parseXyzTo3D(xyzText));
+}
+
+/**
+ * Extracts the final Cartesian geometry from a Gaussian (.log/.out/.com/.gjf)
+ * or ORCA (.out/.inp) file.
+ */
+export function parseCompChemOutputTo3D(text: string): Atom3D[] {
+  const lines = text.split(/\r?\n/);
+
+  // 1. Try ORCA output: last "CARTESIAN COORDINATES (ANGSTROEM)" block
+  let lastOrcaBlock: Atom3D[] = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    if (lines[i].includes('CARTESIAN COORDINATES (ANGSTROEM)')) {
+      const block: Atom3D[] = [];
+      let j = i + 2;
+      while (j < lines.length) {
+        const row = lines[j].trim();
+        if (!row || row.startsWith('-')) break;
+        const parts = row.split(/\s+/);
+        if (parts.length >= 4) {
+          const el = parts[0].replace(/[^A-Za-z]/g, '');
+          const x = parseFloat(parts[1]), y = parseFloat(parts[2]), z = parseFloat(parts[3]);
+          if (el && Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
+            block.push({ element: el, x, y, z });
+          }
+        }
+        j += 1;
+      }
+      if (block.length) lastOrcaBlock = block;
+    }
+  }
+  if (lastOrcaBlock.length) return lastOrcaBlock;
+
+  // 2. Try Gaussian output: last "Standard orientation:" or "Input orientation:"
+  let lastGaussBlock: Atom3D[] = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    if (lines[i].includes('Standard orientation:') || lines[i].includes('Input orientation:')) {
+      const block: Atom3D[] = [];
+      let j = i + 5;
+      while (j < lines.length) {
+        const row = lines[j].trim();
+        if (!row || row.startsWith('---')) break;
+        const parts = row.split(/\s+/);
+        if (parts.length >= 6) {
+          const zNum = parseInt(parts[1], 10);
+          const x = parseFloat(parts[3]), y = parseFloat(parts[4]), z = parseFloat(parts[5]);
+          const el = Z_TO_ELEMENT[zNum];
+          if (el && Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
+            block.push({ element: el, x, y, z });
+          }
+        }
+        j += 1;
+      }
+      if (block.length) lastGaussBlock = block;
+    }
+  }
+  if (lastGaussBlock.length) return lastGaussBlock;
+
+  // 3. Fallback: Gaussian .com/.gjf or ORCA .inp coordinate lines
+  const fallback: Atom3D[] = [];
+  for (const raw of lines) {
+    const parts = raw.trim().split(/\s+/);
+    if (parts.length === 4 && /^[A-Z][a-z]?$/.test(parts[0])) {
+      const x = parseFloat(parts[1]), y = parseFloat(parts[2]), z = parseFloat(parts[3]);
+      if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
+        fallback.push({ element: parts[0], x, y, z });
+      }
+    }
+  }
+  if (fallback.length) return fallback;
+  throw new Error('No se encontraron coordenadas 3D en el archivo de Gaussian/ORCA.');
+}
+
+export function parsePdbToMolfile(pdbText: string): string {
+  const atoms3D: Atom3D[] = [];
+  for (const line of pdbText.split(/\r?\n/)) {
+    if (!line.startsWith('ATOM  ') && !line.startsWith('HETATM')) continue;
+    const x = parseFloat(line.slice(30, 38).trim());
+    const y = parseFloat(line.slice(38, 46).trim());
+    const z = parseFloat(line.slice(46, 54).trim());
+    const rawEl = (line.slice(76, 78).trim() || line.slice(12, 16).trim()).replace(/[^A-Za-z]/g, '');
+    const el = rawEl ? rawEl.charAt(0).toUpperCase() + rawEl.slice(1, 2).toLowerCase() : 'C';
+    if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
+      atoms3D.push({ element: el in ATOMIC_NUMBERS ? el : el.charAt(0), x, y, z });
+    }
+  }
+  if (!atoms3D.length) throw new Error('No se encontraron átomos en el archivo PDB.');
   return coords3DToMolfile(atoms3D);
+}
+
+export function parseSdfMulti(sdfText: string): string[] {
+  return sdfText
+    .split(/\$\$\$\$/)
+    .map((block) => block.trim())
+    .filter((block) => block.includes('V2000') || block.includes('M  END'));
+}
+
+export type ImportKind = 'mol' | 'inchi' | 'inchikey' | 'cas' | 'cid' | 'smiles' | 'name';
+
+export function detectImportKind(raw: string): ImportKind {
+  const text = raw.trim();
+  if (text.includes('V2000') || text.includes('M  END')) return 'mol';
+  if (/^InChI=/i.test(text)) return 'inchi';
+  if (/^[A-Z]{14}-[A-Z]{10}-[A-Z]$/.test(text)) return 'inchikey';
+  if (/^\d{2,7}-\d{2}-\d$/.test(text)) return 'cas';
+  if (/^(?:CID[:\s]*)?\d{1,10}$/i.test(text)) return 'cid';
+  // Heuristic for SMILES vs compound name: no spaces and contains SMILES syntax or valid OCL SMILES
+  if (!/\s/.test(text) && /[=#()\[\]1-9@\\/]/.test(text)) {
+    try {
+      const m = OCL.Molecule.fromSmiles(text) as unknown as OclMolLike;
+      if (m.getAllAtoms() > 0) return 'smiles';
+    } catch { /* fall through to name */ }
+  }
+  return 'name';
 }
 
 function cleanCifNumber(token: string): number {
@@ -296,7 +799,7 @@ export function parseCifToMolfile(cifText: string): string {
   return coords3DToMolfile(atoms3D);
 }
 
-// Basic ChemDraw CDXML export and import
+// ChemDraw CDXML export and import
 export function exportCdxml(drawing: Drawing): string {
   const idMap = new Map<string, number>();
   let nextId = 10;
@@ -321,15 +824,24 @@ export function exportCdxml(drawing: Drawing): string {
     const dispAttr = b.kind === 'wedge' ? ' Display="WedgeBegin"' : b.kind === 'hash' ? ' Display="WedgedHashBegin"' : b.kind === 'wavy' ? ' Display="Wavy"' : '';
     return `      <b id="${bid}" B="${begin}" E="${end}"${orderAttr}${dispAttr}/>`;
   }).filter(Boolean).join('\n');
+  const textsXml = drawing.notes
+    .filter((n) => n.kind === 'text' && n.text)
+    .map((n) => {
+      const tid = nextId; nextId += 1;
+      const x = (n.x * scale).toFixed(2), y = (n.y * scale).toFixed(2);
+      const safe = (n.text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+      return `    <t id="${tid}" p="${x} ${y}"><s font="3" size="10">${safe}</s></t>`;
+    }).join('\n');
 
   return `<?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE CDXML SYSTEM "http://www.cambridgesoft.com/xml/cdxml.dtd" >
-<CDXML CreationProgram="Molecula Studio" BondLength="14.40" LineWidth="0.60">
+<CDXML CreationProgram="ChemRaw" BondLength="14.40" LineWidth="0.60">
   <page id="1" BoundingBox="0 0 540 720">
     <fragment id="2">
 ${nodesXml}
 ${bondsXml}
     </fragment>
+${textsXml}
   </page>
 </CDXML>
 `;
@@ -339,8 +851,6 @@ export function parseCdxml(xmlText: string): Drawing {
   const parser = new DOMParser();
   const doc = parser.parseFromString(xmlText, 'application/xml');
   if (doc.querySelector('parsererror')) throw new Error('Archivo CDXML inválido.');
-  const zToEl: Record<number, string> = {};
-  Object.entries(ATOMIC_NUMBERS).forEach(([el, z]) => { zToEl[z] = el; });
   const scale = 40 / 14.4;
   const rawNodes = Array.from(doc.querySelectorAll('n'));
   if (!rawNodes.length) throw new Error('No se encontraron átomos en el archivo CDXML.');
@@ -357,7 +867,7 @@ export function parseCdxml(xmlText: string): Drawing {
     idMap.set(cid, nid);
     const z = parseInt(n.getAttribute('Element') ?? '', 10);
     const textEl = n.querySelector('t')?.textContent?.trim();
-    const element = Number.isInteger(z) && zToEl[z] ? zToEl[z] : textEl || 'C';
+    const element = Number.isInteger(z) && Z_TO_ELEMENT[z] ? Z_TO_ELEMENT[z] : textEl || 'C';
     const charge = parseInt(n.getAttribute('Charge') ?? '0', 10) || undefined;
     return {
       id: nid,
@@ -382,7 +892,25 @@ export function parseCdxml(xmlText: string): Drawing {
     else if (order === '1.5') kind = 'aromatic';
     return [{ id: `cdxb_${i}_${Math.random().toString(36).slice(2, 6)}`, a, b: end, kind }];
   });
-  return { atoms, bonds, notes: [] };
+  // Import top-level text notes (outside <n>)
+  const notes: Note[] = [];
+  Array.from(doc.querySelectorAll('page > t')).forEach((t, i) => {
+    const txt = t.textContent?.trim();
+    const pAttr = t.getAttribute('p');
+    if (!txt || !pAttr) return;
+    const [xs, ys] = pAttr.trim().split(/\s+/);
+    const tx = parseFloat(xs), ty = parseFloat(ys);
+    if (Number.isFinite(tx) && Number.isFinite(ty)) {
+      notes.push({
+        id: `cdxt_${i}_${Math.random().toString(36).slice(2, 6)}`,
+        x: 450 + (tx - cx) * scale,
+        y: 270 + (ty - cy) * scale,
+        kind: 'text',
+        text: txt,
+      });
+    }
+  });
+  return { atoms, bonds, notes };
 }
 
 function hexToRgbPdf(hex: string): string {
@@ -393,17 +921,64 @@ function hexToRgbPdf(hex: string): string {
   return `${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)}`;
 }
 
-// Pure-TypeScript Vector PDF 1.4 generator tightly cropped to the drawing
+// Helper to detect whether a bond is part of a ring and return its centroid
+export function findBondRingCentroid(
+  bond: Bond,
+  atoms: Atom[],
+  bonds: Bond[],
+): { x: number; y: number } | null {
+  const adj = new Map<string, string[]>();
+  for (const b of bonds) {
+    if (b.id === bond.id) continue;
+    if (!adj.has(b.a)) adj.set(b.a, []);
+    if (!adj.has(b.b)) adj.set(b.b, []);
+    adj.get(b.a)!.push(b.b);
+    adj.get(b.b)!.push(b.a);
+  }
+  const visited = new Set<string>([bond.a]);
+  const queue: Array<{ node: string; path: string[] }> = [{ node: bond.a, path: [bond.a] }];
+  while (queue.length) {
+    const cur = queue.shift()!;
+    if (cur.path.length > 8) continue;
+    if (cur.node === bond.b && cur.path.length >= 3) {
+      const ringAtoms = atoms.filter((at) => cur.path.includes(at.id));
+      if (ringAtoms.length >= 3) {
+        return ringAtoms.reduce(
+          (c, at) => ({ x: c.x + at.x / ringAtoms.length, y: c.y + at.y / ringAtoms.length }),
+          { x: 0, y: 0 },
+        );
+      }
+    }
+    for (const next of adj.get(cur.node) ?? []) {
+      if (!visited.has(next) || (next === bond.b && cur.path.length >= 2)) {
+        if (next !== bond.b) visited.add(next);
+        queue.push({ node: next, path: [...cur.path, next] });
+      }
+    }
+  }
+  return null;
+}
+
+// Pure-TypeScript Publication-Grade Vector PDF 1.4 generator
 export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMode: boolean): Uint8Array {
   const atomMap = new Map(drawing.atoms.map((a) => [a.id, a]));
-  const xs = [...drawing.atoms.map((a) => a.x), ...drawing.notes.map((n) => n.x)];
-  const ys = [...drawing.atoms.map((a) => a.y), ...drawing.notes.map((n) => n.y)];
-  const pad = 34;
+  const xs = [
+    ...drawing.atoms.map((a) => a.x),
+    ...drawing.notes.map((n) => n.x - (n.length ?? 60) * 0.6),
+    ...drawing.notes.map((n) => n.x + (n.length ?? 60) * 0.6),
+  ];
+  const ys = [
+    ...drawing.atoms.map((a) => a.y),
+    ...drawing.notes.map((n) => n.y - 34),
+    ...drawing.notes.map((n) => n.y + 34),
+  ];
+  const pad = 38;
   const minX = (xs.length ? Math.min(...xs) : 0) - pad;
   const maxX = (xs.length ? Math.max(...xs) : 200) + pad;
   const minY = (ys.length ? Math.min(...ys) : 0) - pad;
   const maxY = (ys.length ? Math.max(...ys) : 120) + pad;
-  const scale = 0.6; // crisp publication scale (~24pt per 40px bond)
+  // ACS 1996 standard: 14.4 pt per 40 px bond => 0.36 * exportScale (default 1.5 => 0.54 for crisp readability)
+  const scale = 0.54 * (style.exportScale ?? 1);
   const W = Math.max(60, (maxX - minX) * scale);
   const H = Math.max(60, (maxY - minY) * scale);
   const tx = (x: number) => ((x - minX) * scale).toFixed(2);
@@ -414,68 +989,184 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
     ops.push(`${hexToRgbPdf('#20222c')} rg 0 0 ${W.toFixed(2)} ${H.toFixed(2)} re f`);
   }
   const strokeHex = style.darkCanvas ? '#e8edf5' : '#000000';
-  ops.push(`1 J 1 j ${(style.bondWidth * scale).toFixed(2)} w ${hexToRgbPdf(strokeHex)} RG ${hexToRgbPdf(strokeHex)} rg`);
+  const defaultWidth = (style.bondWidth * scale).toFixed(2);
+  ops.push(`1 J 1 j ${defaultWidth} w ${hexToRgbPdf(strokeHex)} RG ${hexToRgbPdf(strokeHex)} rg`);
 
+  const displayCache = new Map(
+    drawing.atoms.map((a) => [a.id, getAtomDisplayInfo(a, drawing.bonds, atomMap, style.showMethyl)]),
+  );
   const labelPad = (atom: Atom) => {
-    const isTermMe = style.showMethyl && atom.element === 'C' && drawing.bonds.filter((b) => b.a === atom.id || b.b === atom.id).length === 1;
-    if (atom.element === 'C' && !isTermMe && !atom.charge && !atom.radical && !atom.lonePair) return 0;
-    const label = isTermMe ? 'CH3' : atom.element;
-    return Math.max(10, Math.min(24, label.length * 6.5 + 4));
+    const info = displayCache.get(atom.id);
+    if (!info || info.hidden) return 0;
+    return Math.max(9, Math.min(26, info.text.length * 5.8 + 4));
   };
 
+  // 1. Highlight halos behind atoms
+  for (const atom of drawing.atoms) {
+    if (!atom.highlight) continue;
+    const cx = (atom.x - minX) * scale;
+    const cy = H - (atom.y - minY) * scale;
+    const r = 16 * scale;
+    const k = r * 0.5523;
+    ops.push(
+      `q ${hexToRgbPdf(atom.highlight)} rg ` +
+      `${(cx + r).toFixed(2)} ${cy.toFixed(2)} m ` +
+      `${(cx + r).toFixed(2)} ${(cy + k).toFixed(2)} ${(cx + k).toFixed(2)} ${(cy + r).toFixed(2)} ${cx.toFixed(2)} ${(cy + r).toFixed(2)} c ` +
+      `${(cx - k).toFixed(2)} ${(cy + r).toFixed(2)} ${(cx - r).toFixed(2)} ${(cy + k).toFixed(2)} ${(cx - r).toFixed(2)} ${cy.toFixed(2)} c ` +
+      `${(cx - r).toFixed(2)} ${(cy - k).toFixed(2)} ${(cx - k).toFixed(2)} ${(cy - r).toFixed(2)} ${cx.toFixed(2)} ${(cy - r).toFixed(2)} c ` +
+      `${(cx + k).toFixed(2)} ${(cy - r).toFixed(2)} ${(cx + r).toFixed(2)} ${(cy - k).toFixed(2)} ${(cx + r).toFixed(2)} ${cy.toFixed(2)} c f Q`,
+    );
+  }
+
+  // 2. Bonds
   for (const bond of drawing.bonds) {
     const a = atomMap.get(bond.a), b = atomMap.get(bond.b);
     if (!a || !b) continue;
+    const bHex = bond.color ?? strokeHex;
     const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
     const ux = dx / len, uy = dy / len;
     const ax = a.x + ux * labelPad(a), ay = a.y + uy * labelPad(a);
     const bx = b.x - ux * labelPad(b), by = b.y - uy * labelPad(b);
-    const gap = Math.max(2.5, len * style.doubleGap * 0.004);
+    const gap = Math.max(2.6, len * style.doubleGap * 0.0042);
     const ox = -uy * gap, oy = ux * gap;
+    ops.push(`${hexToRgbPdf(bHex)} RG ${hexToRgbPdf(bHex)} rg ${defaultWidth} w`);
+
     if (bond.kind === 'wedge') {
-      ops.push(`${tx(a.x)} ${ty(a.y)} m ${tx(b.x + ox * 1.6)} ${ty(b.y + oy * 1.6)} l ${tx(b.x - ox * 1.6)} ${ty(b.y - oy * 1.6)} l h f`);
+      ops.push(`${tx(ax)} ${ty(ay)} m ${tx(bx + ox * 1.45)} ${ty(by + oy * 1.45)} l ${tx(bx - ox * 1.45)} ${ty(by - oy * 1.45)} l h f`);
     } else if (bond.kind === 'hash') {
-      for (let k = 1; k <= 5; k += 1) {
-        const f = k / 5;
-        const mx = a.x + dx * f, my = a.y + dy * f;
-        ops.push(`${tx(mx + ox * 1.5 * f)} ${ty(my + oy * 1.5 * f)} m ${tx(mx - ox * 1.5 * f)} ${ty(my - oy * 1.5 * f)} l S`);
+      const steps = 6;
+      for (let k = 1; k <= steps; k += 1) {
+        const f = k / steps;
+        const mx = ax + (bx - ax) * f, my = ay + (by - ay) * f;
+        ops.push(`${tx(mx + ox * 1.4 * f)} ${ty(my + oy * 1.4 * f)} m ${tx(mx - ox * 1.4 * f)} ${ty(my - oy * 1.4 * f)} l S`);
       }
+    } else if (bond.kind === 'double') {
+      const ringCenter = findBondRingCentroid(bond, drawing.atoms, drawing.bonds);
+      if (ringCenter) {
+        const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        const dot = (ringCenter.x - mid.x) * (-uy) + (ringCenter.y - mid.y) * ux;
+        const sign = dot >= 0 ? 1 : -1;
+        const inset = len * 0.14;
+        ops.push(`${tx(ax)} ${ty(ay)} m ${tx(bx)} ${ty(by)} l S`);
+        ops.push(`${tx(ax + ox * sign + ux * inset)} ${ty(ay + oy * sign + uy * inset)} m ${tx(bx + ox * sign - ux * inset)} ${ty(by + oy * sign - uy * inset)} l S`);
+      } else {
+        ops.push(`${tx(ax + ox * 0.55)} ${ty(ay + oy * 0.55)} m ${tx(bx + ox * 0.55)} ${ty(by + oy * 0.55)} l S`);
+        ops.push(`${tx(ax - ox * 0.55)} ${ty(ay - oy * 0.55)} m ${tx(bx - ox * 0.55)} ${ty(by - oy * 0.55)} l S`);
+      }
+    } else if (bond.kind === 'triple') {
+      ops.push(`${tx(ax)} ${ty(ay)} m ${tx(bx)} ${ty(by)} l S`);
+      ops.push(`${tx(ax + ox)} ${ty(ay + oy)} m ${tx(bx + ox)} ${ty(by + oy)} l S`);
+      ops.push(`${tx(ax - ox)} ${ty(ay - oy)} m ${tx(bx - ox)} ${ty(by - oy)} l S`);
     } else {
       ops.push(`${tx(ax)} ${ty(ay)} m ${tx(bx)} ${ty(by)} l S`);
-      if (bond.kind === 'double') {
-        const inset = len * 0.14;
-        ops.push(`${tx(ax + ox + ux * inset)} ${ty(ay + oy + uy * inset)} m ${tx(bx + ox - ux * inset)} ${ty(by + oy - uy * inset)} l S`);
-      } else if (bond.kind === 'triple') {
-        ops.push(`${tx(ax + ox)} ${ty(ay + oy)} m ${tx(bx + ox)} ${ty(by + oy)} l S`);
-        ops.push(`${tx(ax - ox)} ${ty(ay - oy)} m ${tx(bx - ox)} ${ty(by - oy)} l S`);
-      }
     }
   }
 
+  // Helper to render text with real subscripts in PDF
   const fontSize = Math.max(7, style.labelSize * scale);
-  const pdfSafe = (s: string) => s
-    .replace(/[₀-₉]/g, (c) => String('₀₁₂₃₄₅₆₇₈₉'.indexOf(c)))
+  const subFontSize = fontSize * 0.72;
+  const pdfEscape = (s: string) => s
     .replace(/[–—−]/g, '-')
+    .replace(/δ/g, 'd')
+    .replace(/ν/g, 'v')
+    .replace(/°/g, ' deg ')
     .replace(/[()\\]/g, (c) => `\\${c}`)
     .replace(/[^\x20-\x7E]/g, '');
 
+  const pushFormattedText = (raw: string, cxPx: number, cyPx: number, sizePt: number, fillHex: string, align: 'center' | 'left' = 'center') => {
+    const subMap: Record<string, string> = { '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4', '₅': '5', '₆': '6', '₇': '7', '₈': '8', '₉': '9' };
+    const segments: Array<{ txt: string; sub: boolean }> = [];
+    let cur = '';
+    let curSub = false;
+    for (const ch of raw) {
+      const isSub = ch in subMap;
+      const mapped = isSub ? subMap[ch] : ch;
+      if (isSub !== curSub && cur) {
+        segments.push({ txt: cur, sub: curSub });
+        cur = '';
+      }
+      curSub = isSub;
+      cur += mapped;
+    }
+    if (cur) segments.push({ txt: cur, sub: curSub });
+
+    const totalW = segments.reduce((sum, s) => sum + pdfEscape(s.txt).length * (s.sub ? sizePt * 0.42 : sizePt * 0.56), 0);
+    let xPt = (cxPx - minX) * scale - (align === 'center' ? totalW / 2 : 0);
+    const baseY = H - (cyPx - minY) * scale - sizePt * 0.34;
+
+    for (const seg of segments) {
+      const safe = pdfEscape(seg.txt);
+      if (!safe) continue;
+      const fs = seg.sub ? sizePt * 0.72 : sizePt;
+      const yPt = seg.sub ? baseY - sizePt * 0.22 : baseY;
+      ops.push(`BT /F1 ${fs.toFixed(1)} Tf ${hexToRgbPdf(fillHex)} rg ${xPt.toFixed(2)} ${yPt.toFixed(2)} Td (${safe}) Tj ET`);
+      xPt += safe.length * (seg.sub ? sizePt * 0.42 : sizePt * 0.56);
+    }
+  };
+
+  // 3. Atoms & decorators
   for (const atom of drawing.atoms) {
-    const isTermMe = style.showMethyl && atom.element === 'C' && drawing.bonds.filter((b) => b.a === atom.id || b.b === atom.id).length === 1;
-    if (atom.element === 'C' && !isTermMe && !atom.charge) continue;
-    const text = pdfSafe(isTermMe ? 'CH3' : atom.element);
-    const fillHex = (style.cpk || cpkMode) ? (CPK_COLORS[atom.element] ?? strokeHex) : strokeHex;
-    const estW = text.length * fontSize * 0.56;
-    const xPt = (atom.x - minX) * scale - estW / 2;
-    const yPt = H - (atom.y - minY) * scale - fontSize * 0.35;
-    ops.push(`BT /F1 ${fontSize.toFixed(1)} Tf ${hexToRgbPdf(fillHex)} rg ${xPt.toFixed(2)} ${yPt.toFixed(2)} Td (${text}) Tj ET`);
+    const info = displayCache.get(atom.id);
+    if (info && !info.hidden) {
+      const fillHex = atom.color ?? ((style.cpk || cpkMode) ? (CPK_COLORS[atom.element] ?? strokeHex) : strokeHex);
+      pushFormattedText(info.text, atom.x, atom.y, fontSize, fillHex, 'center');
+    }
+    const dec = getDecoratorOffset(atom, drawing.bonds, atomMap, info?.text ?? '');
+    if (atom.charge) {
+      const chTxt = `${Math.abs(atom.charge) > 1 ? Math.abs(atom.charge) : ''}${atom.charge > 0 ? '+' : '-'}`;
+      pushFormattedText(chTxt, atom.x + dec.x, atom.y + dec.y, subFontSize, atom.color ?? strokeHex, 'center');
+    }
+    if (atom.excited) {
+      pushFormattedText('*', atom.x + dec.x, atom.y + dec.y, fontSize * 0.9, '#e04f5f', 'center');
+    }
+    if (atom.partialCharge) {
+      pushFormattedText(atom.partialCharge, atom.x + dec.x, atom.y + dec.y, subFontSize, atom.partialCharge === 'δ+' ? '#2563eb' : '#dc2626', 'center');
+    }
   }
 
+  // 4. Notes (arrows, conditions, energy levels, text, brackets)
   for (const note of drawing.notes) {
-    if (note.kind === 'text' && note.text) {
-      const text = pdfSafe(note.text);
-      const xPt = (note.x - minX) * scale;
-      const yPt = H - (note.y - minY) * scale;
-      ops.push(`BT /F1 ${(fontSize * 0.9).toFixed(1)} Tf ${hexToRgbPdf(strokeHex)} rg ${xPt.toFixed(2)} ${yPt.toFixed(2)} Td (${text}) Tj ET`);
+    const nHex = note.color ?? strokeHex;
+    const len = note.length ?? 84;
+    const half = len / 2;
+    const rad = ((note.angle ?? 0) * Math.PI) / 180;
+    const cos = Math.cos(rad), sin = Math.sin(rad);
+    const rx = (lx: number, ly: number) => note.x + lx * cos - ly * sin;
+    const ry = (lx: number, ly: number) => note.y + lx * sin + ly * cos;
+
+    ops.push(`${hexToRgbPdf(nHex)} RG ${hexToRgbPdf(nHex)} rg ${defaultWidth} w`);
+    if (note.kind === 'arrow' || note.kind === 'hv_arrow' || note.kind === 'dashed_arrow') {
+      if (note.kind === 'dashed_arrow') ops.push('[4 3] 0 d');
+      ops.push(`${tx(rx(-half, 0))} ${ty(ry(-half, 0))} m ${tx(rx(half, 0))} ${ty(ry(half, 0))} l S`);
+      ops.push('[] 0 d');
+      ops.push(`${tx(rx(half - 8, -5))} ${ty(ry(half - 8, -5))} m ${tx(rx(half, 0))} ${ty(ry(half, 0))} l ${tx(rx(half - 8, 5))} ${ty(ry(half - 8, 5))} l S`);
+      const top = note.topText ?? (note.kind === 'hv_arrow' ? 'hv' : '');
+      if (top) pushFormattedText(top, rx(0, -14), ry(0, -14), fontSize * 0.85, nHex, 'center');
+      if (note.bottomText) pushFormattedText(note.bottomText, rx(0, 16), ry(0, 16), fontSize * 0.85, nHex, 'center');
+    } else if (note.kind === 'nonrad_arrow') {
+      const segs = 8;
+      let pathOp = `${tx(rx(-half, 0))} ${ty(ry(-half, 0))} m`;
+      for (let i = 1; i <= segs; i += 1) {
+        const lx = -half + (len * i) / segs;
+        const ly = i === segs ? 0 : (i % 2 === 0 ? -4 : 4);
+        pathOp += ` ${tx(rx(lx, ly))} ${ty(ry(lx, ly))} l`;
+      }
+      ops.push(`${pathOp} S`);
+      ops.push(`${tx(rx(half - 7, -5))} ${ty(ry(half - 7, -5))} m ${tx(rx(half, 0))} ${ty(ry(half, 0))} l ${tx(rx(half - 7, 5))} ${ty(ry(half - 7, 5))} l S`);
+      if (note.topText) pushFormattedText(note.topText, rx(0, -14), ry(0, -14), fontSize * 0.82, nHex, 'center');
+    } else if (note.kind === 'equilibrium') {
+      ops.push(`${tx(rx(-half, -4))} ${ty(ry(-half, -4))} m ${tx(rx(half, -4))} ${ty(ry(half, -4))} l ${tx(rx(half - 8, -9))} ${ty(ry(half - 8, -9))} l S`);
+      ops.push(`${tx(rx(half, 4))} ${ty(ry(half, 4))} m ${tx(rx(-half, 4))} ${ty(ry(-half, 4))} l ${tx(rx(-half + 8, 9))} ${ty(ry(-half + 8, 9))} l S`);
+      if (note.topText) pushFormattedText(note.topText, rx(0, -16), ry(0, -16), fontSize * 0.82, nHex, 'center');
+      if (note.bottomText) pushFormattedText(note.bottomText, rx(0, 18), ry(0, 18), fontSize * 0.82, nHex, 'center');
+    } else if (note.kind === 'energy_level') {
+      ops.push(`${(style.bondWidth * scale * 1.8).toFixed(2)} w ${tx(note.x - 32)} ${ty(note.y)} m ${tx(note.x + 32)} ${ty(note.y)} l S`);
+      if (note.text) pushFormattedText(note.text, note.x + 42, note.y, fontSize * 0.85, nHex, 'left');
+    } else if (note.kind === 'plus') {
+      ops.push(`${tx(note.x - 8)} ${ty(note.y)} m ${tx(note.x + 8)} ${ty(note.y)} l S`);
+      ops.push(`${tx(note.x)} ${ty(note.y - 8)} m ${tx(note.x)} ${ty(note.y + 8)} l S`);
+    } else if (note.kind === 'text' && note.text) {
+      pushFormattedText(note.text, note.x, note.y, (note.fontSize ?? style.labelSize * 0.92) * scale, nHex, 'left');
     }
   }
 

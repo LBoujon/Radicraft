@@ -8,9 +8,10 @@ type Props = {
   onClose: () => void;
   onDownloadXyz: () => void;
   onDownloadGaussian: (comText: string) => void;
+  onOpenCompChem?: () => void;
 };
 
-export function Viewer3DModal({ atoms, totalCharge, title, onClose, onDownloadXyz, onDownloadGaussian }: Props) {
+export function Viewer3DModal({ atoms, totalCharge, title, onClose, onDownloadXyz, onDownloadGaussian, onOpenCompChem }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [rot, setRot] = useState({ x: 0.35, y: 0.55 });
   const [zoom, setZoom] = useState(1);
@@ -187,7 +188,11 @@ export function Viewer3DModal({ atoms, totalCharge, title, onClose, onDownloadXy
         <div className="viewer-3d-measure">{measurement}</div>
         <div className="dialog-actions">
           <button className="outline-btn" onClick={() => { setRot({ x: 0.35, y: 0.55 }); setZoom(1); setPicked([]); }}>Reset vista</button>
-          <button className="outline-btn" onClick={() => onDownloadGaussian(buildGaussianCom(atoms, totalCharge, title))}>Descargar .com (Gaussian)</button>
+          {onOpenCompChem ? (
+            <button className="outline-btn" onClick={onOpenCompChem}>Constructor Gaussian / ORCA…</button>
+          ) : (
+            <button className="outline-btn" onClick={() => onDownloadGaussian(buildGaussianCom(atoms, totalCharge, title))}>Descargar .com (Gaussian)</button>
+          )}
           <button className="primary-btn" onClick={onDownloadXyz}>Descargar .xyz</button>
         </div>
       </div>

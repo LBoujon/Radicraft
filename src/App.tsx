@@ -1,14 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import * as OCL from 'openchemlib';
 import {
-  type Atom, type Atom3D, type Bond, type DocumentStyle, type Drawing, type Note,
-  GROUP_DEFINITIONS, calcElementalAnalysis, calcPhysChemProperties,
-  exportCdxml, generateVectorPdf, normalizeGroupKey, parseCdxml, parseCifToMolfile, parseXyzToMolfile,
+  type Atom, type Atom3D, type Bond, type DocumentStyle, type Drawing, type Note, type NoteKind,
+  GROUP_DEFINITIONS, buildExpandedGroupSubstructure, calcElementalAnalysis, calcPhysChemProperties,
+  coords3DToMolfile, detectImportKind, expandSuperatomsForEngine, exportCdxml, findBondRingCentroid,
+  generateVectorPdf, getAtomDisplayInfo, getDecoratorOffset, normalizeGroupKey, parseCdxml, parseCifToMolfile,
+  parseCompChemOutputTo3D, parsePdbToMolfile, parseSdfMulti, parseXyzToMolfile,
 } from './chemUtils';
 import { Viewer3DModal } from './Viewer3DModal';
+import { CompChemModal } from './CompChemModal';
+import { QuickImportModal } from './QuickImportModal';
 
-type Tool = 'select' | 'bond' | 'double' | 'triple' | 'wedge' | 'hash' | 'wavy' | 'aromatic' | 'ring' | 'atom' | 'chain' | 'text' | 'arrow' | 'equilibrium' | 'retro' | 'curved' | 'fishhook' | 'plus' | 'bracket' | 'polymer' | 'erase' | 'cip';
-type RingTemplate = { name: string; n: number; el: string; aromatic?: boolean; fused?: boolean; special?: 'chair' | 'indole' | 'biphenyl' };
+type Tool =
+  | 'select' | 'lasso' | 'bond' | 'double' | 'triple' | 'wedge' | 'hash' | 'wavy' | 'aromatic'
+  | 'ring' | 'atom' | 'chain' | 'text' | 'arrow' | 'equilibrium' | 'retro'
+  | 'hv_arrow' | 'nonrad_arrow' | 'dashed_arrow' | 'energy_level' | 'highlight_box'
+  | 'curved' | 'fishhook' | 'plus' | 'bracket' | 'polymer' | 'erase' | 'cip';
+type RingTemplate = { name: string; n: number; el: string; aromatic?: boolean; fused?: boolean; special?: 'chair' | 'indole' | 'biphenyl' | 'anthracene' | 'quinoline' | 'coumarin' };
 type DocTab = { id: string; name: string; drawing: Drawing };
 
 const initialDrawing: Drawing = {
@@ -27,7 +35,24 @@ const initialDrawing: Drawing = {
 };
 
 const elements = ['C', 'H', 'N', 'O', 'F', 'Cl', 'Br', 'I', 'S', 'P', 'B', 'Si'];
-const customLabels = ['OH', 'NH₂', 'NO₂', 'COOH', 'COOMe', 'CF₃', 'OMe', 'CN', 'Ph', 'Ac', 'Boc', 'tBu'];
+const customLabels = ['OH', 'NH₂', 'NMe₂', 'NO₂', 'COOH', 'CO₂Et', 'CF₃', 'OMe', 'CN', 'Ph', 'Ac', 'Boc', 'tBu', 'Ts', 'TMS', 'Bpin'];
+const photochemChips = ['hν', 'S₀', 'S₁', 'T₁', 'M*', '¹(π,π*)', '³(n,π*)', 'ICT', 'ISC', 'IC', '↑↓', '↑↑', 'Δ'];
+const colorSwatches = [
+  { label: 'Por defecto', value: '' },
+  { label: 'Rojo', value: '#dc2626' },
+  { label: 'Azul', value: '#2563eb' },
+  { label: 'Verde', value: '#16a34a' },
+  { label: 'Naranja', value: '#ea580c' },
+  { label: 'Morado', value: '#7c3aed' },
+];
+const highlightSwatches = [
+  { label: 'Sin halo', value: '' },
+  { label: 'Rojo (Aceptor)', value: '#ef4444' },
+  { label: 'Azul (Donador)', value: '#3b82f6' },
+  { label: 'Ámbar', value: '#f59e0b' },
+  { label: 'Verde', value: '#22c55e' },
+  { label: 'Violeta', value: '#8b5cf6' },
+];
 const ringTemplates: RingTemplate[] = [
   { name: 'Benceno', n: 6, el: '', aromatic: true },
   { name: 'Ciclohexano', n: 6, el: 'cyclo', aromatic: false },
@@ -38,8 +63,10 @@ const ringTemplates: RingTemplate[] = [
   { name: 'Cicloheptano', n: 7, el: 'cyclo', aromatic: false },
   { name: 'Ciclooctano', n: 8, el: 'cyclo', aromatic: false },
   { name: 'Naftaleno', n: 6, el: '', aromatic: true, fused: true },
+  { name: 'Antraceno', n: 6, el: '', aromatic: true, special: 'anthracene' },
   { name: 'Bifenilo', n: 6, el: '', aromatic: true, special: 'biphenyl' },
   { name: 'Piridina', n: 6, el: 'N', aromatic: true },
+  { name: 'Quinolina', n: 6, el: 'N', aromatic: true, special: 'quinoline' },
   { name: 'Pirrol', n: 5, el: 'NH', aromatic: true },
   { name: 'Furano', n: 5, el: 'O', aromatic: true },
   { name: 'Tiofeno', n: 5, el: 'S', aromatic: true },
@@ -53,7 +80,7 @@ const toolGroups: { title: string; tools: { id: Tool; label: string; icon: strin
 const atomicMass: Record<string, number> = { C: 12, H: 1.007825, N: 14.003074, O: 15.994915, F: 18.998403, Cl: 34.968853, Br: 78.918338, I: 126.904468, S: 31.972071, P: 30.973762, B: 11.009305, Si: 27.976927 };
 const valence: Record<string, number> = { C: 4, N: 3, O: 2, F: 1, Cl: 1, Br: 1, I: 1, S: 2, P: 3, B: 3, Si: 4, H: 1 };
 const documentPresets: DocumentStyle[] = [
-  { id: 'acs', name: 'ACS Document 1996', font: 'Arial, Helvetica, sans-serif', labelSize: 16, bondWidth: 1.2, doubleGap: 18, cpk: false, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: false },
+  { id: 'acs', name: 'ACS Document 1996', font: 'Arial, Helvetica, sans-serif', labelSize: 16, bondWidth: 1.2, doubleGap: 18, cpk: true, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: false },
   { id: 'rsc', name: 'RSC / CrystEngComm', font: 'Arial, Helvetica, sans-serif', labelSize: 14, bondWidth: 1.0, doubleGap: 16, cpk: false, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: false },
   { id: 'wiley', name: 'Wiley / Angewandte', font: 'Helvetica, Arial, sans-serif', labelSize: 17, bondWidth: 1.5, doubleGap: 20, cpk: false, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: false },
   { id: 'presentation', name: 'Presentación / Diapositivas', font: 'Arial, Helvetica, sans-serif', labelSize: 21, bondWidth: 2.4, doubleGap: 20, cpk: true, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: true },
@@ -105,12 +132,18 @@ function renderColoredChemicalLabel(raw: string, useCpk: boolean, defaultFill: s
 function Icon({ name, size = 18 }: { name: string; size?: number }) {
   const paths: Record<string, ReactNode> = {
     cursor: <><path d="m5 3 13 10-6 1-3 6z"/><path d="m12 14 4 5"/></>,
+    lasso: <><path d="M7 14c-3-1.5-4.5-4.5-3-7.5C5.5 3.5 10.5 3 15 4.5s6.5 5 5 8c-1.3 2.5-5.5 3.5-9.5 2.5" strokeDasharray="2.5 2"/><circle cx="7.5" cy="15.5" r="2"/><path d="M8.5 17.3c1 1.5 2.5 2.7 4.5 2.7"/></>,
     eraser: <><path d="m7 4 12 12-5 5H6l-4-4z"/><path d="m11 8 6 6M8 20h13"/></>,
     bond: <path d="m5 17 14-10"/>, double: <><path d="m4 14 14-9M6 19l14-9"/></>, triple: <><path d="m4 12 14-9M5 17l15-9M7 21l14-9"/></>,
     wedge: <path d="m5 17 14-10" strokeWidth="6"/>, hash: <><path d="m5 17 14-10"/>{[0, 1, 2, 3].map((n) => <path key={n} d={`M${8 + n * 2} ${15 - n * 1.43}l1.2 1.5`}/>)}</>,
     wavy: <path d="M4 16c3-8 5 8 8 0s5 8 8-1"/>, aromatic: <><path d="m5 17 14-10"/><circle cx="12" cy="12" r="7" strokeDasharray="2 2"/></>,
     ring: <><path d="m12 3 8 5v8l-8 5-8-5V8z"/><path d="m12 3v18" opacity=".35"/></>, atom: <><circle cx="12" cy="12" r="8"/><path d="M12 8v8m-4-4h8"/></>, text: <><path d="M4 6V4h16v2M12 4v16m-4 0h8"/></>,
     arrow: <><path d="M3 12h18M16 7l5 5-5 5"/></>,
+    hv_arrow: <><path d="M3 15h18M16 10l5 5-5 5"/><text x="11" y="9" textAnchor="middle" fontSize="8" fill="currentColor" stroke="none" fontWeight="700">hν</text></>,
+    nonrad_arrow: <><path d="M3 12c2-4 4 4 6 0s4 4 6 0 3 2 5 0"/><path d="m16 8 5 4-5 4"/></>,
+    dashed_arrow: <><path d="M3 12h16" strokeDasharray="3 3"/><path d="m16 7 5 5-5 5"/></>,
+    energy_level: <><path d="M4 16h16M4 8h16" strokeWidth="2.2"/><path d="M12 16V9m-2 2 2-2 2 2" strokeWidth="1.4"/></>,
+    highlight_box: <><rect x="4" y="6" width="16" height="12" rx="3" strokeDasharray="3 2"/></>,
     equilibrium: <><path d="M3 8h18l-5-4M21 16H3l5 4"/><path d="m16 12 5 4-5 4M8 12 3 8l5-4"/></>,
     retro: <><path d="M21 12H3m6-6-6 6 6 6"/><path d="M13 7h7M13 17h7"/></>,
     resonance: <><path d="M3 12h18M16 7l5 5-5 5M8 17l-5-5 5-5"/></>,
@@ -257,16 +290,43 @@ function kekulizeAromatic(drawing: Drawing): Drawing {
   });
   return { ...drawing, bonds };
 }
-function molfileOf(drawing: Drawing) {
+function molfileOf(drawing: Drawing, includeAtomMap = false) {
   const atomIndex = new Map(drawing.atoms.map((atom, i) => [atom.id, i + 1]));
-  const lines = ['Molécula', '  Molécula Studio', '', `${drawing.atoms.length.toString().padStart(3)}${drawing.bonds.length.toString().padStart(3)}  0  0  0  0            999 V2000`];
-  drawing.atoms.forEach((a) => lines.push(`${(a.x / 40).toFixed(4).padStart(10)}${(-a.y / 40).toFixed(4).padStart(10)}${'0.0000'.padStart(10)} ${a.element.padEnd(3)} 0  0  0  0  0  0  0  0  0  0  0  0`));
+  const lines = ['ChemRaw', '  ChemRaw Open-Source', '', `${drawing.atoms.length.toString().padStart(3)}${drawing.bonds.length.toString().padStart(3)}  0  0  0  0            999 V2000`];
+  drawing.atoms.forEach((a, idx) => {
+    const safeEl = includeAtomMap && !(a.element in atomicMass) ? 'C' : a.element.slice(0, 3);
+    const mapCol = includeAtomMap ? String(idx + 1).padStart(3) : '  0';
+    lines.push(`${(a.x / 40).toFixed(4).padStart(10)}${(-a.y / 40).toFixed(4).padStart(10)}${'0.0000'.padStart(10)} ${safeEl.padEnd(3)} 0  0  0  0  0  0  0  0  0${mapCol}  0  0`);
+  });
   const orders: Record<string, number> = { single: 1, double: 2, triple: 3, aromatic: 4, wedge: 1, hash: 1, wavy: 1 };
   drawing.bonds.forEach((b) => lines.push(`${String(atomIndex.get(b.a) ?? 1).padStart(3)}${String(atomIndex.get(b.b) ?? 1).padStart(3)}${String(orders[b.kind] ?? 1).padStart(3)}  0  0  0  0`));
+  const charged = drawing.atoms.filter((a) => a.charge && a.charge !== 0);
+  for (let i = 0; i < charged.length; i += 8) {
+    const chunk = charged.slice(i, i + 8);
+    const pairs = chunk.map((a) => `${String(atomIndex.get(a.id) ?? 1).padStart(4)}${String(a.charge).padStart(4)}`).join('');
+    lines.push(`M  CHG${String(chunk.length).padStart(3)}${pairs}`);
+  }
   return `${lines.join('\n')}\nM  END\n`;
 }
 function download(name: string, data: BlobPart, type: string) {
   const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob([data], { type })); link.download = name; link.click(); window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+let oclResourcesPromise: Promise<void> | null = null;
+function ensureOclResources(): Promise<void> {
+  if (!oclResourcesPromise) {
+    const res = readMember(OCL, 'Resources');
+    const regUrl = readMember(res, 'registerFromUrl');
+    if (typeof regUrl === 'function') {
+      oclResourcesPromise = Promise.resolve(Reflect.apply(regUrl, res, []) as Promise<void>).catch((err) => {
+        oclResourcesPromise = null;
+        throw err;
+      });
+    } else {
+      oclResourcesPromise = Promise.resolve();
+    }
+  }
+  return oclResourcesPromise;
 }
 
 const STORAGE_KEY = 'molecula-studio-tabs-v1';
@@ -324,11 +384,39 @@ export default function App() {
   const [textPosition, setTextPosition] = useState({ x: 460, y: 330 });
   const [notice, setNotice] = useState('');
   const [viewer3D, setViewer3D] = useState<{ atoms: Atom3D[]; xyzText: string; totalCharge: number } | null>(null);
+  const [compChemData, setCompChemData] = useState<{ atoms: Atom3D[]; totalCharge: number } | null>(null);
+  const [quickImportOpen, setQuickImportOpen] = useState(false);
+  const [cheatsheetOpen, setCheatsheetOpen] = useState(false);
+  const [iupacName, setIupacName] = useState<{ smiles: string; value: string; loading: boolean }>({ smiles: '', value: '', loading: false });
+  const iupacCacheRef = useRef<Map<string, string>>(new Map());
+  const [openSections, setOpenSections] = useState({
+    select: true,
+    bonds: true,
+    bondsMore: false,
+    rings: true,
+    tools: true,
+    atoms: true,
+    groupsMore: false,
+    reaction: false,
+    excited: false,
+  });
+  const toggleSection = (key: keyof typeof openSections) => setOpenSections((s) => ({ ...s, [key]: !s[key] }));
+  const [editingNote, setEditingNote] = useState<Note | null>(null);
+  const [renamingTab, setRenamingTab] = useState<{ id: string; value: string } | null>(null);
+  const [tracingImage, setTracingImage] = useState<{ url: string; opacity: number } | null>(null);
+  const [internalClipboard, setInternalClipboard] = useState<{ atoms: Atom[]; bonds: Bond[]; notes: Note[] } | null>(null);
+  const [spacePanning, setSpacePanning] = useState(false);
+  const panDragRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
+  const rotDragRef = useRef<{ cx: number; cy: number; startAngle: number; origAtoms: Map<string, { x: number; y: number }> } | null>(null);
   const [draggingFile, setDraggingFile] = useState(false);
   const [, setHistory] = useState<Drawing[]>([]);
   const [, setFuture] = useState<Drawing[]>([]);
   const [drag, setDrag] = useState<{ id: string; x: number; y: number } | null>(null);
   const [marquee, setMarquee] = useState<{ x: number; y: number; ex: number; ey: number } | null>(null);
+  const [lassoPoints, setLassoPoints] = useState<Array<{ x: number; y: number }> | null>(null);
+  const [eraseCursor, setEraseCursor] = useState<{ x: number; y: number } | null>(null);
+  const erasingRef = useRef(false);
+  const erasedAnyRef = useRef(false);
   const [bondStart, setBondStart] = useState<string | null>(null);
   const [bondPreview, setBondPreview] = useState<{ x1: number; y1: number; x2: number; y2: number; targetId?: string } | null>(null);
   const bondDrag = useRef<{ startId: string | null; start: { x: number; y: number }; intent: 'bond' | 'atom'; endpointElement: string; shiftKey: boolean } | null>(null);
@@ -339,7 +427,7 @@ export default function App() {
   const fallbackProperties = useMemo(() => calcFormula(drawing.atoms, drawing.bonds), [drawing.atoms, drawing.bonds]);
   const engineMolecule = useMemo(() => {
     if (!drawing.atoms.length) return null;
-    try { return OCL.Molecule.fromMolfile(molfileOf(drawing)); } catch { return null; }
+    try { return OCL.Molecule.fromMolfile(molfileOf(expandSuperatomsForEngine(drawing))); } catch { return null; }
   }, [drawing]);
   const properties = useMemo(() => engineMolecule ? engineMetrics(engineMolecule) : { formula: undefined, exactMass: undefined, molecularWeight: undefined }, [engineMolecule]);
   const formula = properties.formula ? formulaWithSubscripts(properties.formula) : fallbackProperties.formula;
@@ -365,7 +453,7 @@ export default function App() {
   }, [drawing.bonds, selectionAtoms]);
   const selectionEngine = useMemo(() => {
     if (!selectionAtoms.length) return null;
-    try { return OCL.Molecule.fromMolfile(molfileOf(selectionDrawing)); } catch { return null; }
+    try { return OCL.Molecule.fromMolfile(molfileOf(expandSuperatomsForEngine(selectionDrawing))); } catch { return null; }
   }, [selectionAtoms.length, selectionDrawing]);
   const selectionMetrics = useMemo(() => selectionEngine ? engineMetrics(selectionEngine) : null, [selectionEngine]);
   const selectionCanonical = useMemo(() => selectionEngine ? readCall(selectionEngine, 'toSmiles') : undefined, [selectionEngine]);
@@ -374,6 +462,80 @@ export default function App() {
   const activeMolecularWeight = selectionAtoms.length ? (selectionMetrics?.molecularWeight ?? calcFormula(selectionDrawing.atoms, selectionDrawing.bonds).mass) : molecularWeight;
   const activeCanonicalSmiles = selectionAtoms.length ? (typeof selectionCanonical === 'string' ? selectionCanonical : '') : canonicalSmiles;
   const propertyScope = selectionAtoms.length ? 'Selección' : 'Documento completo';
+  const moleculeComponentCount = useMemo(() => {
+    if (!drawing.atoms.length) return 0;
+    const adj = new Map<string, string[]>(drawing.atoms.map((a) => [a.id, []]));
+    drawing.bonds.forEach((b) => {
+      adj.get(b.a)?.push(b.b);
+      adj.get(b.b)?.push(b.a);
+    });
+    const visited = new Set<string>();
+    let count = 0;
+    for (const atom of drawing.atoms) {
+      if (visited.has(atom.id)) continue;
+      count += 1;
+      const queue = [atom.id];
+      while (queue.length) {
+        const cur = queue.pop()!;
+        if (visited.has(cur)) continue;
+        visited.add(cur);
+        for (const nb of adj.get(cur) ?? []) {
+          if (!visited.has(nb)) queue.push(nb);
+        }
+      }
+    }
+    return count;
+  }, [drawing.atoms, drawing.bonds]);
+  const showMolecularAnalysis = selectionAtoms.length > 0 || moleculeComponentCount === 1;
+
+  // Automatic IUPAC name lookup (PubChem -> NCI Cactus fallback) with debounce & in-memory cache
+  useEffect(() => {
+    const smi = showMolecularAnalysis ? activeCanonicalSmiles.trim() : '';
+    if (!smi) {
+      setIupacName({ smiles: '', value: '', loading: false });
+      return;
+    }
+    const cached = iupacCacheRef.current.get(smi);
+    if (cached !== undefined) {
+      setIupacName({ smiles: smi, value: cached, loading: false });
+      return;
+    }
+    const controller = new AbortController();
+    setIupacName({ smiles: smi, value: '', loading: true });
+    const timer = window.setTimeout(async () => {
+      let found = '';
+      try {
+        const resp = await fetch(
+          `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/smiles/${encodeURIComponent(smi)}/property/IUPACName/JSON`,
+          { signal: controller.signal },
+        );
+        if (resp.ok) {
+          const data = await resp.json() as { PropertyTable?: { Properties?: Array<{ IUPACName?: string }> } };
+          found = data.PropertyTable?.Properties?.[0]?.IUPACName?.trim() ?? '';
+        }
+      } catch { /* fallback below */ }
+      if (!found && !controller.signal.aborted) {
+        try {
+          const cactus = await fetch(
+            `https://cactus.nci.nih.gov/chemical/structure/${encodeURIComponent(smi)}/iupac_name`,
+            { signal: controller.signal },
+          );
+          if (cactus.ok) {
+            const txt = (await cactus.text()).trim().split(/\r?\n/)[0]?.trim() ?? '';
+            if (txt && !txt.startsWith('<')) found = txt;
+          }
+        } catch { /* ignore */ }
+      }
+      if (!controller.signal.aborted) {
+        iupacCacheRef.current.set(smi, found);
+        setIupacName({ smiles: smi, value: found, loading: false });
+      }
+    }, 450);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [showMolecularAnalysis, activeCanonicalSmiles]);
   const activeCalc = useMemo(() => selectionAtoms.length ? calcFormula(selectionDrawing.atoms, selectionDrawing.bonds) : fallbackProperties, [selectionAtoms.length, selectionDrawing, fallbackProperties]);
   const elementalAnalysis = useMemo(() => calcElementalAnalysis(activeCalc.counts), [activeCalc.counts]);
   const physChem = useMemo(() => calcPhysChemProperties(selectionAtoms.length ? selectionEngine : engineMolecule), [selectionAtoms.length, selectionEngine, engineMolecule]);
@@ -496,6 +658,35 @@ export default function App() {
       const bonds = atoms.map((a, i) => ({ id: id(), a: a.id, b: atoms[(i + 1) % 6].id, kind: 'single' }));
       return { atoms, bonds };
     }
+    if (template.special === 'anthracene' || template.special === 'quinoline') {
+      const r = BOND_LENGTH / (2 * Math.sin(Math.PI / 6));
+      const dx = r * Math.sqrt(3);
+      const count = template.special === 'anthracene' ? 3 : 2;
+      const startX = p.x - ((count - 1) * dx) / 2;
+      const atoms: Atom[] = [];
+      const bonds: Bond[] = [];
+      const findOrAdd = (pt: { x: number; y: number }, el = 'C') => {
+        const hit = atoms.find((a) => Math.hypot(a.x - pt.x, a.y - pt.y) < 6);
+        if (hit) return hit;
+        const created = { id: id(), ...pt, element: el };
+        atoms.push(created);
+        return created;
+      };
+      const edgeSet = new Set<string>();
+      for (let k = 0; k < count; k += 1) {
+        const pts = polygon(startX + k * dx, p.y, 6, r, -Math.PI / 2);
+        const ringAtoms = pts.map((pt, i) => findOrAdd(pt, template.special === 'quinoline' && k === 1 && i === 2 ? 'N' : 'C'));
+        ringAtoms.forEach((a, i) => {
+          const b = ringAtoms[(i + 1) % 6];
+          const key = [a.id, b.id].sort().join(':');
+          if (edgeSet.has(key)) return;
+          edgeSet.add(key);
+          const isDouble = k === 0 ? i % 2 === 0 : (i === 0 || i === 2 || (k === count - 1 && i === 4));
+          bonds.push({ id: id(), a: a.id, b: b.id, kind: isDouble ? 'double' : 'single' });
+        });
+      }
+      return { atoms, bonds };
+    }
     if (template.special === 'biphenyl') {
       const r = BOND_LENGTH / (2 * Math.sin(Math.PI / 6));
       const leftPts = polygon(p.x - r - BOND_LENGTH * 0.5, p.y, 6, r, 0);
@@ -602,18 +793,100 @@ export default function App() {
     if (movedPointer.current) { movedPointer.current = false; return; }
     if (drag || marquee) return;
     const p = point(event); const hit = nearestAtom(p);
-    if (tool === 'select') { if (!hit) setSelected([]); return; }
+    if (tool === 'select' || tool === 'lasso') { if (!hit) setSelected([]); return; }
     if (tool === 'chain') return;
-    if (tool === 'erase') { if (hit) commit({ ...drawing, atoms: drawing.atoms.filter((a) => a.id !== hit.id), bonds: drawing.bonds.filter((b) => b.a !== hit.id && b.b !== hit.id) }); return; }
+    if (tool === 'erase') return;
     if (tool === 'ring') return;
     if (tool === 'atom') { if (hit) commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === hit.id ? { ...a, element } : a) }); else commit({ ...drawing, atoms: [...drawing.atoms, { id: id(), ...p, element }] }); return; }
     if (tool === 'text') { setTextPosition(p); setDialogText(''); setDialog('text'); return; }
-    if (['arrow', 'equilibrium', 'retro', 'curved', 'fishhook', 'plus', 'bracket', 'polymer'].includes(tool)) {
-      const kind = tool === 'arrow' ? 'arrow' : tool;
-      commit({ ...drawing, notes: [...drawing.notes, { id: id(), x: p.x, y: p.y, kind: kind as Note['kind'], cx: p.x + 8, cy: p.y - 40, subscript: tool === 'polymer' ? 'n' : undefined }] });
+    if (['arrow', 'equilibrium', 'retro', 'hv_arrow', 'nonrad_arrow', 'dashed_arrow', 'energy_level', 'highlight_box', 'curved', 'fishhook', 'plus', 'bracket', 'polymer'].includes(tool)) {
+      const kind = tool as NoteKind;
+      const newNote: Note = {
+        id: id(),
+        x: p.x,
+        y: p.y,
+        kind,
+        cx: p.x + 8,
+        cy: p.y - 40,
+        length: 92,
+        angle: 0,
+        ...(kind === 'polymer' ? { subscript: 'n' } : {}),
+        ...(kind === 'hv_arrow' ? { topText: 'hν' } : {}),
+        ...(kind === 'nonrad_arrow' ? { topText: 'ISC / IC', angle: 90, length: 68 } : {}),
+        ...(kind === 'dashed_arrow' ? { topText: 'CT / FRET' } : {}),
+        ...(kind === 'energy_level' ? { text: 'S₁', length: 68 } : {}),
+        ...(kind === 'highlight_box' ? { width: 110, height: 76, color: '#3b82f6', text: 'Donador (D)' } : {}),
+      };
+      commit({ ...drawing, notes: [...drawing.notes, newNote] });
+      setSelected([newNote.id]);
     }
   };
-  const handlePointerDown = (event: ReactPointerEvent<SVGElement>, atom?: Atom) => {
+  const pointInPolygon = (pt: { x: number; y: number }, poly: Array<{ x: number; y: number }>) => {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i].x, yi = poly[i].y;
+      const xj = poly[j].x, yj = poly[j].y;
+      const intersect = ((yi > pt.y) !== (yj > pt.y)) && (pt.x < ((xj - xi) * (pt.y - yi)) / ((yj - yi) || 1e-9) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  };
+  const eraseAtPoint = (p: { x: number; y: number }) => {
+    setDrawing((d) => {
+      const hitAtom = d.atoms.find((a) => Math.hypot(a.x - p.x, a.y - p.y) < 15);
+      if (hitAtom) {
+        erasedAnyRef.current = true;
+        return {
+          ...d,
+          atoms: d.atoms.filter((a) => a.id !== hitAtom.id),
+          bonds: d.bonds.filter((b) => b.a !== hitAtom.id && b.b !== hitAtom.id),
+        };
+      }
+      const dMap = new Map(d.atoms.map((a) => [a.id, a]));
+      const hitBond = d.bonds.find((b) => {
+        const a = dMap.get(b.a), end = dMap.get(b.b);
+        if (!a || !end) return false;
+        const dx = end.x - a.x, dy = end.y - a.y, lenSq = dx * dx + dy * dy || 1;
+        const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq));
+        return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy)) < 11;
+      });
+      if (hitBond) {
+        erasedAnyRef.current = true;
+        return { ...d, bonds: d.bonds.filter((b) => b.id !== hitBond.id) };
+      }
+      const hitNote = d.notes.find((n) => {
+        if (n.kind === 'highlight_box') {
+          const hw = (n.width ?? 110) / 2, hh = (n.height ?? 76) / 2;
+          return Math.abs(p.x - n.x) <= hw && Math.abs(p.y - n.y) <= hh;
+        }
+        return Math.hypot(n.x - p.x, n.y - p.y) < 20;
+      });
+      if (hitNote) {
+        erasedAnyRef.current = true;
+        return { ...d, notes: d.notes.filter((n) => n.id !== hitNote.id) };
+      }
+      return d;
+    });
+  };
+  const handlePointerDown = (event: ReactPointerEvent<SVGElement>, atom?: Atom, note?: Note) => {
+    if (spacePanning || event.button === 1) {
+      event.stopPropagation();
+      panDragRef.current = { x: event.clientX, y: event.clientY, px: pan.x, py: pan.y };
+      (event.currentTarget as SVGElement).setPointerCapture?.(event.pointerId);
+      return;
+    }
+    if (tool === 'erase') {
+      event.stopPropagation();
+      const p = point(event);
+      dragSnapshot.current = drawing;
+      erasingRef.current = true;
+      erasedAnyRef.current = false;
+      movedPointer.current = true;
+      setEraseCursor(p);
+      eraseAtPoint(p);
+      (event.currentTarget as SVGElement).setPointerCapture?.(event.pointerId);
+      return;
+    }
     const bondTools = ['bond', 'double', 'triple', 'wedge', 'hash', 'wavy', 'aromatic'];
     if (tool === 'atom' && atom) {
       event.stopPropagation();
@@ -635,19 +908,82 @@ export default function App() {
     }
     if (tool === 'chain') {
       event.stopPropagation();
-      const p = point(event); setChainStart(p); setChainEnd(p); (event.currentTarget as SVGElement).setPointerCapture?.(event.pointerId); return;
+      const p = point(event);
+      const anchor = atom ?? nearestAtom(p);
+      const startPt = anchor ? { x: anchor.x, y: anchor.y } : p;
+      setChainStart(startPt); setChainEnd(startPt); (event.currentTarget as SVGElement).setPointerCapture?.(event.pointerId); return;
+    }
+    if (tool === 'lasso') {
+      event.stopPropagation();
+      const p = point(event);
+      dragSnapshot.current = drawing;
+      movedPointer.current = false;
+      if (atom && selected.includes(atom.id)) {
+        setDrag({ id: atom.id, x: p.x, y: p.y });
+      } else if (note && selected.includes(note.id)) {
+        setDrag({ id: note.id, x: p.x, y: p.y });
+      } else {
+        setLassoPoints([p]);
+      }
+      (event.currentTarget as SVGElement).setPointerCapture?.(event.pointerId);
+      return;
     }
     if (tool !== 'select') return;
     event.stopPropagation();
     const p = point(event);
     dragSnapshot.current = drawing;
     movedPointer.current = false;
-    if (atom) { setSelected((s) => s.includes(atom.id) ? s : [atom.id]); setDrag({ id: atom.id, x: p.x, y: p.y }); }
-    else setMarquee({ x: p.x, y: p.y, ex: p.x, ey: p.y });
+    if (atom) {
+      if (event.shiftKey) setSelected((s) => s.includes(atom.id) ? s.filter((x) => x !== atom.id) : [...s, atom.id]);
+      else setSelected((s) => s.includes(atom.id) ? s : [atom.id]);
+      setDrag({ id: atom.id, x: p.x, y: p.y });
+    } else if (note) {
+      if (event.shiftKey) setSelected((s) => s.includes(note.id) ? s.filter((x) => x !== note.id) : [...s, note.id]);
+      else setSelected((s) => s.includes(note.id) ? s : [note.id]);
+      setDrag({ id: note.id, x: p.x, y: p.y });
+    } else setMarquee({ x: p.x, y: p.y, ex: p.x, ey: p.y });
     (event.currentTarget as SVGElement).setPointerCapture?.(event.pointerId);
   };
   const handlePointerMove = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (panDragRef.current) {
+      const pd = panDragRef.current;
+      setPan({ x: pd.px + (event.clientX - pd.x), y: pd.py + (event.clientY - pd.y) });
+      return;
+    }
     const p = point(event);
+    if (rotDragRef.current) {
+      const rd = rotDragRef.current;
+      let delta = Math.atan2(p.y - rd.cy, p.x - rd.cx) - rd.startAngle;
+      if (event.shiftKey) {
+        const step = Math.PI / 12; // 15° snap
+        delta = Math.round(delta / step) * step;
+      }
+      const cos = Math.cos(delta), sin = Math.sin(delta);
+      movedPointer.current = true;
+      setDrawing((d) => ({
+        ...d,
+        atoms: d.atoms.map((a) => {
+          const orig = rd.origAtoms.get(a.id);
+          if (!orig) return a;
+          const dx = orig.x - rd.cx, dy = orig.y - rd.cy;
+          return { ...a, x: rd.cx + dx * cos - dy * sin, y: rd.cy + dx * sin + dy * cos };
+        }),
+      }));
+      return;
+    }
+    if (tool === 'erase') {
+      setEraseCursor(p);
+      if (erasingRef.current) eraseAtPoint(p);
+      return;
+    }
+    if (lassoPoints) {
+      const last = lassoPoints[lassoPoints.length - 1];
+      if (!last || Math.hypot(p.x - last.x, p.y - last.y) >= 4) {
+        movedPointer.current = true;
+        setLassoPoints((prev) => prev ? [...prev, p] : [p]);
+      }
+      return;
+    }
     if (tool === 'ring') setRingCursor(p);
     if (bondDrag.current) {
       const dragInfo = bondDrag.current;
@@ -670,7 +1006,59 @@ export default function App() {
       setDrawing((d) => ({ ...d, atoms: d.atoms.map((a) => selected.includes(a.id) ? { ...a, x: a.x + dx, y: a.y + dy } : a), notes: d.notes.map((n) => selected.includes(n.id) ? { ...n, x: n.x + dx, y: n.y + dy } : n) })); setDrag({ ...drag, x: p.x, y: p.y });
     } else if (marquee) { if (Math.hypot(p.x - marquee.x, p.y - marquee.y) > 2) movedPointer.current = true; setMarquee({ ...marquee, ex: p.x, ey: p.y }); }
   };
+  const buildZigzagChainPoints = (start: { x: number; y: number }, end: { x: number; y: number }) => {
+    const dx = end.x - start.x, dy = end.y - start.y;
+    const dist = Math.hypot(dx, dy);
+    const stepForward = BOND_LENGTH * Math.cos(Math.PI / 6); // 30° from axis => 120° bond angles
+    const count = Math.max(1, Math.min(20, Math.round(dist / stepForward)));
+    const baseAngle = Math.atan2(dy, dx);
+    const pts: Array<{ x: number; y: number }> = [{ x: start.x, y: start.y }];
+    let cx = start.x, cy = start.y;
+    for (let i = 0; i < count; i += 1) {
+      const ang = baseAngle + (i % 2 === 0 ? -Math.PI / 6 : Math.PI / 6);
+      cx += Math.cos(ang) * BOND_LENGTH;
+      cy += Math.sin(ang) * BOND_LENGTH;
+      pts.push({ x: cx, y: cy });
+    }
+    return pts;
+  };
   const handlePointerUp = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (erasingRef.current) {
+      const snapshot = dragSnapshot.current;
+      if (erasedAnyRef.current && snapshot) {
+        setHistory((h) => [...h.slice(-49), snapshot]);
+        setFuture([]);
+      }
+      erasingRef.current = false;
+      erasedAnyRef.current = false;
+      dragSnapshot.current = null;
+      return;
+    }
+    if (lassoPoints) {
+      if (lassoPoints.length >= 3) {
+        const selAtoms = drawing.atoms.filter((a) => pointInPolygon(a, lassoPoints)).map((a) => a.id);
+        const selNotes = drawing.notes.filter((n) => pointInPolygon(n, lassoPoints)).map((n) => n.id);
+        const nextSel = [...selAtoms, ...selNotes];
+        setSelected((prev) => event.shiftKey ? Array.from(new Set([...prev, ...nextSel])) : nextSel);
+      } else {
+        const hit = nearestAtom(point(event));
+        setSelected(hit ? [hit.id] : []);
+      }
+      setLassoPoints(null);
+      dragSnapshot.current = null;
+      return;
+    }
+    if (panDragRef.current) {
+      panDragRef.current = null;
+      return;
+    }
+    if (rotDragRef.current) {
+      const snapshot = dragSnapshot.current;
+      if (movedPointer.current && snapshot) { setHistory((h) => [...h.slice(-49), snapshot]); setFuture([]); }
+      rotDragRef.current = null;
+      dragSnapshot.current = null;
+      return;
+    }
     if (tool === 'ring') {
       const p = point(event);
       setRingCursor(p);
@@ -730,19 +1118,30 @@ export default function App() {
       setBondStart(null); if (dragInfo.intent === 'bond') setSelected([]);
     }
     if (tool === 'chain' && chainStart && chainEnd) {
-      const dx = chainEnd.x - chainStart.x, dy = chainEnd.y - chainStart.y, distance = Math.hypot(dx, dy);
-      if (distance > 20) {
-        const count = Math.max(2, Math.min(12, Math.round(distance / 42)));
-        const atoms: Atom[] = Array.from({ length: count + 1 }, (_, i) => ({ id: id(), x: chainStart.x + dx * i / count, y: chainStart.y + dy * i / count, element: 'C' }));
-        atoms.forEach((a, i) => { if (i % 2 === 1) a.y += i % 4 === 1 ? -18 : 18; });
-        const bonds: Bond[] = atoms.slice(1).map((atom, i) => ({ id: id(), a: atoms[i].id, b: atom.id, kind: 'single' }));
-        commit({ ...drawing, atoms: [...drawing.atoms, ...atoms], bonds: [...drawing.bonds, ...bonds] });
+      const distance = Math.hypot(chainEnd.x - chainStart.x, chainEnd.y - chainStart.y);
+      if (distance > 18) {
+        const pts = buildZigzagChainPoints(chainStart, chainEnd);
+        const startAnchor = nearestAtom(chainStart);
+        const addedAtoms: Atom[] = [];
+        const chainIds: string[] = pts.map((pt, i) => {
+          if (i === 0 && startAnchor) return startAnchor.id;
+          const created: Atom = { id: id(), x: pt.x, y: pt.y, element: 'C' };
+          addedAtoms.push(created);
+          return created.id;
+        });
+        const bonds: Bond[] = chainIds.slice(1).map((targetId, i) => ({ id: id(), a: chainIds[i], b: targetId, kind: 'single' }));
+        commit({ ...drawing, atoms: [...drawing.atoms, ...addedAtoms], bonds: [...drawing.bonds, ...bonds] });
       }
-      setChainStart(null); setChainEnd(null); setTool('select');
+      setChainStart(null); setChainEnd(null);
     }
     const snapshot = dragSnapshot.current;
     if (drag && movedPointer.current && snapshot) { setHistory((h) => [...h.slice(-49), snapshot]); setFuture([]); }
-    if (marquee) { const box = { x1: Math.min(marquee.x, marquee.ex), x2: Math.max(marquee.x, marquee.ex), y1: Math.min(marquee.y, marquee.ey), y2: Math.max(marquee.y, marquee.ey) }; setSelected(drawing.atoms.filter((a) => a.x >= box.x1 && a.x <= box.x2 && a.y >= box.y1 && a.y <= box.y2).map((a) => a.id)); }
+    if (marquee) {
+      const box = { x1: Math.min(marquee.x, marquee.ex), x2: Math.max(marquee.x, marquee.ex), y1: Math.min(marquee.y, marquee.ey), y2: Math.max(marquee.y, marquee.ey) };
+      const selAtoms = drawing.atoms.filter((a) => a.x >= box.x1 && a.x <= box.x2 && a.y >= box.y1 && a.y <= box.y2).map((a) => a.id);
+      const selNotes = drawing.notes.filter((n) => n.x >= box.x1 && n.x <= box.x2 && n.y >= box.y1 && n.y <= box.y2).map((n) => n.id);
+      setSelected([...selAtoms, ...selNotes]);
+    }
     if (drag) {
       setDrawing((d) => {
         const moved = d.atoms.find((a) => a.id === drag.id); if (!moved) return d;
@@ -762,6 +1161,101 @@ export default function App() {
     const chosen = drawing.atoms.filter((a) => selected.includes(a.id)); if (!chosen.length) return;
     const cx = chosen.reduce((s, a) => s + a.x, 0) / chosen.length, cy = chosen.reduce((s, a) => s + a.y, 0) / chosen.length;
     commit({ ...drawing, atoms: drawing.atoms.map((a) => { if (!selected.includes(a.id)) return a; const dx = a.x - cx, dy = a.y - cy; return { ...a, x: cx - dy, y: cy + dx }; }) });
+  };
+  const alignSelection = (axis: 'h' | 'v') => {
+    const chosenAtoms = drawing.atoms.filter((a) => selected.includes(a.id));
+    const chosenNotes = drawing.notes.filter((n) => selected.includes(n.id));
+    if (chosenAtoms.length + chosenNotes.length < 2) {
+      setNotice('Selecciona al menos 2 elementos para alinear');
+      return;
+    }
+    const pts = [...chosenAtoms, ...chosenNotes];
+    const avgX = pts.reduce((s, p) => s + p.x, 0) / pts.length;
+    const avgY = pts.reduce((s, p) => s + p.y, 0) / pts.length;
+    if (axis === 'h') {
+      // Align connected components / notes to shared vertical center (horizontal row)
+      const atomCenterY = chosenAtoms.length ? chosenAtoms.reduce((s, a) => s + a.y, 0) / chosenAtoms.length : avgY;
+      const dy = avgY - atomCenterY;
+      commit({
+        ...drawing,
+        atoms: drawing.atoms.map((a) => selected.includes(a.id) ? { ...a, y: a.y + dy } : a),
+        notes: drawing.notes.map((n) => selected.includes(n.id) ? { ...n, y: avgY } : n),
+      });
+      setNotice('Selección alineada horizontalmente');
+    } else {
+      const atomCenterX = chosenAtoms.length ? chosenAtoms.reduce((s, a) => s + a.x, 0) / chosenAtoms.length : avgX;
+      const dx = avgX - atomCenterX;
+      commit({
+        ...drawing,
+        atoms: drawing.atoms.map((a) => selected.includes(a.id) ? { ...a, x: a.x + dx } : a),
+        notes: drawing.notes.map((n) => selected.includes(n.id) ? { ...n, x: avgX } : n),
+      });
+      setNotice('Selección alineada verticalmente');
+    }
+  };
+  const duplicateSelection = useCallback(() => {
+    const originals = drawing.atoms.filter((a) => selected.includes(a.id));
+    const origNotes = drawing.notes.filter((n) => selected.includes(n.id));
+    if (!originals.length && !origNotes.length) return;
+    const copies = originals.map((a) => ({ ...a, id: id(), x: a.x + 28, y: a.y + 28 }));
+    const map = new Map(originals.map((a, i) => [a.id, copies[i].id]));
+    const bonds = drawing.bonds
+      .filter((b) => selected.includes(b.a) && selected.includes(b.b))
+      .map((b) => ({ ...b, id: id(), a: map.get(b.a)!, b: map.get(b.b)! }));
+    const noteCopies = origNotes.map((n) => ({ ...n, id: id(), x: n.x + 28, y: n.y + 28 }));
+    commit({
+      ...drawing,
+      atoms: [...drawing.atoms, ...copies],
+      bonds: [...drawing.bonds, ...bonds],
+      notes: [...drawing.notes, ...noteCopies],
+    });
+    setSelected([...copies.map((a) => a.id), ...noteCopies.map((n) => n.id)]);
+  }, [commit, drawing, selected]);
+  const insertJablonskiDiagram = () => {
+    const baseX = drawing.atoms.length ? Math.max(...drawing.atoms.map((a) => a.x)) + 170 : 420;
+    const baseY = 330;
+    const jablonskiNotes: Note[] = [
+      { id: id(), x: baseX, y: baseY, kind: 'energy_level', text: 'S₀', length: 90, color: '#1e293b' },
+      { id: id(), x: baseX, y: baseY - 120, kind: 'energy_level', text: 'S₁', length: 90, color: '#2563eb' },
+      { id: id(), x: baseX + 135, y: baseY - 82, kind: 'energy_level', text: 'T₁', length: 84, color: '#dc2626' },
+      { id: id(), x: baseX - 18, y: baseY - 60, kind: 'hv_arrow', topText: 'Abs (hν)', length: 112, angle: -90, color: '#2563eb' },
+      { id: id(), x: baseX + 18, y: baseY - 60, kind: 'arrow', topText: 'Fluo', length: 112, angle: 90, color: '#16a34a' },
+      { id: id(), x: baseX + 68, y: baseY - 102, kind: 'nonrad_arrow', topText: 'ISC', length: 76, angle: 26, color: '#ea580c' },
+      { id: id(), x: baseX + 135, y: baseY - 41, kind: 'dashed_arrow', topText: 'Phos', length: 76, angle: 90, color: '#dc2626' },
+    ];
+    commit({ ...drawing, notes: [...drawing.notes, ...jablonskiNotes] });
+    setSelected(jablonskiNotes.map((n) => n.id));
+    setNotice('Diagrama de Jablonski insertado (doble clic en cualquier flecha/nivel para editar)');
+  };
+  const applyColorToSelection = (color: string) => {
+    if (!selected.length) return;
+    commit({
+      ...drawing,
+      atoms: drawing.atoms.map((a) => selected.includes(a.id) ? { ...a, color: color || undefined } : a),
+      bonds: drawing.bonds.map((b) => (selected.includes(b.id) || (selected.includes(b.a) && selected.includes(b.b))) ? { ...b, color: color || undefined } : b),
+      notes: drawing.notes.map((n) => selected.includes(n.id) ? { ...n, color: color || undefined } : n),
+    });
+  };
+  const applyHighlightToSelection = (highlight: string) => {
+    if (!selected.length) return;
+    commit({
+      ...drawing,
+      atoms: drawing.atoms.map((a) => selected.includes(a.id) ? { ...a, highlight: highlight || undefined } : a),
+    });
+  };
+  const togglePartialCharge = (val: 'δ+' | 'δ−') => {
+    if (!selected.length) return;
+    commit({
+      ...drawing,
+      atoms: drawing.atoms.map((a) => selected.includes(a.id) ? { ...a, partialCharge: a.partialCharge === val ? undefined : val } : a),
+    });
+  };
+  const toggleExcitedState = () => {
+    if (!selected.length) return;
+    commit({
+      ...drawing,
+      atoms: drawing.atoms.map((a) => selected.includes(a.id) ? { ...a, excited: !a.excited } : a),
+    });
   };
   const removeSelection = () => { if (selected.length) { commit({ ...drawing, atoms: drawing.atoms.filter((a) => !selected.includes(a.id)), bonds: drawing.bonds.filter((b) => !selected.includes(b.id) && !selected.includes(b.a) && !selected.includes(b.b)), notes: drawing.notes.filter((n) => !selected.includes(n.id)) }); setSelected([]); } };
   const clean = () => {
@@ -808,16 +1302,20 @@ export default function App() {
       components.forEach(({ atoms: component, originals }) => {
         const componentIds = new Set(component.map((atom) => atom.id));
         const componentBonds = workBonds.filter((bond) => componentIds.has(bond.a) && componentIds.has(bond.b));
-        const molecule = OCL.Molecule.fromMolfile(molfileOf({ atoms: component, bonds: componentBonds, notes: [] }));
-        readCall(molecule, 'inventCoordinates', [{ keepHydrogens: false, seed: 1 }]);
+        const molecule = OCL.Molecule.fromMolfile(molfileOf({ atoms: component, bonds: componentBonds, notes: [] }, true));
+        readCall(molecule, 'inventCoordinates', [{ keepHydrogens: true, seed: 1 }]);
         const count = readCall(molecule, 'getAllAtoms');
         if (typeof count !== 'number' || count !== component.length) throw new Error('OpenChemLib no pudo recalcular los átomos.');
-        const points = component.map((atom, i) => {
+        // Map coordinates back using V2000 atomMapNo so OCL atom reordering (e.g. explicit H) never swaps atoms
+        const cleanById = new Map<string, { id: string; x: number; y: number }>();
+        for (let i = 0; i < count; i += 1) {
           const x = readCall(molecule, 'getAtomX', [i]), y = readCall(molecule, 'getAtomY', [i]);
+          const mapNo = readCall(molecule, 'getAtomMapNo', [i]);
           if (typeof x !== 'number' || typeof y !== 'number') throw new Error('Coordenadas 2D no disponibles.');
-          return { id: atom.id, x, y };
-        });
-        const cleanById = new Map(points.map((point) => [point.id, point]));
+          const origAtom = (typeof mapNo === 'number' && mapNo >= 1 && mapNo <= component.length) ? component[mapNo - 1] : component[i];
+          cleanById.set(origAtom.id, { id: origAtom.id, x, y });
+        }
+        const points = component.map((atom) => cleanById.get(atom.id)!);
         const originalCenter = component.reduce((center, atom) => {
           const original = originals.get(atom.id)!;
           return { x: center.x + original.x / component.length, y: center.y + original.y / component.length };
@@ -854,7 +1352,7 @@ export default function App() {
       commit(kekulizeAromatic({ ...drawing, atoms: nextAtoms }));
       setNotice(selectedSet.size ? 'Fragmento optimizado con OpenChemLib' : 'Estructura optimizada con OpenChemLib');
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'OpenChemLib no pudo limpiar la estructura.');
+      setNotice(error instanceof Error ? error.message : 'OpenChemLib no pudo optimizar la estructura.');
     }
   };
   const importFromName = async () => {
@@ -941,36 +1439,204 @@ export default function App() {
       download(sdf ? 'molecula.sdf' : 'molecula.mol', molfile + (sdf ? '$$$$\n' : ''), 'chemical/x-mdl-molfile');
     } catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo exportar la molécula.'); }
   };
-  const exportXyz = () => {
+  const appendOrReplaceDrawing = useCallback((imported: Drawing, mode: 'append' | 'replace') => {
+    if (mode === 'replace' || (!drawing.atoms.length && !drawing.notes.length)) {
+      commit(imported);
+      setSelected(imported.atoms.map((a) => a.id));
+      return;
+    }
+    const existingMaxX = Math.max(
+      ...drawing.atoms.map((a) => a.x),
+      ...drawing.notes.map((n) => n.x + (n.length ?? 40) / 2),
+      260,
+    );
+    const existingCenterY = drawing.atoms.length
+      ? drawing.atoms.reduce((s, a) => s + a.y, 0) / drawing.atoms.length
+      : 270;
+    const impMinX = imported.atoms.length ? Math.min(...imported.atoms.map((a) => a.x)) : 0;
+    const impCenterY = imported.atoms.length
+      ? imported.atoms.reduce((s, a) => s + a.y, 0) / imported.atoms.length
+      : 270;
+    const dx = existingMaxX + 95 - impMinX;
+    const dy = existingCenterY - impCenterY;
+    const shiftedAtoms = imported.atoms.map((a) => ({ ...a, x: a.x + dx, y: a.y + dy }));
+    const shiftedNotes = imported.notes.map((n) => ({ ...n, x: n.x + dx, y: n.y + dy }));
+    commit({
+      atoms: [...drawing.atoms, ...shiftedAtoms],
+      bonds: [...drawing.bonds, ...imported.bonds],
+      notes: [...drawing.notes, ...shiftedNotes],
+    });
+    setSelected([...shiftedAtoms.map((a) => a.id), ...shiftedNotes.map((n) => n.id)]);
+  }, [commit, drawing]);
+
+  const handleSmartImportQuery = async (rawInput: string, mode: 'append' | 'replace') => {
+    const raw = rawInput.trim();
+    if (!raw) return;
+    const kind = detectImportKind(raw);
+    const spanishAliases: Record<string, string> = {
+      nifedipina: 'nifedipine', cafeina: 'caffeine', 'cafeína': 'caffeine', aspirina: 'aspirin',
+      benceno: 'benzene', tolueno: 'toluene', fenol: 'phenol', anilina: 'aniline', anisol: 'anisole',
+      etanol: 'ethanol', metanol: 'methanol', acetona: 'acetone', cloroformo: 'chloroform',
+      estilbeno: 'stilbene', flavona: 'flavone', fluoresceina: 'fluorescein', 'fluoresceína': 'fluorescein',
+      cumarina: 'coumarin', pireno: 'pyrene', antraceno: 'anthracene', rodamina: 'rhodamine',
+      ibuprofeno: 'ibuprofen', paracetamol: 'acetaminophen', naftaleno: 'naphthalene', piridina: 'pyridine',
+      'acido benzoico': 'benzoic acid', 'ácido benzoico': 'benzoic acid',
+      'acido acetico': 'acetic acid', 'ácido acético': 'acetic acid',
+      'acido acetilsalicilico': 'aspirin', 'ácido acetilsalicílico': 'aspirin',
+      'acido niflumico': 'niflumic acid', 'ácido niflúmico': 'niflumic acid',
+      rufinamida: 'rufinamide', nilutamida: 'nilutamide',
+    };
+    const directSmiles: Record<string, string> = {
+      dmf: 'CN(C)C=O', dmso: 'CS(=O)C', thf: 'C1CCOC1', dcm: 'ClCCl', mecn: 'CC#N', etoac: 'CCOC(=O)C',
+      bodipy: 'F[B-]1(F)n2cccc2c(c3ccc[n+]13)',
+    };
     try {
-      if (!engineMolecule) throw new Error('Dibuja o importa una estructura primero.');
-      const withHydrogens = readCall(engineMolecule, 'getCompactCopy') ?? engineMolecule;
-      readCall(withHydrogens, 'addImplicitHydrogens');
-      const generator = readMember(OCL, 'ConformerGenerator');
-      if (!isGeneratorConstructor(generator)) throw new Error('ConformerGenerator no está disponible en esta versión de OpenChemLib.');
-      const instance = new generator(1);
-      readCall(instance, 'initializeConformers', [withHydrogens, { strategy: 4, maxTorsionSets: 100000, use60degreeSteps: false }]);
-      let molecule = readCall(instance, 'getNextConformerAsMolecule', [withHydrogens]) ?? readCall(instance, 'getOneConformerAsMolecule', [withHydrogens]) ?? withHydrogens;
-      molecule = readCall(molecule, 'toMolecule') ?? readCall(molecule, 'getMolecule') ?? molecule;
-      const ForceField = readMember(OCL, 'ForceFieldMMFF94');
-      if (isGeneratorConstructor(ForceField)) {
-        const forceField = new ForceField(molecule, 'MMFF94');
-        readCall(forceField, 'minimise');
+      if (kind === 'mol') {
+        const imported = kekulizeAromatic(drawingFromMolecule(OCL.Molecule.fromMolfile(raw)));
+        appendOrReplaceDrawing(imported, mode);
+        setQuickImportOpen(false);
+        setNotice(`MOL importado (${imported.atoms.length} átomos)`);
+        return;
       }
-      const count = readCall(molecule, 'getAllAtoms');
-      if (typeof count !== 'number' || count < 1) throw new Error('No se pudo generar un conformero 3D.');
-      const atoms3D: Atom3D[] = [];
-      const rows = Array.from({ length: count }, (_, i) => {
-        const el = readCall(molecule, 'getAtomLabel', [i]);
-        const x = readCall(molecule, 'getAtomX', [i]), y = readCall(molecule, 'getAtomY', [i]), z = readCall(molecule, 'getAtomZ', [i]);
-        if (typeof el !== 'string' || typeof x !== 'number' || typeof y !== 'number' || typeof z !== 'number' || ![x, y, z].every(Number.isFinite)) throw new Error('El conformero no contiene coordenadas 3D completas.');
-        atoms3D.push({ element: el, x, y, z });
-        return `${el} ${x.toFixed(6)} ${y.toFixed(6)} ${z.toFixed(6)}`;
-      });
-      const totalCharge = drawing.atoms.reduce((sum, a) => sum + (a.charge ?? 0), 0);
-      const xyzText = `${count}\nConformerGenerator + MMFF94 · OpenChemLib\n${rows.join('\n')}\n`;
-      setViewer3D({ atoms: atoms3D, xyzText, totalCharge });
+      if (kind === 'smiles') {
+        const mol = OCL.Molecule.fromSmiles(raw);
+        readCall(mol, 'inventCoordinates', [{ keepHydrogens: false, seed: 1 }]);
+        const imported = kekulizeAromatic(drawingFromMolecule(mol));
+        appendOrReplaceDrawing(imported, mode);
+        setQuickImportOpen(false);
+        setNotice(`SMILES importado (${imported.atoms.length} átomos)`);
+        return;
+      }
+      let smiles: string | undefined;
+      let source = 'PubChem';
+      const key = raw.toLowerCase();
+      if (directSmiles[key]) {
+        smiles = directSmiles[key];
+        source = 'diccionario local';
+      } else if (kind === 'cid') {
+        const cid = raw.replace(/[^0-9]/g, '');
+        setNotice(`Buscando CID ${cid} en PubChem…`);
+        const resp = await fetch(`https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/${cid}/property/IsomericSMILES,CanonicalSMILES/JSON`);
+        if (resp.ok) {
+          const data = await resp.json() as { PropertyTable?: { Properties?: Array<{ SMILES?: string; IsomericSMILES?: string; CanonicalSMILES?: string }> } };
+          const p = data.PropertyTable?.Properties?.[0];
+          smiles = p?.IsomericSMILES ?? p?.CanonicalSMILES ?? p?.SMILES;
+        }
+      } else if (kind === 'inchikey') {
+        setNotice(`Buscando InChIKey en PubChem…`);
+        const resp = await fetch(`https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/inchikey/${encodeURIComponent(raw)}/property/IsomericSMILES,CanonicalSMILES/JSON`);
+        if (resp.ok) {
+          const data = await resp.json() as { PropertyTable?: { Properties?: Array<{ SMILES?: string; IsomericSMILES?: string; CanonicalSMILES?: string }> } };
+          const p = data.PropertyTable?.Properties?.[0];
+          smiles = p?.IsomericSMILES ?? p?.CanonicalSMILES ?? p?.SMILES;
+        }
+      } else if (kind === 'inchi') {
+        setNotice(`Resolviendo InChI en NCI Cactus / PubChem…`);
+        try {
+          const cactus = await fetch(`https://cactus.nci.nih.gov/chemical/structure/${encodeURIComponent(raw)}/smiles`);
+          if (cactus.ok) {
+            const txt = (await cactus.text()).trim().split(/\r?\n/)[0]?.trim();
+            if (txt && !txt.startsWith('<')) { smiles = txt; source = 'NCI Cactus'; }
+          }
+        } catch { /* fallback */ }
+        if (!smiles) {
+          const resp = await fetch('https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/inchi/property/IsomericSMILES,CanonicalSMILES/JSON', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: `inchi=${encodeURIComponent(raw)}`,
+          });
+          if (resp.ok) {
+            const data = await resp.json() as { PropertyTable?: { Properties?: Array<{ SMILES?: string; IsomericSMILES?: string; CanonicalSMILES?: string }> } };
+            const p = data.PropertyTable?.Properties?.[0];
+            smiles = p?.IsomericSMILES ?? p?.CanonicalSMILES ?? p?.SMILES;
+          }
+        }
+      } else {
+        const query = spanishAliases[key] ?? raw;
+        setNotice(`Buscando "${query}" en PubChem…`);
+        const response = await fetch(`https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/${encodeURIComponent(query)}/property/IsomericSMILES,CanonicalSMILES/JSON`);
+        if (response.ok) {
+          const data = await response.json() as { PropertyTable?: { Properties?: Array<{ SMILES?: string; ConnectivitySMILES?: string; IsomericSMILES?: string; CanonicalSMILES?: string }> } };
+          const prop = data.PropertyTable?.Properties?.[0];
+          smiles = prop?.IsomericSMILES ?? prop?.CanonicalSMILES ?? prop?.SMILES ?? prop?.ConnectivitySMILES;
+        }
+        if (!smiles) {
+          setNotice(`Probando OPSIN (IUPAC) para "${query}"…`);
+          try {
+            const opsinResp = await fetch(`https://opsin.ch.cam.ac.uk/opsin/${encodeURIComponent(query)}.json`);
+            if (opsinResp.ok) {
+              const opsinData = await opsinResp.json() as { smiles?: string };
+              if (opsinData.smiles) { smiles = opsinData.smiles; source = 'OPSIN'; }
+            }
+          } catch { /* fallback */ }
+        }
+        if (!smiles) {
+          setNotice(`Probando NCI Cactus para "${query}"…`);
+          try {
+            const cactusResp = await fetch(`https://cactus.nci.nih.gov/chemical/structure/${encodeURIComponent(query)}/smiles`);
+            if (cactusResp.ok) {
+              const txt = (await cactusResp.text()).trim().split(/\r?\n/)[0]?.trim();
+              if (txt && !txt.startsWith('<')) { smiles = txt; source = 'NCI Cactus'; }
+            }
+          } catch { /* handled below */ }
+        }
+      }
+      if (!smiles) throw new Error(`No se encontró estructura para "${raw}".`);
+      const mol = OCL.Molecule.fromSmiles(smiles);
+      readCall(mol, 'inventCoordinates', [{ keepHydrogens: false, seed: 1 }]);
+      const imported = kekulizeAromatic(drawingFromMolecule(mol));
+      appendOrReplaceDrawing(imported, mode);
+      setQuickImportOpen(false);
+      setNotice(`Importada desde ${source}: ${raw}`);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'No se pudo importar el compuesto.');
+    }
+  };
+
+  const generate3DConformer = async (): Promise<{ atoms: Atom3D[]; xyzText: string; totalCharge: number }> => {
+    if (!engineMolecule) throw new Error('Dibuja o importa una estructura primero.');
+    await ensureOclResources();
+    const withHydrogens = readCall(engineMolecule, 'getCompactCopy') ?? engineMolecule;
+    readCall(withHydrogens, 'addImplicitHydrogens');
+    const generator = readMember(OCL, 'ConformerGenerator');
+    if (!isGeneratorConstructor(generator)) throw new Error('ConformerGenerator no está disponible en esta versión de OpenChemLib.');
+    const instance = new generator(1);
+    readCall(instance, 'initializeConformers', [withHydrogens, { strategy: 4, maxTorsionSets: 100000, use60degreeSteps: false }]);
+    let molecule = readCall(instance, 'getNextConformerAsMolecule', [withHydrogens]) ?? readCall(instance, 'getOneConformerAsMolecule', [withHydrogens]) ?? withHydrogens;
+    molecule = readCall(molecule, 'toMolecule') ?? readCall(molecule, 'getMolecule') ?? molecule;
+    const ForceField = readMember(OCL, 'ForceFieldMMFF94');
+    if (isGeneratorConstructor(ForceField)) {
+      const forceField = new ForceField(molecule, 'MMFF94');
+      readCall(forceField, 'minimise');
+    }
+    const count = readCall(molecule, 'getAllAtoms');
+    if (typeof count !== 'number' || count < 1) throw new Error('No se pudo generar un conformero 3D.');
+    const atoms3D: Atom3D[] = [];
+    const rows = Array.from({ length: count }, (_, i) => {
+      const el = readCall(molecule, 'getAtomLabel', [i]);
+      const x = readCall(molecule, 'getAtomX', [i]), y = readCall(molecule, 'getAtomY', [i]), z = readCall(molecule, 'getAtomZ', [i]);
+      if (typeof el !== 'string' || typeof x !== 'number' || typeof y !== 'number' || typeof z !== 'number' || ![x, y, z].every(Number.isFinite)) throw new Error('El conformero no contiene coordenadas 3D completas.');
+      atoms3D.push({ element: el, x, y, z });
+      return `${el} ${x.toFixed(6)} ${y.toFixed(6)} ${z.toFixed(6)}`;
+    });
+    const totalCharge = drawing.atoms.reduce((sum, a) => sum + (a.charge ?? 0), 0);
+    const xyzText = `${count}\nConformerGenerator + MMFF94 · OpenChemLib\n${rows.join('\n')}\n`;
+    return { atoms: atoms3D, xyzText, totalCharge };
+  };
+  const exportXyz = async () => {
+    try {
+      setNotice('Generando conformero 3D (MMFF94)…');
+      setViewer3D(await generate3DConformer());
+      setNotice('');
     } catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo generar el conformero 3D.'); }
+  };
+  const openCompChemBuilder = async () => {
+    try {
+      setNotice('Generando geometría 3D (MMFF94)…');
+      const conf = await generate3DConformer();
+      setCompChemData({ atoms: conf.atoms, totalCharge: conf.totalCharge });
+      setNotice('');
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo preparar la geometría 3D.'); }
   };
   const exportPdf = () => {
     try {
@@ -1026,7 +1692,7 @@ export default function App() {
     const mainGroup = clone.querySelector('g[transform]');
     if (mainGroup) mainGroup.removeAttribute('transform');
 
-    clone.querySelectorAll('.atom-hit, .atom-focus, .ring-ghost, .bond-preview, .chain-preview').forEach((el) => el.remove());
+    clone.querySelectorAll('.atom-hit, .atom-focus, .ring-ghost, .bond-preview, .chain-preview, .selection-rot-handle, .tracing-underlay, .lasso-preview, .erase-preview').forEach((el) => el.remove());
     clone.querySelectorAll('foreignObject').forEach((el) => el.remove());
     clone.querySelectorAll('defs, rect').forEach((el) => {
       if (el.tagName === 'defs' || el.getAttribute('fill')?.includes('dots') || el.getAttribute('width') === '100%') el.remove();
@@ -1052,7 +1718,8 @@ export default function App() {
         image.onload = () => resolve();
         image.onerror = () => reject(new Error('No se pudo rasterizar el lienzo SVG.'));
       });
-      const scale = documentStyle.pngResolution === 1 ? 1 : documentStyle.pngResolution === 600 ? 4 : 2;
+      const baseScale = documentStyle.pngResolution === 1 ? 1 : documentStyle.pngResolution === 600 ? 4 : 2;
+      const scale = Math.round(baseScale * (documentStyle.exportScale ?? 1));
       const canvas = document.createElement('canvas');
       canvas.width = width * scale;
       canvas.height = height * scale;
@@ -1115,12 +1782,35 @@ export default function App() {
       setSelected([]); setNotice('Proyecto abierto correctamente');
     } catch (error) { setNotice(error instanceof Error ? `No se pudo abrir: ${error.message}` : 'No se pudo abrir el proyecto'); }
   };
-  const openMolFile = async (file?: File) => {
+  const openMolFile = async (file?: File, mode: 'append' | 'replace' = 'replace') => {
     if (!file) return;
     try {
       const name = file.name.toLowerCase();
       const text = await file.text();
-      if (name.endsWith('.json')) { await openProject(file); setDialog(null); return; }
+      if (name.endsWith('.json')) { await openProject(file); setDialog(null); setQuickImportOpen(false); return; }
+      if (name.endsWith('.sdf')) {
+        const blocks = parseSdfMulti(text);
+        if (blocks.length > 1) {
+          const cols = Math.min(4, Math.ceil(Math.sqrt(blocks.length)));
+          const allAtoms: Atom[] = [];
+          const allBonds: Bond[] = [];
+          blocks.forEach((blk, idx) => {
+            try {
+              const d = kekulizeAromatic(drawingFromMolecule(OCL.Molecule.fromMolfile(blk)));
+              const col = idx % cols, row = Math.floor(idx / cols);
+              const ox = 220 + col * 240, oy = 180 + row * 210;
+              const cx = d.atoms.reduce((s, a) => s + a.x, 0) / (d.atoms.length || 1);
+              const cy = d.atoms.reduce((s, a) => s + a.y, 0) / (d.atoms.length || 1);
+              allAtoms.push(...d.atoms.map((a) => ({ ...a, x: a.x - cx + ox, y: a.y - cy + oy })));
+              allBonds.push(...d.bonds);
+            } catch { /* skip bad entry */ }
+          });
+          appendOrReplaceDrawing({ atoms: allAtoms, bonds: allBonds, notes: [] }, mode);
+          setDialog(null); setQuickImportOpen(false);
+          setNotice(`Importadas ${blocks.length} moléculas desde ${file.name} en cuadrícula`);
+          return;
+        }
+      }
       let imported: Drawing;
       if (name.endsWith('.cdxml')) {
         imported = kekulizeAromatic(parseCdxml(text));
@@ -1132,10 +1822,20 @@ export default function App() {
         const mol = OCL.Molecule.fromMolfile(parseCifToMolfile(text));
         readCall(mol, 'inventCoordinates', [{ keepHydrogens: false, seed: 1 }]);
         imported = kekulizeAromatic(drawingFromMolecule(mol));
+      } else if (name.endsWith('.pdb')) {
+        const mol = OCL.Molecule.fromMolfile(parsePdbToMolfile(text));
+        readCall(mol, 'inventCoordinates', [{ keepHydrogens: false, seed: 1 }]);
+        imported = kekulizeAromatic(drawingFromMolecule(mol));
+      } else if (name.endsWith('.log') || name.endsWith('.out') || name.endsWith('.com') || name.endsWith('.gjf') || name.endsWith('.inp')) {
+        const atoms3D = parseCompChemOutputTo3D(text);
+        const mol = OCL.Molecule.fromMolfile(coords3DToMolfile(atoms3D));
+        readCall(mol, 'inventCoordinates', [{ keepHydrogens: false, seed: 1 }]);
+        imported = kekulizeAromatic(drawingFromMolecule(mol));
       } else {
         imported = kekulizeAromatic(drawingFromMolecule(OCL.Molecule.fromMolfile(text)));
       }
-      setHistory((h) => [...h.slice(-49), drawing]); setFuture([]); setDrawing(imported); setSelected([]); setDialog(null);
+      appendOrReplaceDrawing(imported, mode);
+      setDialog(null); setQuickImportOpen(false);
       setNotice(`Importados ${imported.atoms.length} átomos desde ${file.name}`);
     } catch (error) { setNotice(error instanceof Error ? `No se pudo importar: ${error.message}` : 'No se pudo leer el archivo.'); }
   };
@@ -1143,33 +1843,36 @@ export default function App() {
     event.preventDefault();
     setDraggingFile(false);
     const file = event.dataTransfer.files?.[0];
-    if (file) void openMolFile(file);
+    if (!file) return;
+    if (file.type.startsWith('image/')) {
+      const url = URL.createObjectURL(file);
+      setTracingImage({ url, opacity: 0.35 });
+      setNotice('Imagen cargada como calco de fondo (no se incluirá al exportar)');
+      return;
+    }
+    void openMolFile(file, drawing.atoms.length ? 'append' : 'replace');
   };
   const expandSelectedGroup = () => {
     if (!selectedExpandableAtom) return;
     const { atom, group } = selectedExpandableAtom;
-    try {
-      const mol = OCL.Molecule.fromSmiles(group.smiles);
-      readCall(mol, 'inventCoordinates', [{ keepHydrogens: false, seed: 1 }]);
-      const sub = kekulizeAromatic(drawingFromMolecule(mol));
-      if (!sub.atoms.length) return;
-      const root = sub.atoms[0];
-      const dx = atom.x - root.x, dy = atom.y - root.y;
-      const shifted = sub.atoms.map((a) => ({ ...a, x: a.x + dx, y: a.y + dy }));
-      const rootId = shifted[0].id;
-      const rewiredBonds = drawing.bonds.map((b) => ({
-        ...b,
-        a: b.a === atom.id ? rootId : b.a,
-        b: b.b === atom.id ? rootId : b.b,
-      }));
-      commit({
-        ...drawing,
-        atoms: [...drawing.atoms.filter((a) => a.id !== atom.id), ...shifted],
-        bonds: [...rewiredBonds, ...sub.bonds],
-      });
-      setSelected([rootId]);
-      setNotice(`Grupo ${group.label} expandido`);
-    } catch { setNotice('No se pudo expandir el grupo'); }
+    const key = normalizeGroupKey(atom.element);
+    const parentBond = drawing.bonds.find((b) => b.a === atom.id || b.b === atom.id);
+    const parentId = parentBond ? (parentBond.a === atom.id ? parentBond.b : parentBond.a) : null;
+    const parentAtom = parentId ? atomMap.get(parentId) ?? null : null;
+    const sub = buildExpandedGroupSubstructure(key, atom, parentAtom, BOND_LENGTH, 'grp');
+    if (!sub) { setNotice('No se pudo expandir el grupo'); return; }
+    const rewiredBonds = drawing.bonds.map((b) => ({
+      ...b,
+      a: b.a === atom.id ? sub.rootId : b.a,
+      b: b.b === atom.id ? sub.rootId : b.b,
+    }));
+    commit({
+      ...drawing,
+      atoms: [...drawing.atoms.filter((a) => a.id !== atom.id), ...sub.atoms],
+      bonds: [...rewiredBonds, ...sub.bonds],
+    });
+    setSelected(sub.atoms.map((a) => a.id));
+    setNotice(`Grupo ${group.label} expandido con conectividad exacta`);
   };
   const insertAnalysisBox = () => {
     if (!drawing.atoms.length) return;
@@ -1197,18 +1900,59 @@ export default function App() {
   const addCharge = (delta: number) => { const target = selected[0]; if (!target) return; commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === target ? { ...a, charge: (a.charge ?? 0) + delta } : a) }); };
   const handleKey = useCallback((event: KeyboardEvent) => {
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+    if (event.code === 'Space') { setSpacePanning(true); return; }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !event.shiftKey) {
+      event.preventDefault(); setQuickImportOpen(true); return;
+    }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); event.shiftKey ? redo() : undo(); return; }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') { event.preventDefault(); redo(); return; }
     if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'k') { event.preventDefault(); clean(); return; }
     if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'c') { event.preventDefault(); void copyPngToClipboard(); return; }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+      event.preventDefault();
+      setSelected([...drawing.atoms.map((a) => a.id), ...drawing.notes.map((n) => n.id)]);
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd') {
+      event.preventDefault(); duplicateSelection(); return;
+    }
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'c') {
+      if (selected.length) {
+        event.preventDefault();
+        const atoms = drawing.atoms.filter((a) => selected.includes(a.id));
+        const bonds = drawing.bonds.filter((b) => selected.includes(b.a) && selected.includes(b.b));
+        const notes = drawing.notes.filter((n) => selected.includes(n.id));
+        setInternalClipboard({ atoms, bonds, notes });
+        if (activeCanonicalSmiles) navigator.clipboard?.writeText(activeCanonicalSmiles).catch(() => {});
+        setNotice('Selección copiada');
+      }
+      return;
+    }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v') {
       event.preventDefault();
       navigator.clipboard.readText().then((text) => {
-        const value = text.trim(); if (!value) return;
-        try {
-          const imported = value.includes('V2000') || value.includes('M  END') ? drawingFromMolecule(OCL.Molecule.fromMolfile(value)) : drawingFromMolecule(OCL.Molecule.fromSmiles(value));
-          commit(kekulizeAromatic(imported)); setSelected([]); setNotice('Contenido pegado como estructura química');
-        } catch { setNotice('El portapapeles no contiene un SMILES o MOL válido'); }
+        const value = text.trim();
+        if (value && value !== activeCanonicalSmiles) {
+          try {
+            const imported = value.includes('V2000') || value.includes('M  END')
+              ? drawingFromMolecule(OCL.Molecule.fromMolfile(value))
+              : drawingFromMolecule(OCL.Molecule.fromSmiles(value));
+            appendOrReplaceDrawing(kekulizeAromatic(imported), drawing.atoms.length ? 'append' : 'replace');
+            setNotice('Estructura añadida desde el portapapeles');
+            return;
+          } catch { /* fall through to internal clipboard */ }
+        }
+        if (internalClipboard && (internalClipboard.atoms.length || internalClipboard.notes.length)) {
+          const copies = internalClipboard.atoms.map((a) => ({ ...a, id: id(), x: a.x + 32, y: a.y + 32 }));
+          const map = new Map(internalClipboard.atoms.map((a, i) => [a.id, copies[i].id]));
+          const bonds = internalClipboard.bonds.map((b) => ({ ...b, id: id(), a: map.get(b.a)!, b: map.get(b.b)! }));
+          const notes = internalClipboard.notes.map((n) => ({ ...n, id: id(), x: n.x + 32, y: n.y + 32 }));
+          commit({ ...drawing, atoms: [...drawing.atoms, ...copies], bonds: [...drawing.bonds, ...bonds], notes: [...drawing.notes, ...notes] });
+          setSelected([...copies.map((a) => a.id), ...notes.map((n) => n.id)]);
+          setNotice('Fragmento pegado');
+        } else {
+          setNotice('El portapapeles no contiene un SMILES o MOL válido');
+        }
       }).catch(() => setNotice('No se pudo leer el portapapeles'));
       return;
     }
@@ -1221,35 +1965,100 @@ export default function App() {
       setHovered(null);
       return;
     }
-    if (event.key === 'Escape') { setSelected([]); setTool('select'); setRingMenuOpen(false); setInlineLabel(null); return; }
+    if (event.key === 'F1' || (event.key === '?' && !event.ctrlKey && !event.metaKey)) {
+      event.preventDefault(); setCheatsheetOpen((o) => !o); return;
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key === '0') {
+      event.preventDefault(); setPan({ x: 0, y: 0 }); setZoom(100); return;
+    }
+    if (event.key === 'Escape') { setSelected([]); setTool('select'); setRingMenuOpen(false); setInlineLabel(null); setEditingNote(null); setQuickImportOpen(false); setCheatsheetOpen(false); return; }
     if (event.key === 'Enter' && hovered) {
       const atom = atomMap.get(hovered);
       if (atom) { setInlineLabel({ atomId: atom.id, value: atom.element === 'C' ? '' : atom.element }); return; }
     }
-    const key = event.key.toLowerCase(); const atom = hovered ? atomMap.get(hovered) : undefined;
+    const key = event.key.toLowerCase();
+    const atom = hovered ? atomMap.get(hovered) : undefined;
+    const hoveredBond = hovered ? drawing.bonds.find((b) => b.id === hovered) : undefined;
+
+    // Hover on bond: 1/2/3 bond order, w/d/u stereochemistry (with Undo support)
+    if (hoveredBond && ['1', '2', '3', 'w', 'd', 'u'].includes(key)) {
+      const kindMap: Record<string, string> = { '1': 'single', '2': 'double', '3': 'triple', w: 'wedge', d: 'hash', u: 'wavy' };
+      commit({ ...drawing, bonds: drawing.bonds.map((b) => b.id === hoveredBond.id ? { ...b, kind: kindMap[key] } : b) });
+      return;
+    }
+
+    // Hover on atom: ChemDraw-style quick edits WITHOUT leaving current tool
     const shortcutElement: Record<string, string> = { c: 'C', h: 'H', n: 'N', o: 'O', f: 'F', s: 'S', p: 'P', b: 'B', i: 'I', l: 'Cl', r: 'Br' };
     const chosenElement = shortcutElement[key];
-    if (hovered && ['1', '2', '3'].includes(event.key)) {
-      const kind = event.key === '1' ? 'single' : event.key === '2' ? 'double' : 'triple';
-      setDrawing((d) => ({ ...d, bonds: d.bonds.map((b) => b.id === hovered ? { ...b, kind } : b) }));
+    if (atom) {
+      if (event.key === '+' || event.key === '=') {
+        commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === atom.id ? { ...a, charge: (a.charge ?? 0) + 1 } : a) });
+        return;
+      }
+      if (event.key === '-') {
+        commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === atom.id ? { ...a, charge: (a.charge ?? 0) - 1 } : a) });
+        return;
+      }
+      if (key === 'k') { sproutFromAtom(atom, 'double', 'O'); return; }
+      if (chosenElement) {
+        commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === atom.id ? { ...a, element: chosenElement } : a) });
+        return;
+      }
     }
-    if (atom && chosenElement) commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === atom.id ? { ...a, element: chosenElement } : a) });
-    if (chosenElement) { setElement(chosenElement); setTool('atom'); }
-  }, [atomMap, commit, drawing, hovered, redo, removeSelection, undo]);
-  useEffect(() => { window.addEventListener('keydown', handleKey); return () => window.removeEventListener('keydown', handleKey); }, [handleKey]);
+
+    // Global ChemDraw-style tool hotkeys (no modifier)
+    if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (key === 'v') { setTool('select'); return; }
+      if (key === 'q') { setTool('lasso'); return; }
+      if (key === 'e') { setTool('erase'); return; }
+      if (key === 'w') { setTool('wedge'); return; }
+      if (key === 'd') { setTool('hash'); return; }
+      if (key === 'u') { setTool('wavy'); return; }
+      if (key === 'g') { setTool('chain'); return; }
+      if (key === 't') { setTool('text'); return; }
+      if (key === '1' || event.key === '-') { setTool('bond'); return; }
+      if (key === '2' || event.key === '=') { setTool('double'); return; }
+      if (key === '3') { setTool('triple'); return; }
+      if (key === 'a') { setRingTemplate(ringTemplates[0]); setTool('ring'); return; }
+      if (key === '6') { setRingTemplate(ringTemplates[1]); setTool('ring'); return; }
+      if (key === '5') { setRingTemplate(ringTemplates[3]); setTool('ring'); return; }
+      if (key === '4') { setRingTemplate(ringTemplates[4]); setTool('ring'); return; }
+      if (chosenElement) { setElement(chosenElement); setTool('atom'); }
+    }
+  }, [activeCanonicalSmiles, appendOrReplaceDrawing, atomMap, commit, drawing, duplicateSelection, hovered, internalClipboard, redo, removeSelection, selected, undo]);
+  useEffect(() => {
+    const onKeyUp = (e: KeyboardEvent) => { if (e.code === 'Space') setSpacePanning(false); };
+    window.addEventListener('keydown', handleKey);
+    window.addEventListener('keyup', onKeyUp);
+    return () => { window.removeEventListener('keydown', handleKey); window.removeEventListener('keyup', onKeyUp); };
+  }, [handleKey]);
   useEffect(() => { if (!notice) return; const timer = window.setTimeout(() => setNotice(''), 3500); return () => window.clearTimeout(timer); }, [notice]);
 
+
+  const atomDisplayMap = useMemo(() => new Map(
+    drawing.atoms.map((a) => [a.id, getAtomDisplayInfo(a, drawing.bonds, atomMap, documentStyle.showMethyl)]),
+  ), [drawing.atoms, drawing.bonds, atomMap, documentStyle.showMethyl]);
+
+  const selectionBounds = useMemo(() => {
+    const selAtoms = drawing.atoms.filter((a) => selected.includes(a.id));
+    if (selAtoms.length < 2) return null;
+    const xs = selAtoms.map((a) => a.x), ys = selAtoms.map((a) => a.y);
+    const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+    return { minX, maxX, minY, maxY, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 };
+  }, [drawing.atoms, selected]);
 
   const renderBond = (bond: Bond) => {
     const a = atomMap.get(bond.a), b = atomMap.get(bond.b); if (!a || !b) return null;
     const dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy) || 1;
-    const gapOffset = Math.max(2.5, length * documentStyle.doubleGap * 0.004);
+    const gapOffset = Math.max(2.6, length * documentStyle.doubleGap * 0.0042);
     const ox = -dy / length * gapOffset, oy = dx / length * gapOffset;
-    const active = hovered === bond.id || selected.includes(a.id) && selected.includes(b.id);
-    const color = cpkMode ? (active ? '#576ee9' : documentStyle.darkCanvas ? '#e8edf5' : '#273142') : (active ? '#576ee9' : documentStyle.darkCanvas ? '#e8edf5' : '#000000');
+    const active = hovered === bond.id || selected.includes(bond.id) || (selected.includes(a.id) && selected.includes(b.id));
+    const baseColor = bond.color ?? (cpkMode ? (documentStyle.darkCanvas ? '#e8edf5' : '#273142') : (documentStyle.darkCanvas ? '#e8edf5' : '#000000'));
+    const color = active ? '#576ee9' : baseColor;
     const labelPad = (atom: Atom) => {
-      if (atom.element === 'C' && !atom.charge && !atom.radical && !atom.lonePair) return 0;
-      return Math.max(10, Math.min(24, atom.element.length * 7 + 4));
+      const info = atomDisplayMap.get(atom.id);
+      if (!info || info.hidden) return 0;
+      return Math.max(9, Math.min(26, info.text.length * 6.2 + 4));
     };
     const tux = dx / length, tuy = dy / length;
     const ax = a.x + tux * labelPad(a), ay = a.y + tuy * labelPad(a);
@@ -1267,43 +2076,52 @@ export default function App() {
       }
       setSelected([bond.id]);
     };
-    if (bond.kind === 'wedge' || bond.kind === 'hash') return <g key={bond.id} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)}><path d={`M${a.x} ${a.y} L${b.x + ox * 2} ${b.y + oy * 2} L${b.x - ox * 2} ${b.y - oy * 2} Z`} fill={bond.kind === 'wedge' ? color : 'none'} stroke={color} strokeWidth="1" strokeDasharray={bond.kind === 'hash' ? '2 2' : undefined}/></g>;
-    const ringNeighbors = (atomId: string) => drawing.bonds.filter((item) => item.a === atomId || item.b === atomId).map((item) => item.a === atomId ? item.b : item.a);
-    const findRingCentroid = () => {
-      const aId = bond.a, bId = bond.b;
-      const visited = new Set<string>([aId]);
-      const queue: Array<{ node: string; path: string[] }> = [{ node: aId, path: [aId] }];
-      while (queue.length) {
-        const current = queue.shift()!;
-        if (current.node === bId && current.path.length > 2) {
-          const ringAtoms = drawing.atoms.filter((atom) => current.path.includes(atom.id));
-          if (ringAtoms.length >= 3) return ringAtoms.reduce((c, atom) => ({ x: c.x + atom.x / ringAtoms.length, y: c.y + atom.y / ringAtoms.length }), { x: 0, y: 0 });
-        }
-        for (const neighbor of ringNeighbors(current.node)) {
-          if (neighbor === aId && current.path.length > 2) continue;
-          if (!current.path.includes(neighbor)) queue.push({ node: neighbor, path: [...current.path, neighbor] });
-        }
-      }
-      return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-    };
-    const ringCenter = findRingCentroid();
+    if (bond.kind === 'wedge') {
+      return (
+        <g key={bond.id} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)}>
+          <path d={`M${ax} ${ay} L${bx + ox * 1.45} ${by + oy * 1.45} L${bx - ox * 1.45} ${by - oy * 1.45} Z`} fill={color} stroke={color} strokeWidth="0.6" strokeLinejoin="round"/>
+        </g>
+      );
+    }
+    if (bond.kind === 'hash') {
+      const steps = 6;
+      return (
+        <g key={bond.id} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)} stroke={color} strokeWidth={Math.max(1, documentStyle.bondWidth * 0.9)} strokeLinecap="round">
+          <line x1={ax} y1={ay} x2={bx} y2={by} stroke="transparent" strokeWidth="10"/>
+          {Array.from({ length: steps }, (_, idx) => {
+            const f = (idx + 1) / steps;
+            const mx = ax + (bx - ax) * f, my = ay + (by - ay) * f;
+            return <line key={idx} x1={mx + ox * 1.45 * f} y1={my + oy * 1.45 * f} x2={mx - ox * 1.45 * f} y2={my - oy * 1.45 * f}/>;
+          })}
+        </g>
+      );
+    }
+    const ringCenter = findBondRingCentroid(bond, drawing.atoms, drawing.bonds);
     const midpoint = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-    const towardRing = ringCenter.x !== midpoint.x || ringCenter.y !== midpoint.y;
     const n1x = -dy / length, n1y = dx / length;
-    const inwardDot = (ringCenter.x - midpoint.x) * n1x + (ringCenter.y - midpoint.y) * n1y;
-    const nx = towardRing && inwardDot >= 0 ? n1x : towardRing ? -n1x : n1x;
-    const ny = towardRing && inwardDot >= 0 ? n1y : towardRing ? -n1y : n1y;
-    const ux = dx / length, uy = dy / length;
-    const inset = length * 0.15;
-    const p1 = { x: ax + nx * 3.5 + ux * inset, y: ay + ny * 3.5 + uy * inset };
-    const p2 = { x: bx + nx * 3.5 - ux * inset, y: by + ny * 3.5 - uy * inset };
+    const inwardDot = ringCenter ? (ringCenter.x - midpoint.x) * n1x + (ringCenter.y - midpoint.y) * n1y : 1;
+    const nx = inwardDot >= 0 ? n1x : -n1x;
+    const ny = inwardDot >= 0 ? n1y : -n1y;
+    const inset = length * 0.14;
+    const p1 = { x: ax + nx * gapOffset + tux * inset, y: ay + ny * gapOffset + tuy * inset };
+    const p2 = { x: bx + nx * gapOffset - tux * inset, y: by + ny * gapOffset - tuy * inset };
     return (
       <g key={bond.id} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)} stroke={color} strokeWidth={active ? documentStyle.bondWidth + 0.6 : documentStyle.bondWidth} strokeLinecap="round">
-        <line x1={ax} y1={ay} x2={bx} y2={by}/>
-        {bond.kind === 'double' && <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y}/>} 
-        {bond.kind === 'triple' && <><line x1={a.x + ox} y1={a.y + oy} x2={b.x + ox} y2={b.y + oy}/><line x1={a.x - ox} y1={a.y - oy} x2={b.x - ox} y2={b.y - oy}/></>}
+        <line x1={ax} y1={ay} x2={bx} y2={by} stroke="transparent" strokeWidth="10"/>
+        {bond.kind === 'double' && !ringCenter ? (
+          <>
+            <line x1={ax + ox * 0.55} y1={ay + oy * 0.55} x2={bx + ox * 0.55} y2={by + oy * 0.55}/>
+            <line x1={ax - ox * 0.55} y1={ay - oy * 0.55} x2={bx - ox * 0.55} y2={by - oy * 0.55}/>
+          </>
+        ) : (
+          <>
+            <line x1={ax} y1={ay} x2={bx} y2={by}/>
+            {bond.kind === 'double' && <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y}/>}
+          </>
+        )}
+        {bond.kind === 'triple' && <><line x1={ax + ox} y1={ay + oy} x2={bx + ox} y2={by + oy}/><line x1={ax - ox} y1={ay - oy} x2={bx - ox} y2={by - oy}/></>}
         {bond.kind === 'aromatic' && <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} strokeDasharray="2 3"/>}
-        {bond.kind === 'wavy' && <path d={`M${a.x} ${a.y} Q${a.x + dx * .25 + ox * 2} ${a.y + dy * .25 + oy * 2} ${a.x + dx * .5} ${a.y + dy * .5} T${b.x} ${b.y}`} fill="none"/>}
+        {bond.kind === 'wavy' && <path d={`M${ax} ${ay} Q${ax + (bx - ax) * .25 + ox * 1.8} ${ay + (by - ay) * .25 + oy * 1.8} ${ax + (bx - ax) * .5} ${ay + (by - ay) * .5} T${bx} ${by}`} fill="none"/>}
       </g>
     );
   };
@@ -1332,63 +2150,257 @@ export default function App() {
 
   return <main className={`${dark ? 'app dark' : 'app'} ${documentStyle.darkCanvas ? 'dark-document-style' : ''}`}>
     <header className="topbar">
-      <div className="brand"><div className="brand-mark"><svg viewBox="0 0 36 36"><path d="m18 4 11 6.5v13L18 30l-11-6.5v-13z" fill="none" stroke="currentColor" strokeWidth="2"/><path d="m7 10.5 11 6.7 11-6.7M18 17v13" fill="none" stroke="currentColor" strokeWidth="1.6"/><circle cx="18" cy="17" r="3" fill="currentColor"/></svg></div><div><strong>molécula</strong><small>ESTUDIO DE ESTRUCTURAS</small></div></div>
-      <div className="doc-title"><span className="live-dot"/> <span>Sin título</span><span className="saved">Guardado localmente</span></div>
-      <div className="top-actions"><button className="top-command" onClick={newProject}>Nuevo</button><label className="top-command file-command">Abrir<input type="file" accept=".json,.mol,.sdf,.cdxml,.xyz,.cif" onChange={(e) => openMolFile(e.target.files?.[0])}/></label><button className="top-command" onClick={() => { setDialogText(''); setDialog('smiles'); }}>Importar</button><button className="top-command" onClick={() => { setDialogText(''); setDialog('name'); }}>Desde nombre</button><button className="top-command" onClick={clean}>Limpiar 2D</button><div className="export-wrap"><button className="top-command export-trigger" onClick={() => setExportMenuOpen((open) => !open)}>Exportar <span>⌄</span></button>{exportMenuOpen && <div className="export-menu"><button onClick={() => { exportSvg(); setExportMenuOpen(false); }}>SVG (vectorial)</button><button onClick={() => { exportPdf(); setExportMenuOpen(false); }}>PDF (vectorial)</button><button onClick={() => { exportPng(); setExportMenuOpen(false); }}>PNG ({documentStyle.pngResolution} DPI)</button><button onClick={() => { exportCdxmlFile(); setExportMenuOpen(false); }}>CDXML (ChemDraw)</button><button onClick={() => { exportMol(); setExportMenuOpen(false); }}>MOL / SDF</button><button onClick={() => { exportXyz(); setExportMenuOpen(false); }}>Vista 3D / XYZ / .com</button><button onClick={() => { copyPngToClipboard(); setExportMenuOpen(false); }}>Copiar PNG (Ctrl+⇧+C)</button><button onClick={() => { copySvgToClipboard(); setExportMenuOpen(false); }}>Copiar SVG</button></div>}</div><span className="separator"/><button className="icon-btn" title="Deshacer (Ctrl+Z)" onClick={undo}><Icon name="undo"/></button><button className="icon-btn" title="Rehacer (Ctrl+Y)" onClick={redo}><Icon name="redo"/></button><button className="outline-btn" onClick={saveProject}><Icon name="save"/> Guardar JSON</button><button className="icon-btn" title="Tema claro / oscuro" onClick={() => setDark(!dark)}><Icon name="moon"/></button></div>
+      <div className="brand"><div className="brand-mark"><svg viewBox="0 0 40 40" fill="none"><path d="M21.9 20.5 L23.5 20.7 M21.9 17.4 L24.5 17.8 M21.9 14.3 L25.5 14.9 M21.9 11.3 L26.5 12.1" stroke={dark ? '#94a3b8' : '#64748b'} strokeWidth="1.3" strokeLinecap="round" opacity=".46"/><path d="M22 25 L30.8 13.2 L35 16.8 Z" fill={dark ? '#818cf8' : '#4f46e5'}/><path d="M32.3 10.9 L36.4 14.4" stroke={dark ? '#818cf8' : '#4f46e5'} strokeWidth="2" strokeLinecap="round" opacity=".78"/><path d="M34 8.2 L38.2 11.8" stroke={dark ? '#fb7185' : '#f43f5e'} strokeWidth="2.4" strokeLinecap="round"/><path d="M4.5 33 L11 25 L22 25 L28.5 33" stroke={dark ? '#e2e8f0' : '#1e293b'} strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"/><path d="M8 34.4 L13.1 28.1" stroke={dark ? '#e2e8f0' : '#1e293b'} strokeWidth="2" strokeLinecap="round"/></svg></div><div><strong>ChemRaw</strong><small>LIBRE COMO UN RADICAL</small></div></div>
+      <div className="doc-title"><span className="live-dot"/> <span>{activeTab.name}</span><span className="saved">Guardado localmente</span></div>
+      <div className="top-actions"><button className="top-command" onClick={newProject}>Nuevo</button><label className="top-command file-command">Abrir<input type="file" accept=".json,.mol,.sdf,.cdxml,.xyz,.cif,.pdb,.log,.out,.com,.gjf,.inp" onChange={(e) => openMolFile(e.target.files?.[0], drawing.atoms.length ? 'append' : 'replace')}/></label><button className="top-command" onClick={() => setQuickImportOpen(true)} title="Buscar por nombre, CAS, SMILES, InChI o archivo (Ctrl+K)">Importar ⌘K</button><button className="top-command" onClick={openCompChemBuilder} title="Generar input para Gaussian 16 u ORCA 5/6">Gaussian / ORCA</button><div className="export-wrap"><button className="top-command export-trigger" onClick={() => setExportMenuOpen((open) => !open)}>Exportar <span>⌄</span></button>{exportMenuOpen && <div className="export-menu"><button onClick={() => { exportSvg(); setExportMenuOpen(false); }}>SVG (vectorial)</button><button onClick={() => { exportPdf(); setExportMenuOpen(false); }}>PDF (vectorial)</button><button onClick={() => { exportPng(); setExportMenuOpen(false); }}>PNG ({documentStyle.pngResolution} DPI)</button><button onClick={() => { exportCdxmlFile(); setExportMenuOpen(false); }}>CDXML (ChemDraw)</button><button onClick={() => { exportMol(); setExportMenuOpen(false); }}>MOL / SDF</button><button onClick={() => { exportXyz(); setExportMenuOpen(false); }}>Vista 3D / XYZ</button><button onClick={() => { copyPngToClipboard(); setExportMenuOpen(false); }}>Copiar PNG (Ctrl+⇧+C)</button><button onClick={() => { copySvgToClipboard(); setExportMenuOpen(false); }}>Copiar SVG</button></div>}</div><span className="separator"/><button className="icon-btn" title="Deshacer (Ctrl+Z)" onClick={undo}><Icon name="undo"/></button><button className="icon-btn" title="Rehacer (Ctrl+Y)" onClick={redo}><Icon name="redo"/></button><button className="outline-btn" onClick={saveProject}><Icon name="save"/> Guardar JSON</button><button className="icon-btn" title="Tema claro / oscuro" onClick={() => setDark(!dark)}><Icon name="moon"/></button></div>
     </header>
     <div className="workspace">
       <aside className="leftbar">
-        <div className="tool-scroll"><div className="tool-group"><div className="group-title">SELECCIÓN</div><div className="tool-grid"><button className={`tool-button ${tool === 'select' ? 'active' : ''}`} title="Seleccionar" onClick={() => setTool('select')}><Icon name="cursor"/></button><button className={`tool-button ${tool === 'erase' ? 'active' : ''}`} title="Borrar" onClick={() => setTool('erase')}><Icon name="eraser"/></button></div></div>
-          <div className="tool-group"><div className="group-title">ENLACES</div><div className="tool-grid">{toolGroups[1].tools.map((t) => <button key={t.id} title={t.label} className={`tool-button ${tool === t.id ? 'active' : ''}`} onClick={() => setTool(t.id)}><Icon name={t.icon}/></button>)}</div></div>
-          <div className="tool-group ring-group"><div className="group-title">ANILLOS</div><div className="ring-grid"><button className={`ring-tool ${tool === 'ring' && ringTemplate.name === 'Benceno' ? 'active' : ''}`} title="Benceno y plantillas (clic para desplegar)" onClick={() => { setRingTemplate(ringTemplates[0]); setTool('ring'); setRingMenuOpen((open) => !open); }}><Icon name="ring"/><span>⌄</span></button><button className={`ring-tool ${tool === 'ring' && ringTemplate.name === 'Ciclohexano' ? 'active' : ''}`} title="Ciclohexano (saturado)" onClick={() => { setRingTemplate(ringTemplates[1]); setTool('ring'); setRingMenuOpen(false); }}><svg viewBox="0 0 30 30">{polygon(15, 15, 6, 11).map((p, i, arr) => <line key={i} x1={p.x} y1={p.y} x2={arr[(i + 1) % arr.length].x} y2={arr[(i + 1) % arr.length].y} stroke="currentColor" strokeWidth="1.5"/>)}</svg><span>6</span></button>{[5, 4, 3].map((n) => <button className={`ring-tool ${tool === 'ring' && ringTemplate.n === n && !ringTemplate.aromatic && !ringTemplate.fused ? 'active' : ''}`} key={n} title={`Cicloalcano de ${n} miembros`} onClick={() => { setRingTemplate({ name: `Ciclo ${n}`, n, el: 'cyclo', aromatic: false }); setTool('ring'); setRingMenuOpen(false); }}><svg viewBox="0 0 30 30">{polygon(15, 15, n, 11).map((p, i, arr) => <line key={i} x1={p.x} y1={p.y} x2={arr[(i + 1) % arr.length].x} y2={arr[(i + 1) % arr.length].y} stroke="currentColor" strokeWidth="1.5"/>)}</svg><span>{n}</span></button>)}</div>{ringMenuOpen && <div className="ring-popover">{templates.map((item) => <button className={tool === 'ring' && ringTemplate.name === item.name ? 'active' : ''} key={item.name} onClick={() => { setRingTemplate(item); setTool('ring'); setRingMenuOpen(false); }}>{item.name}</button>)}</div>}</div>
-          <div className="tool-group"><div className="group-title">HERRAMIENTAS</div><div className="tool-grid"><button className={`tool-button ${tool === 'chain' ? 'active' : ''}`} title="Cadena acíclica" onClick={() => setTool('chain')}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M3 17 8 7l5 10 8-10"/><circle cx="3" cy="17" r="1"/><circle cx="8" cy="7" r="1"/><circle cx="13" cy="17" r="1"/><circle cx="21" cy="7" r="1"/></svg></button><button className={`tool-button ${tool === 'text' ? 'active' : ''}`} title="Texto químico" onClick={() => { setTextPosition({ x: 460, y: 330 }); setDialog('text'); setTool('text'); }}>T₂</button><button className={`tool-button ${tool === 'polymer' ? 'active' : ''}`} title="Corchete de polímero" onClick={() => setTool('polymer')}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M8 4H5v16h3m8-16h3v16h-3"/><text x="12" y="15" textAnchor="middle" fontSize="9" fill="currentColor" stroke="none">n</text></svg></button></div></div>
-          <div className="tool-group"><div className="group-title">ÁTOMOS</div><div className="element-grid">{elements.map((e) => <button key={e} className={`element-button ${element === e ? 'chosen' : ''}`} onClick={() => { setElement(e); setTool('atom'); }} title={`Átomo ${e}`}>{e}</button>)}</div><div className="custom-labels">{customLabels.map((s) => <button key={s} onClick={() => { setElement(s); setTool('atom'); }}>{s}</button>)}</div><button className="text-tool" onClick={() => { setTextPosition({ x: 460, y: 330 }); setDialog('text'); }}><Icon name="text"/> Etiqueta personalizada</button></div>
-          <div className="tool-group"><div className="group-title">REACCIÓN</div><div className="tool-grid">{(['arrow', 'curved', 'fishhook', 'equilibrium', 'retro', 'plus', 'bracket', 'polymer'] as Tool[]).map((t) => <button key={t} title={({ arrow: 'Flecha', equilibrium: 'Equilibrio', retro: 'Retrosíntesis', plus: 'Signo más', bracket: 'Corchetes', atom: 'Átomo', bond: 'Enlace sencillo', double: 'Enlace doble', triple: 'Enlace triple', wedge: 'Cuña sólida', hash: 'Cuña discontinua', wavy: 'Ondulado', aromatic: 'Aromático', ring: 'Anillo', select: 'Seleccionar', erase: 'Borrar', text: 'Texto' } as Record<Tool, string>)[t]} className={`tool-button ${tool === t ? 'active' : ''}`} onClick={() => setTool(t)}><Icon name={t}/></button>)}</div></div>
-        </div><div className="toolbar-foot"><span className="kbd-tip"><kbd>Ctrl</kbd> <kbd>Z</kbd> Deshacer</span><div className="online"><span/> Sin conexión · privado</div></div>
+        <div className="tool-scroll">
+          <div className="tool-group">
+            <button className="group-toggle" onClick={() => toggleSection('select')}><span>SELECCIÓN</span><span className="chev">{openSections.select ? '▾' : '▸'}</span></button>
+            {openSections.select && <div className="tool-grid"><button className={`tool-button ${tool === 'select' ? 'active' : ''}`} title="Seleccionar rectangular (V)" onClick={() => setTool('select')}><Icon name="cursor"/></button><button className={`tool-button ${tool === 'lasso' ? 'active' : ''}`} title="Selector de lazo libre (Q)" onClick={() => setTool('lasso')}><Icon name="lasso"/></button><button className={`tool-button ${tool === 'erase' ? 'active' : ''}`} title="Borrador continuo (E)" onClick={() => setTool('erase')}><Icon name="eraser"/></button></div>}
+          </div>
+          <div className="tool-group">
+            <button className="group-toggle" onClick={() => toggleSection('bonds')}><span>ENLACES</span><span className="chev">{openSections.bonds ? '▾' : '▸'}</span></button>
+            {openSections.bonds && <>
+              <div className="tool-grid">{toolGroups[1].tools.slice(0, 4).map((t) => <button key={t.id} title={t.label} className={`tool-button ${tool === t.id ? 'active' : ''}`} onClick={() => setTool(t.id)}><Icon name={t.icon}/></button>)}</div>
+              {openSections.bondsMore && <div className="tool-grid" style={{ marginTop: 5 }}>{toolGroups[1].tools.slice(4).map((t) => <button key={t.id} title={t.label} className={`tool-button ${tool === t.id ? 'active' : ''}`} onClick={() => setTool(t.id)}><Icon name={t.icon}/></button>)}</div>}
+              <button className="section-more-btn" onClick={() => toggleSection('bondsMore')}>{openSections.bondsMore ? '− Menos enlaces' : '+ Cuña discontinua / ondulado / aromático'}</button>
+            </>}
+          </div>
+          <div className="tool-group ring-group">
+            <button className="group-toggle" onClick={() => toggleSection('rings')}><span>ANILLOS</span><span className="chev">{openSections.rings ? '▾' : '▸'}</span></button>
+            {openSections.rings && <><div className="ring-grid"><button className={`ring-tool ${tool === 'ring' && ringTemplate.name === 'Benceno' ? 'active' : ''}`} title="Benceno y plantillas (A)" onClick={() => { setRingTemplate(ringTemplates[0]); setTool('ring'); setRingMenuOpen((open) => !open); }}><Icon name="ring"/><span>⌄</span></button><button className={`ring-tool ${tool === 'ring' && ringTemplate.name === 'Ciclohexano' ? 'active' : ''}`} title="Ciclohexano (6)" onClick={() => { setRingTemplate(ringTemplates[1]); setTool('ring'); setRingMenuOpen(false); }}><svg viewBox="0 0 30 30">{polygon(15, 15, 6, 11).map((p, i, arr) => <line key={i} x1={p.x} y1={p.y} x2={arr[(i + 1) % arr.length].x} y2={arr[(i + 1) % arr.length].y} stroke="currentColor" strokeWidth="1.5"/>)}</svg><span>6</span></button>{[5, 4, 3].map((n) => <button className={`ring-tool ${tool === 'ring' && ringTemplate.n === n && !ringTemplate.aromatic && !ringTemplate.fused ? 'active' : ''}`} key={n} title={`Cicloalcano de ${n} miembros`} onClick={() => { setRingTemplate({ name: `Ciclo ${n}`, n, el: 'cyclo', aromatic: false }); setTool('ring'); setRingMenuOpen(false); }}><svg viewBox="0 0 30 30">{polygon(15, 15, n, 11).map((p, i, arr) => <line key={i} x1={p.x} y1={p.y} x2={arr[(i + 1) % arr.length].x} y2={arr[(i + 1) % arr.length].y} stroke="currentColor" strokeWidth="1.5"/>)}</svg><span>{n}</span></button>)}</div>{ringMenuOpen && <div className="ring-popover">{templates.map((item) => <button className={tool === 'ring' && ringTemplate.name === item.name ? 'active' : ''} key={item.name} onClick={() => { setRingTemplate(item); setTool('ring'); setRingMenuOpen(false); }}>{item.name}</button>)}</div>}</>}
+          </div>
+          <div className="tool-group">
+            <button className="group-toggle" onClick={() => toggleSection('tools')}><span>HERRAMIENTAS</span><span className="chev">{openSections.tools ? '▾' : '▸'}</span></button>
+            {openSections.tools && <div className="tool-grid"><button className={`tool-button ${tool === 'chain' ? 'active' : ''}`} title="Cadena acíclica (G)" onClick={() => setTool('chain')}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M3 17 8 7l5 10 8-10"/><circle cx="3" cy="17" r="1"/><circle cx="8" cy="7" r="1"/><circle cx="13" cy="17" r="1"/><circle cx="21" cy="7" r="1"/></svg></button><button className={`tool-button ${tool === 'text' ? 'active' : ''}`} title="Texto químico (T)" onClick={() => { setTextPosition({ x: 460, y: 330 }); setDialog('text'); setTool('text'); }}>T₂</button><button className={`tool-button ${tool === 'polymer' ? 'active' : ''}`} title="Corchete de polímero" onClick={() => setTool('polymer')}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M8 4H5v16h3m8-16h3v16h-3"/><text x="12" y="15" textAnchor="middle" fontSize="9" fill="currentColor" stroke="none">n</text></svg></button></div>}
+          </div>
+          <div className="tool-group">
+            <button className="group-toggle" onClick={() => toggleSection('atoms')}><span>ÁTOMOS</span><span className="chev">{openSections.atoms ? '▾' : '▸'}</span></button>
+            {openSections.atoms && <>
+              <div className="element-grid">{elements.map((e) => <button key={e} className={`element-button ${element === e ? 'chosen' : ''}`} onClick={() => { setElement(e); setTool('atom'); }} title={`Átomo ${e}`}>{e}</button>)}</div>
+              <div className="custom-labels">
+                {['OH', 'NH₂', 'OMe', 'COOH', 'NO₂'].map((s) => <button key={s} onClick={() => { setElement(s); setTool('atom'); }}>{s}</button>)}
+                {openSections.groupsMore && customLabels.filter((s) => !['OH', 'NH₂', 'OMe', 'COOH', 'NO₂'].includes(s)).map((s) => <button key={s} onClick={() => { setElement(s); setTool('atom'); }}>{s}</button>)}
+              </div>
+              <button className="section-more-btn" onClick={() => toggleSection('groupsMore')}>{openSections.groupsMore ? '− Menos grupos' : '+ Más grupos funcionales'}</button>
+            </>}
+          </div>
+          <div className="tool-group">
+            <button className="group-toggle" onClick={() => toggleSection('reaction')}><span>REACCIÓN</span><span className="chev">{openSections.reaction ? '▾' : '▸'}</span></button>
+            {openSections.reaction && <div className="tool-grid">{(['arrow', 'curved', 'fishhook', 'equilibrium', 'retro', 'plus', 'bracket', 'polymer'] as Tool[]).map((t) => <button key={t} title={({ arrow: 'Flecha (doble clic para condiciones)', equilibrium: 'Equilibrio', retro: 'Retrosíntesis', curved: 'Flecha curva (2 e⁻)', fishhook: 'Flecha radical (1 e⁻)', plus: 'Signo más', bracket: 'Corchetes', polymer: 'Polímero' } as Partial<Record<Tool, string>>)[t] ?? t} className={`tool-button ${tool === t ? 'active' : ''}`} onClick={() => setTool(t)}><Icon name={t}/></button>)}</div>}
+          </div>
+          <div className="tool-group">
+            <button className="group-toggle" onClick={() => toggleSection('excited')}><span>ESTADOS EXCITADOS</span><span className="chev">{openSections.excited ? '▾' : '▸'}</span></button>
+            {openSections.excited && <><div className="tool-grid">{(['hv_arrow', 'nonrad_arrow', 'dashed_arrow', 'energy_level', 'highlight_box'] as Tool[]).map((t) => <button key={t} title={({ hv_arrow: 'Fotoexcitación (hν)', nonrad_arrow: 'Decaimiento no radiativo (IC / ISC)', dashed_arrow: 'Transferencia de carga (CT / FRET)', energy_level: 'Nivel de energía (S₀ / S₁ / T₁)', highlight_box: 'Recuadro de resaltado (Donador/Aceptor)' } as Partial<Record<Tool, string>>)[t] ?? t} className={`tool-button ${tool === t ? 'active' : ''}`} onClick={() => setTool(t)}><Icon name={t}/></button>)}</div><button className="jablonski-btn" onClick={insertJablonskiDiagram} title="Insertar diagrama de Jablonski editable (S₀, S₁, T₁)">✦ Diagrama Jablonski</button><div className="custom-labels">{photochemChips.map((chip) => <button key={chip} title={`Insertar etiqueta ${chip}`} onClick={() => { const baseX = drawing.atoms.length ? Math.max(...drawing.atoms.map((a) => a.x)) + 28 : 440; const baseY = drawing.atoms.length ? Math.min(...drawing.atoms.map((a) => a.y)) - 10 : 240; const note: Note = { id: id(), x: baseX, y: baseY, kind: 'text', text: chip }; commit({ ...drawing, notes: [...drawing.notes, note] }); setSelected([note.id]); setTool('select'); }}>{chip}</button>)}</div></>}
+          </div>
+        </div><div className="toolbar-foot"><span className="kbd-tip"><kbd>Ctrl</kbd><kbd>K</kbd> Importar · <kbd>?</kbd> Atajos</span><div className="online"><span/> Open-source · local y privado</div></div>
       </aside>
       <section className="center-column">
-        <div className="canvas-toolbar"><div className="doc-tabs">{tabs.map((tab) => <button key={tab.id} className={`doc-tab ${tab.id === activeTab.id ? 'active' : ''}`} onClick={() => { setActiveTabId(tab.id); setSelected([]); }}><span>{tab.name}</span>{tabs.length > 1 && <span className="tab-x" onClick={(e) => { e.stopPropagation(); closeTab(tab.id); }}>×</span>}</button>)}<button className="doc-tab-add" title="Nueva pestaña de molécula" onClick={addTab}>+</button></div><div className="canvas-actions"><button className="subtle-btn cpk-toggle" onClick={() => setCpkMode((mode) => !mode)} title="Alternar color CPK / blanco y negro"><span>{cpkMode ? 'Color CPK' : 'B/N ACS 1996'}</span></button><button className="subtle-btn" onClick={clean} title="Limpiar estructura 2D (Ctrl+Shift+K)"><Icon name="clean"/> Limpiar 2D</button><span className="vsep"/><button className="subtle-btn" onClick={rotate}><Icon name="rotate"/> Girar</button><button className="subtle-btn" title="Voltear horizontalmente" onClick={() => rotateSelection(true, false)}><Icon name="flip"/></button><button className="subtle-btn" title="Voltear verticalmente" onClick={() => rotateSelection(false, true)}><Icon name="flip"/></button><button className="subtle-btn" title="Duplicar selección" onClick={() => { const originals = drawing.atoms.filter((a) => selected.includes(a.id)); if (originals.length) { const copies = originals.map((a) => ({ ...a, id: id(), x: a.x + 24, y: a.y + 24 })); const map = new Map(originals.map((a, i) => [a.id, copies[i].id])); const bonds = drawing.bonds.filter((b) => selected.includes(b.a) && selected.includes(b.b)).map((b) => ({ ...b, id: id(), a: map.get(b.a)!, b: map.get(b.b)! })); commit({ ...drawing, atoms: [...drawing.atoms, ...copies], bonds: [...drawing.bonds, ...bonds] }); setSelected(copies.map((a) => a.id)); } }}><span className="duplicate-icon">▢</span></button></div></div>
-        <div className="canvas-stage" onDragOver={(e) => { e.preventDefault(); setDraggingFile(true); }} onDragLeave={() => setDraggingFile(false)} onDrop={handleDropFile}>{draggingFile && <div className="drop-overlay">Suelta aquí un archivo .mol, .sdf, .cdxml, .xyz, .cif o .json</div>}<div className="paper-label"><span className="paper-icon">◈</span> Lienzo químico <span className="paper-dot"/><div className="style-selector"><button onClick={() => setStyleMenuOpen((open) => !open)}>{documentStyle.name} <span>⌄</span></button>{styleMenuOpen && <div className="style-menu">{documentPresets.map((preset) => <button key={preset.id} className={documentStyle.id === preset.id ? 'active' : ''} onClick={() => { setDocumentStyle(preset); setCpkMode(preset.cpk); setStyleMenuOpen(false); setStylePanelOpen(true); }}><strong>{preset.name}</strong><small>{preset.bondWidth.toFixed(1)} px · doble {preset.doubleGap}%</small></button>)}</div>}<button className="style-customize" onClick={() => setStylePanelOpen((open) => !open)}>Personalizar estilo</button>{stylePanelOpen && <div className="style-panel"><label>Grosor de enlace <input type="range" min="0.7" max="3.2" step="0.1" value={documentStyle.bondWidth} onChange={(e) => setDocumentStyle({ ...documentStyle, bondWidth: Number(e.target.value) })}/></label><label>Separación doble/triple <input type="range" min="10" max="24" step="1" value={documentStyle.doubleGap} onChange={(e) => setDocumentStyle({ ...documentStyle, doubleGap: Number(e.target.value) })}/></label><label>Tipografía <select value={documentStyle.font} onChange={(e) => setDocumentStyle({ ...documentStyle, font: e.target.value })}><option value="Arial, Helvetica, sans-serif">Arial / Helvetica</option><option value="Inter, Arial, sans-serif">Inter</option><option value="Times New Roman, Georgia, serif">Times / Serif</option></select></label><label>Tamaño de etiqueta <input type="range" min="12" max="24" step="1" value={documentStyle.labelSize} onChange={(e) => setDocumentStyle({ ...documentStyle, labelSize: Number(e.target.value) })}/></label><label><span>Heteroátomos</span><select value={documentStyle.cpk ? 'cpk' : 'bw'} onChange={(e) => { const cpk = e.target.value === 'cpk'; setDocumentStyle({ ...documentStyle, cpk }); setCpkMode(cpk); }}><option value="bw">Blanco y negro</option><option value="cpk">Colores CPK</option></select></label><label className="check-row"><input type="checkbox" checked={documentStyle.showMethyl} onChange={(e) => setDocumentStyle({ ...documentStyle, showMethyl: e.target.checked })}/> Mostrar CH₃ explícitos</label><label className="check-row"><input type="checkbox" checked={documentStyle.transparent} onChange={(e) => setDocumentStyle({ ...documentStyle, transparent: e.target.checked })}/> Fondo transparente al exportar</label><label>Resolución PNG <select value={documentStyle.pngResolution} onChange={(e) => setDocumentStyle({ ...documentStyle, pngResolution: Number(e.target.value) as 1 | 300 | 600 })}><option value="1">1× / pantalla</option><option value="300">300 DPI</option><option value="600">600 DPI</option></select></label></div>}</div></div><svg ref={svgRef} className={`canvas ${tool !== 'select' ? 'drawing' : ''}`} onClick={onCanvasClick} onPointerDown={(e) => { if (e.target === e.currentTarget) handlePointerDown(e); }} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onPointerLeave={() => setRingCursor(null)} onWheel={(e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom((z) => Math.max(40, Math.min(200, z + (e.deltaY < 0 ? 10 : -10)))); } else setPan((p) => ({ x: p.x - e.deltaX, y: p.y - e.deltaY })); }} onContextMenu={(e) => e.preventDefault()}>
-          <defs><pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".65" fill="#dfe3e8"/></pattern></defs><rect width="100%" height="100%" fill="url(#dots)"/>
-          <g transform={`translate(${pan.x} ${pan.y}) scale(${zoom / 100})`}>{drawing.bonds.map(renderBond)}
-            {drawing.notes.map((note) => <g key={note.id} transform={`translate(${note.x} ${note.y})`} className="note-mark" onClick={(e) => { e.stopPropagation(); if (tool === 'erase') commit({ ...drawing, notes: drawing.notes.filter((n) => n.id !== note.id) }); else setSelected([note.id]); }}>
-              {note.kind === 'arrow' && <><line x1="-42" y1="0" x2="42" y2="0"/><path d="m34-6 8 6-8 6"/></>}{note.kind === 'equilibrium' && <><path d="M-42-5h82l-7-6m7 6-7 6M42 8h-82l7-6m-7 6 7 6"/></>}{note.kind === 'retro' && <><line x1="42" y1="0" x2="-42" y2="0"/><path d="m-34-6-8 6 8 6"/></>}{note.kind === 'plus' && <><path d="M-9 0h18M0-9V9"/></>}{note.kind === 'bracket' && <><path d="M-12-24h-8v48h8m32-48h8v48h-8"/></>}{note.kind === 'polymer' && <><path d="M-18-28h-9v56h9m36-56h9v56h-9"/><text x="0" y="6" textAnchor="middle" className="polymer-subscript">{note.subscript ?? 'n'}</text></>}{note.kind === 'curved' && <><path d={`M-42 18 Q${note.cx ?? 8} ${note.cy ?? -22} 42 -18`}/><path d="m34-24 8 6-10 4"/></>}{note.kind === 'fishhook' && <><path d={`M-42 18 Q${note.cx ?? 8} ${note.cy ?? -22} 42 -18`}/><path d="m34-24 8 6-10 4"/><circle cx="42" cy="-18" r="1.7" fill="currentColor"/></>}{note.kind === 'text' && <text x="0" y="0">{withChemicalSubscripts(note.text ?? '')}</text>}
-            </g>)}
+        <div className="canvas-toolbar"><div className="doc-tabs">{tabs.map((tab) => <button key={tab.id} className={`doc-tab ${tab.id === activeTab.id ? 'active' : ''}`} onClick={() => { setActiveTabId(tab.id); setSelected([]); }} onDoubleClick={() => setRenamingTab({ id: tab.id, value: tab.name })}>{renamingTab?.id === tab.id ? <input className="tab-rename-input" value={renamingTab.value} autoFocus onClick={(e) => e.stopPropagation()} onChange={(e) => setRenamingTab({ id: tab.id, value: e.target.value })} onBlur={() => { const v = renamingTab.value.trim(); if (v) setTabs((prev) => prev.map((t) => t.id === tab.id ? { ...t, name: v } : t)); setRenamingTab(null); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur(); }}/> : <span>{tab.name}</span>}{tabs.length > 1 && <span className="tab-x" onClick={(e) => { e.stopPropagation(); closeTab(tab.id); }}>×</span>}</button>)}<button className="doc-tab-add" title="Nueva pestaña de molécula" onClick={addTab}>+</button></div><div className="canvas-actions"><button className="subtle-btn cpk-toggle" onClick={() => setCpkMode((mode) => !mode)} title="Alternar color CPK / blanco y negro"><span>{cpkMode ? 'Color CPK' : 'B/N ACS 1996'}</span></button><button className="subtle-btn" onClick={clean} title="Optimizar estructura 2D (Ctrl+Shift+K)"><Icon name="clean"/> Optimizar 2D</button><span className="vsep"/><button className="subtle-btn" onClick={rotate} title="Girar 90° (o usa el tirador superior de la selección)"><Icon name="rotate"/></button><button className="subtle-btn" title="Voltear horizontalmente" onClick={() => rotateSelection(true, false)}><Icon name="flip"/></button><button className="subtle-btn" title="Alinear horizontalmente" onClick={() => alignSelection('h')}>⬌</button><button className="subtle-btn" title="Alinear verticalmente" onClick={() => alignSelection('v')}>⬍</button><button className="subtle-btn" title="Duplicar selección (Ctrl+D)" onClick={duplicateSelection}><span className="duplicate-icon">▢</span></button><label className="subtle-btn file-command" title="Cargar imagen de fondo para calcar (oculta al exportar)">Calco<input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) { setTracingImage({ url: URL.createObjectURL(f), opacity: 0.35 }); setNotice('Imagen de calco cargada'); } }}/></label>{tracingImage && <span className="tracing-controls"><input type="range" min="0.1" max="0.85" step="0.05" value={tracingImage.opacity} onChange={(e) => setTracingImage({ ...tracingImage, opacity: Number(e.target.value) })} title="Opacidad del calco"/><button className="subtle-btn" onClick={() => setTracingImage(null)} title="Quitar imagen de calco">×</button></span>}</div></div>
+        <div className="canvas-stage" onDragOver={(e) => { e.preventDefault(); setDraggingFile(true); }} onDragLeave={() => setDraggingFile(false)} onDrop={handleDropFile}>{draggingFile && <div className="drop-overlay">Suelta aquí un archivo químico (.mol, .sdf, .cdxml, .xyz, .cif, .pdb, .log/.out) o una imagen para calcar</div>}<div className="paper-label"><span className="paper-icon">◈</span> Lienzo químico <span className="paper-dot"/><div className="style-selector"><button onClick={() => setStyleMenuOpen((open) => !open)}>{documentStyle.name} <span>⌄</span></button>{styleMenuOpen && <div className="style-menu">{documentPresets.map((preset) => <button key={preset.id} className={documentStyle.id === preset.id ? 'active' : ''} onClick={() => { setDocumentStyle(preset); setCpkMode(preset.cpk); setStyleMenuOpen(false); setStylePanelOpen(true); }}><strong>{preset.name}</strong><small>{preset.bondWidth.toFixed(1)} px · doble {preset.doubleGap}%</small></button>)}</div>}<button className="style-customize" onClick={() => setStylePanelOpen((open) => !open)}>Personalizar estilo</button>{stylePanelOpen && <div className="style-panel"><label>Grosor de enlace <input type="range" min="0.7" max="3.2" step="0.1" value={documentStyle.bondWidth} onChange={(e) => setDocumentStyle({ ...documentStyle, bondWidth: Number(e.target.value) })}/></label><label>Separación doble/triple <input type="range" min="10" max="24" step="1" value={documentStyle.doubleGap} onChange={(e) => setDocumentStyle({ ...documentStyle, doubleGap: Number(e.target.value) })}/></label><label>Tipografía <select value={documentStyle.font} onChange={(e) => setDocumentStyle({ ...documentStyle, font: e.target.value })}><option value="Arial, Helvetica, sans-serif">Arial / Helvetica</option><option value="Inter, Arial, sans-serif">Inter</option><option value="Times New Roman, Georgia, serif">Times / Serif</option></select></label><label>Tamaño de etiqueta <input type="range" min="12" max="24" step="1" value={documentStyle.labelSize} onChange={(e) => setDocumentStyle({ ...documentStyle, labelSize: Number(e.target.value) })}/></label><label><span>Heteroátomos</span><select value={documentStyle.cpk ? 'cpk' : 'bw'} onChange={(e) => { const cpk = e.target.value === 'cpk'; setDocumentStyle({ ...documentStyle, cpk }); setCpkMode(cpk); }}><option value="bw">Blanco y negro</option><option value="cpk">Colores CPK</option></select></label><label className="check-row"><input type="checkbox" checked={documentStyle.showMethyl} onChange={(e) => setDocumentStyle({ ...documentStyle, showMethyl: e.target.checked })}/> Mostrar CH₃ explícitos</label><label className="check-row"><input type="checkbox" checked={documentStyle.transparent} onChange={(e) => setDocumentStyle({ ...documentStyle, transparent: e.target.checked })}/> Fondo transparente al exportar</label><label>Resolución PNG <select value={documentStyle.pngResolution} onChange={(e) => setDocumentStyle({ ...documentStyle, pngResolution: Number(e.target.value) as 1 | 300 | 600 })}><option value="1">1× / pantalla</option><option value="300">300 DPI</option><option value="600">600 DPI</option></select></label><label>Escala de publicación <select value={documentStyle.exportScale ?? 1} onChange={(e) => setDocumentStyle({ ...documentStyle, exportScale: Number(e.target.value) })}><option value="1">100% (ACS 1996)</option><option value="1.5">150% (Diapositiva)</option><option value="2">200% (Póster)</option></select></label></div>}</div></div><svg ref={svgRef} className={`canvas ${tool !== 'select' ? 'drawing' : ''} ${spacePanning ? 'panning' : ''}`} onClick={onCanvasClick} onPointerDown={(e) => { if (e.target === e.currentTarget || tool === 'erase' || tool === 'lasso') handlePointerDown(e); }} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onPointerLeave={() => { setRingCursor(null); setEraseCursor(null); }} onWheel={(e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom((z) => Math.max(40, Math.min(200, z + (e.deltaY < 0 ? 10 : -10)))); } else setPan((p) => ({ x: p.x - e.deltaX, y: p.y - e.deltaY })); }} onContextMenu={(e) => e.preventDefault()}>
+          <defs><pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".65" fill="#dfe3e8"/></pattern></defs><rect width="100%" height="100%" fill="url(#dots)" pointerEvents="none"/>
+          <g transform={`translate(${pan.x} ${pan.y}) scale(${zoom / 100})`}>
+            {tracingImage && <image className="tracing-underlay" href={tracingImage.url} x="160" y="90" width="580" height="380" opacity={tracingImage.opacity} preserveAspectRatio="xMidYMid meet" pointerEvents="none"/>}
+            {drawing.notes.filter((n) => n.kind === 'highlight_box').map((note) => {
+              const w = note.width ?? 110, h = note.height ?? 76;
+              const col = note.color ?? '#3b82f6';
+              const sel = selected.includes(note.id);
+              return (
+                <g key={note.id} transform={`translate(${note.x} ${note.y})`} className={`note-mark ${sel ? 'selected-note' : ''}`} onPointerDown={(e) => handlePointerDown(e, undefined, note)} onDoubleClick={(e) => { e.stopPropagation(); setEditingNote(note); }} onClick={(e) => { e.stopPropagation(); if (tool === 'erase') commit({ ...drawing, notes: drawing.notes.filter((n) => n.id !== note.id) }); else setSelected([note.id]); }}>
+                  <rect x={-w / 2} y={-h / 2} width={w} height={h} rx="10" fill={col} fillOpacity="0.14" stroke={sel ? '#5d6ee5' : col} strokeWidth={sel ? 2 : 1.3} strokeDasharray="5 3"/>
+                  {note.text && <text x="0" y={-h / 2 - 6} textAnchor="middle" style={{ fill: col, fontSize: 11, fontWeight: 700, stroke: 'none' }}>{withChemicalSubscripts(note.text)}</text>}
+                </g>
+              );
+            })}
+            {drawing.bonds.map(renderBond)}
+            {drawing.notes.filter((n) => n.kind !== 'highlight_box').map((note) => {
+              const len = note.length ?? 92;
+              const half = len / 2;
+              const ang = note.angle ?? 0;
+              const sel = selected.includes(note.id);
+              const strokeCol = sel ? '#5d6ee5' : (note.color ?? (documentStyle.darkCanvas ? '#e8edf5' : '#252d3b'));
+              const wavyPath = () => {
+                const segs = 8;
+                let d = `M${-half} 0`;
+                for (let i = 1; i <= segs; i += 1) {
+                  const x1 = -half + (len * (i - 0.5)) / segs;
+                  const x2 = -half + (len * i) / segs;
+                  const y1 = i % 2 === 0 ? -5 : 5;
+                  d += ` Q${x1.toFixed(1)} ${y1} ${x2.toFixed(1)} 0`;
+                }
+                return d;
+              };
+              return (
+                <g key={note.id} transform={`translate(${note.x} ${note.y})`} className={`note-mark ${sel ? 'selected-note' : ''}`} style={{ stroke: strokeCol, cursor: tool === 'select' ? 'grab' : undefined }} onPointerDown={(e) => handlePointerDown(e, undefined, note)} onDoubleClick={(e) => { e.stopPropagation(); setEditingNote(note); }} onClick={(e) => { e.stopPropagation(); if (tool === 'erase') commit({ ...drawing, notes: drawing.notes.filter((n) => n.id !== note.id) }); else setSelected([note.id]); }}>
+                  <g transform={ang ? `rotate(${ang})` : undefined}>
+                    {note.kind === 'arrow' && <><line x1={-half} y1="0" x2={half} y2="0" stroke="transparent" strokeWidth="14"/><line x1={-half} y1="0" x2={half} y2="0"/><path d={`M${half - 8} -5 L${half} 0 L${half - 8} 5`}/></>}
+                    {note.kind === 'hv_arrow' && <><line x1={-half} y1="0" x2={half} y2="0" stroke="transparent" strokeWidth="14"/><line x1={-half} y1="0" x2={half} y2="0"/><path d={`M${half - 8} -5 L${half} 0 L${half - 8} 5`}/></>}
+                    {note.kind === 'dashed_arrow' && <><line x1={-half} y1="0" x2={half} y2="0" stroke="transparent" strokeWidth="14"/><line x1={-half} y1="0" x2={half} y2="0" strokeDasharray="5 4"/><path d={`M${half - 8} -5 L${half} 0 L${half - 8} 5`}/></>}
+                    {note.kind === 'nonrad_arrow' && <><line x1={-half} y1="0" x2={half} y2="0" stroke="transparent" strokeWidth="14"/><path d={wavyPath()}/><path d={`M${half - 7} -5 L${half} 0 L${half - 7} 5`}/></>}
+                    {note.kind === 'equilibrium' && <><line x1={-half} y1="0" x2={half} y2="0" stroke="transparent" strokeWidth="16"/><path d={`M${-half} -4 H${half} l-8 -5 M${half} 4 H${-half} l8 5`}/></>}
+                    {note.kind === 'retro' && <><line x1={-half} y1="0" x2={half} y2="0" stroke="transparent" strokeWidth="16"/><line x1={half} y1="-3" x2={-half + 6} y2="-3"/><line x1={half} y1="3" x2={-half + 6} y2="3"/><path d={`M${-half + 10} -7 L${-half} 0 L${-half + 10} 7`}/></>}
+                    {note.kind === 'energy_level' && <><line x1={-half} y1="0" x2={half} y2="0" stroke="transparent" strokeWidth="14"/><line x1={-half} y1="0" x2={half} y2="0" strokeWidth="2.8"/></>}
+                    {note.kind === 'plus' && <><circle r="11" fill="transparent" stroke="none"/><path d="M-9 0h18M0-9V9"/></>}
+                    {note.kind === 'bracket' && <><rect x="-24" y="-26" width="48" height="52" fill="transparent" stroke="none"/><path d="M-12-24h-8v48h8m32-48h8v48h-8"/></>}
+                    {note.kind === 'polymer' && <><rect x="-30" y="-30" width="60" height="60" fill="transparent" stroke="none"/><path d="M-18-28h-9v56h9m36-56h9v56h-9"/><text x="32" y="26" textAnchor="start" className="polymer-subscript" style={{ fill: strokeCol }}>{note.subscript ?? 'n'}</text></>}
+                    {note.kind === 'curved' && <><path d={`M-42 18 Q${note.cx ?? 8} ${note.cy ?? -22} 42 -18`}/><path d="m34-24 8 6-10 4"/></>}
+                    {note.kind === 'fishhook' && <><path d={`M-42 18 Q${note.cx ?? 8} ${note.cy ?? -22} 42 -18`}/><path d="m34-24 8 6-10 4"/><circle cx="42" cy="-18" r="1.7" fill="currentColor"/></>}
+                  </g>
+                  {note.kind === 'energy_level' && note.text && <text x={half + 8} y="4" textAnchor="start" style={{ fill: strokeCol, fontSize: 13, fontWeight: 700, stroke: 'none' }}>{withChemicalSubscripts(note.text)}</text>}
+                  {note.topText && <text x={ang === 90 ? 14 : ang === -90 ? -14 : 0} y={Math.abs(ang) === 90 ? 4 : -12} textAnchor={ang === 90 ? 'start' : ang === -90 ? 'end' : 'middle'} style={{ fill: strokeCol, fontSize: 12, fontWeight: 600, stroke: 'none' }}>{withChemicalSubscripts(note.topText)}</text>}
+                  {note.bottomText && <text x="0" y="19" textAnchor="middle" style={{ fill: strokeCol, fontSize: 11, stroke: 'none' }}>{withChemicalSubscripts(note.bottomText)}</text>}
+                  {note.kind === 'text' && <text x="0" y="0" style={{ fill: strokeCol, fontSize: note.fontSize ?? 14, fontWeight: 600, stroke: 'none' }}>{withChemicalSubscripts(note.text ?? '')}</text>}
+                </g>
+              );
+            })}
             {drawing.atoms.map((atom) => {
               const invalid = fallbackProperties.invalid.includes(atom.id);
-              const terminalMethyl = documentStyle.showMethyl && atom.element === 'C' && drawing.bonds.filter((bond) => bond.a === atom.id || bond.b === atom.id).length === 1;
-              const defaultAtomFill = documentStyle.darkCanvas ? '#e8edf5' : (cpkMode ? '#273142' : '#000000');
-              return <g key={atom.id} className={`atom ${selected.includes(atom.id) ? 'selected' : ''}`} transform={`translate(${atom.x} ${atom.y})`} onPointerDown={(e) => handlePointerDown(e, atom)} onMouseEnter={() => setHovered(atom.id)} onMouseLeave={() => setHovered(null)}>
+              const disp = atomDisplayMap.get(atom.id);
+              const defaultAtomFill = atom.color ?? (documentStyle.darkCanvas ? '#e8edf5' : (cpkMode ? '#273142' : '#000000'));
+              const dec = (atom.charge || atom.excited || atom.partialCharge || atom.radical || atom.lonePair)
+                ? getDecoratorOffset(atom, drawing.bonds, atomMap, disp?.hidden ? '' : (disp?.text ?? ''))
+                : { x: 10, y: -10 };
+              return <g key={atom.id} className={`atom ${selected.includes(atom.id) ? 'selected' : ''}`} transform={`translate(${atom.x} ${atom.y})`} onPointerDown={(e) => handlePointerDown(e, atom)} onDoubleClick={(e) => { e.stopPropagation(); setInlineLabel({ atomId: atom.id, value: atom.element === 'C' ? '' : atom.element }); }} onMouseEnter={() => setHovered(atom.id)} onMouseLeave={() => setHovered(null)}>
+              {atom.highlight && <circle r="17" fill={atom.highlight} fillOpacity="0.26" pointerEvents="none"/>}
               {invalid && <rect x="-11" y="-11" width="22" height="22" rx="4" fill="none" stroke="#dc5a5a" strokeWidth="1.3"/>}
               <circle className="atom-hit" r="13" fill="transparent"/><circle className="atom-focus" r="14" fill="none" stroke={selected.includes(atom.id) ? '#6879e8' : hovered === atom.id ? '#aab4f5' : 'transparent'} strokeWidth="1.5"/>
-              {(atom.element !== 'C' || terminalMethyl || atom.charge || atom.radical || atom.lonePair) && <text className="element-label" style={{ fill: defaultAtomFill, fontFamily: documentStyle.font, fontSize: documentStyle.labelSize, fontWeight: documentStyle.id === 'presentation' ? 700 : documentStyle.id === 'dark' ? 700 : 600 }} textAnchor="middle" dominantBaseline="central">{renderColoredChemicalLabel(terminalMethyl ? 'CH3' : atom.element, cpkMode, defaultAtomFill)}</text>}
+              {disp && !disp.hidden && <text className="element-label" style={{ fill: defaultAtomFill, fontFamily: documentStyle.font, fontSize: documentStyle.labelSize, fontWeight: documentStyle.id === 'presentation' || documentStyle.id === 'dark' ? 700 : 600 }} textAnchor="middle" dominantBaseline="central">{renderColoredChemicalLabel(disp.text, cpkMode && !atom.color, defaultAtomFill)}</text>}
               {cipEnabled && atom.cip && <text x="12" y="12" className="cip-label">({atom.cip})</text>}
-              {atom.charge && <text x="9" y="-9" className="charge-label">{atom.charge > 0 ? '+' : '−'}{Math.abs(atom.charge) > 1 ? Math.abs(atom.charge) : ''}</text>}{atom.radical && <circle cx="9" cy="-7" r="2" fill="#293344"/>}{atom.lonePair && <><circle cx="9" cy="-7" r="1.5" fill="#293344"/><circle cx="13" cy="-7" r="1.5" fill="#293344"/></>}
+              {atom.charge && <text x={dec.x} y={dec.y} textAnchor="middle" dominantBaseline="central" className="charge-label" style={atom.color ? { fill: atom.color } : undefined}>{Math.abs(atom.charge) > 1 ? Math.abs(atom.charge) : ''}{atom.charge > 0 ? '+' : '−'}</text>}
+              {atom.excited && <text x={dec.x} y={dec.y} textAnchor="middle" dominantBaseline="central" className="excited-star">*</text>}
+              {atom.partialCharge && <text x={dec.x} y={dec.y} textAnchor="middle" dominantBaseline="central" className={`partial-charge ${atom.partialCharge === 'δ+' ? 'pos' : 'neg'}`}>{atom.partialCharge}</text>}
+              {atom.radical && <circle cx={dec.x} cy={dec.y} r="2.6" fill={defaultAtomFill}/>}{atom.lonePair && <><circle cx={dec.x - 2.8} cy={dec.y} r="2" fill={defaultAtomFill}/><circle cx={dec.x + 2.8} cy={dec.y} r="2" fill={defaultAtomFill}/></>}
               {inlineLabel?.atomId === atom.id && <foreignObject x="-48" y="-14" width="96" height="28"><input className="inline-atom-label" value={inlineLabel.value} autoFocus onChange={(e) => setInlineLabel({ atomId: atom.id, value: e.target.value })} onBlur={() => { const value = inlineLabel.value.trim(); if (value) commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === atom.id ? { ...a, element: value } : a) }); setInlineLabel(null); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur(); }}/></foreignObject>}
             </g>;
             })}
+            {selectionBounds && (tool === 'select' || tool === 'lasso') && (
+              <g className="selection-rot-handle">
+                <rect x={selectionBounds.minX - 14} y={selectionBounds.minY - 14} width={selectionBounds.maxX - selectionBounds.minX + 28} height={selectionBounds.maxY - selectionBounds.minY + 28} rx="6" fill="none" stroke="#6678e8" strokeWidth="1" strokeDasharray="4 3" pointerEvents="none"/>
+                <line x1={selectionBounds.cx} y1={selectionBounds.minY - 14} x2={selectionBounds.cx} y2={selectionBounds.minY - 32} stroke="#6678e8" strokeWidth="1.2" pointerEvents="none"/>
+                <circle cx={selectionBounds.cx} cy={selectionBounds.minY - 36} r="6" fill="#fff" stroke="#5d6ee5" strokeWidth="1.8" style={{ cursor: 'grab' }} onPointerDown={(e) => {
+                  e.stopPropagation();
+                  const p = point(e);
+                  dragSnapshot.current = drawing;
+                  movedPointer.current = false;
+                  const origAtoms = new Map(drawing.atoms.filter((a) => selected.includes(a.id)).map((a) => [a.id, { x: a.x, y: a.y }]));
+                  rotDragRef.current = { cx: selectionBounds.cx, cy: selectionBounds.cy, startAngle: Math.atan2(p.y - selectionBounds.cy, p.x - selectionBounds.cx), origAtoms };
+                  (e.currentTarget as SVGElement).setPointerCapture?.(e.pointerId);
+                }}/>
+              </g>
+            )}
             {ringPreviewGeometry && <g className="ring-ghost" pointerEvents="none" opacity=".48">{ringPreviewGeometry.bonds.map((bond) => { const a = ringPreviewGeometry.atoms.find((atom) => atom.id === bond.a), b = ringPreviewGeometry.atoms.find((atom) => atom.id === bond.b); return a && b ? <line key={bond.id} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#5d72e8" strokeWidth="2" strokeDasharray="5 3"/> : null; })}{ringPreviewGeometry.atoms.filter((atom) => atom.element !== 'C').map((atom) => <text key={atom.id} x={atom.x} y={atom.y} textAnchor="middle" dominantBaseline="central" fill="#5368d8" fontSize="14" fontWeight="600">{atom.element === 'NH' ? 'N' : atom.element}</text>)}</g>}
             {bondPreview && <g className="bond-preview"><line x1={bondPreview.x1} y1={bondPreview.y1} x2={bondPreview.x2} y2={bondPreview.y2} stroke="#6678e8" strokeWidth="2.2" strokeLinecap="round"/><circle cx={bondPreview.x2} cy={bondPreview.y2} r="6" fill="#fff" fillOpacity=".9" stroke="#6678e8" strokeWidth="1.5"/></g>}
-            {chainStart && chainEnd && <g className="chain-preview"><line x1={chainStart.x} y1={chainStart.y} x2={chainEnd.x} y2={chainEnd.y} stroke="#6d7ae8" strokeWidth="2" strokeDasharray="5 4"/><circle cx={chainStart.x} cy={chainStart.y} r="4" fill="#fff" stroke="#6d7ae8"/><rect x={chainEnd.x - 16} y={chainEnd.y - 30} width="32" height="18" rx="9" fill="#5f70df"/><text x={chainEnd.x} y={chainEnd.y - 17} textAnchor="middle" fontSize="9" fill="#fff">{Math.max(2, Math.round(Math.hypot(chainEnd.x - chainStart.x, chainEnd.y - chainStart.y) / 42))} C</text></g>}
+            {chainStart && chainEnd && (() => {
+              const pts = buildZigzagChainPoints(chainStart, chainEnd);
+              const last = pts[pts.length - 1];
+              return <g className="chain-preview"><polyline points={pts.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" stroke="#6d7ae8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/><circle cx={chainStart.x} cy={chainStart.y} r="4" fill="#fff" stroke="#6d7ae8"/><rect x={last.x - 18} y={last.y - 30} width="36" height="18" rx="9" fill="#5f70df"/><text x={last.x} y={last.y - 17} textAnchor="middle" fontSize="9" fill="#fff">{pts.length} C</text></g>;
+            })()}
             {marquee && <rect x={Math.min(marquee.x, marquee.ex)} y={Math.min(marquee.y, marquee.ey)} width={Math.abs(marquee.ex - marquee.x)} height={Math.abs(marquee.ey - marquee.y)} fill="#6678e8" fillOpacity=".08" stroke="#6678e8" strokeDasharray="4 3"/>}
+            {lassoPoints && lassoPoints.length > 1 && <polygon className="lasso-preview" points={lassoPoints.map((pt) => `${pt.x},${pt.y}`).join(' ')} fill="#6678e8" fillOpacity=".10" stroke="#5d6ee5" strokeWidth="1.5" strokeDasharray="4 3" pointerEvents="none"/>}
+            {tool === 'erase' && eraseCursor && <circle className="erase-preview" cx={eraseCursor.x} cy={eraseCursor.y} r="13" fill="#ef4444" fillOpacity={erasingRef.current ? '.18' : '.07'} stroke="#ef4444" strokeWidth="1.3" strokeDasharray="3 2" pointerEvents="none"/>}
           </g>
-        </svg><div className="canvas-hint">{tool === 'select' ? 'Arrastra para seleccionar · Ctrl + rueda para zoom' : tool === 'ring' ? 'Selecciona una plantilla y haz clic en el lienzo, un enlace o un átomo' : 'Haz clic en el lienzo para dibujar'}</div><div className="zoom-controls"><button onClick={() => setZoom((z) => Math.max(40, z - 10))}><Icon name="zoomOut" size={16}/></button><span>{zoom}%</span><button onClick={() => setZoom((z) => Math.min(200, z + 10))}><Icon name="zoomIn" size={16}/></button><button className="fit-btn" title="Centrar lienzo" onClick={() => { setPan({ x: 0, y: 0 }); setZoom(100); }}>↗</button></div></div>
-        <div className="bottom-strip"><div className="bottom-status"><span className="status-dot"/> Todos los cambios están guardados <span className="status-sep">·</span> {drawing.atoms.length} átomos <span className="status-sep">·</span> {drawing.bonds.length} enlaces</div><div className="bottom-keys"><kbd>V</kbd> Selección <kbd>⌘</kbd><kbd>Z</kbd> Deshacer</div></div>
+        </svg><div className="canvas-hint">{tool === 'select' ? 'Arrastra para seleccionar · Doble clic en átomo/flecha para editar · Ctrl+K importar' : tool === 'lasso' ? 'Arrastra a mano alzada para rodear átomos/notas · Shift para sumar' : tool === 'erase' ? 'Haz clic o mantén pulsado y arrastra para borrar continuamente' : tool === 'ring' ? 'Selecciona una plantilla y haz clic en el lienzo, un enlace o un átomo' : 'Haz clic o arrastra en el lienzo para dibujar'}</div><div className="zoom-controls"><button onClick={() => setZoom((z) => Math.max(40, z - 10))}><Icon name="zoomOut" size={16}/></button><span>{zoom}%</span><button onClick={() => setZoom((z) => Math.min(200, z + 10))}><Icon name="zoomIn" size={16}/></button><button className="fit-btn" title="Centrar lienzo" onClick={() => { setPan({ x: 0, y: 0 }); setZoom(100); }}>↗</button></div></div>
+        <div className="bottom-strip"><div className="bottom-status"><span className="status-dot"/> Todos los cambios están guardados <span className="status-sep">·</span> {drawing.atoms.length} átomos <span className="status-sep">·</span> {drawing.bonds.length} enlaces</div><div className="bottom-keys"><kbd>V</kbd> Selección <kbd>Q</kbd> Lazo <kbd>E</kbd> Borrar <kbd>Ctrl+K</kbd> Importar <button className="cheatsheet-trigger" onClick={() => setCheatsheetOpen(true)} title="Abrir guía rápida de atajos (? o F1)">? Atajos</button></div></div>
       </section>
       <aside className={`rightbar ${panelOpen ? '' : 'panel-collapsed'}`}><div className="panel-heading"><div><span className="eyebrow">ANÁLISIS MOLECULAR</span><h2>Propiedades</h2></div><button className="dots-btn" aria-label={panelOpen ? 'Contraer propiedades' : 'Expandir propiedades'} title={panelOpen ? 'Contraer panel' : 'Expandir panel'} onClick={() => setPanelOpen((open) => !open)}>{panelOpen ? '›' : '‹'}</button></div>
-        <div className="molecule-card"><div className="molecule-card-top"><div className="molecule-glyph"><svg viewBox="0 0 50 50"><path d="m25 5 17 10v20L25 45 8 35V15z" fill="none" stroke="currentColor" strokeWidth="2"/><path d="m8 15 17 10 17-10M25 25v20" fill="none" stroke="currentColor" strokeWidth="1.5"/><circle cx="25" cy="25" r="4" fill="currentColor"/></svg></div><div><strong>{activeTab.name}</strong><span>Compuesto orgánico</span></div><button className="card-menu" title="Insertar análisis en el lienzo" onClick={insertAnalysisBox}>+T</button></div><div className="formula">{activeFormula}</div><div className="formula-caption">{propertyScope.toUpperCase()} · FÓRMULA MOLECULAR{fallbackProperties.invalid.length > 0 && <span className="valence-warning"> · {fallbackProperties.invalid.length} valencia(s) por revisar</span>}</div></div>
-        <div className="stats-grid"><div className="stat-card"><span>Masa exacta</span><strong>{activeExactMass.toFixed(4)} <small>Da</small></strong></div><div className="stat-card"><span>Peso molecular</span><strong>{activeMolecularWeight.toFixed(2)} <small>g/mol</small></strong></div></div>
-        <div className="identifier"><div className="field-label">SMILES CANÓNICO <span className="copy" onClick={() => { if (activeCanonicalSmiles) { navigator.clipboard?.writeText(activeCanonicalSmiles); setNotice('SMILES copiado'); } }}>Copiar</span></div><div className="code-box">{activeCanonicalSmiles || 'No disponible para esta estructura'}</div></div>
-        <div className="identifier"><div className="field-label">ANÁLISIS ELEMENTAL <span className="copy" onClick={insertAnalysisBox}>Insertar en lienzo</span></div><div className="code-box">{elementalAnalysis.text}</div></div>
-        {(physChem.cLogP !== undefined || physChem.tpsa !== undefined) && <div className="physchem-grid"><div className="physchem-pill"><span>cLogP</span><strong>{physChem.cLogP?.toFixed(2) ?? '—'}</strong></div><div className="physchem-pill"><span>TPSA (Å²)</span><strong>{physChem.tpsa?.toFixed(1) ?? '—'}</strong></div><div className="physchem-pill"><span>HBD / HBA</span><strong>{physChem.hbd ?? 0} / {physChem.hba ?? 0}</strong></div></div>}
-        <div className="panel-divider"/><div className="panel-actions"><button className="clean-button" onClick={clean}><Icon name="clean"/> Limpiar estructura 2D <span>✦</span></button><button className="import-button" onClick={() => { setDialogText(''); setDialog('smiles'); }}><Icon name="import"/> Importar SMILES / MOL / XYZ / CIF</button><button className="import-button" onClick={() => void copyPngToClipboard()}><Icon name="download"/> Copiar PNG {documentStyle.pngResolution} DPI {documentStyle.transparent ? '(sin fondo)' : ''}</button></div>
-        <div className="export-section"><div className="field-label">EXPORTAR COMO</div><div className="export-grid"><button onClick={exportSvg}>SVG</button><button onClick={exportPdf}>PDF</button><button onClick={exportPng}>PNG</button><button onClick={exportCdxmlFile}>CDXML</button><button onClick={() => exportMol()}>MOL</button><button onClick={() => exportMol(true)}>SDF</button><button onClick={exportSmiles}>SMILES</button><button onClick={exportXyz} title="Abrir visor 3D interactivo y exportar .xyz / Gaussian .com">3D / XYZ</button><button onClick={() => void copySvgToClipboard()}>Copiar SVG</button></div></div>
-        <div className="panel-divider"/><div className="selected-tools"><div className="field-label">EDICIÓN RÁPIDA</div><div className="quick-buttons"><button onClick={() => addCharge(1)} title="Añadir carga positiva">+ Carga</button><button onClick={() => addCharge(-1)} title="Añadir carga negativa">− Carga</button><button onClick={() => { const atom = selected[0]; if (atom) commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === atom ? { ...a, radical: !a.radical } : a) }); }}>Radical</button><button onClick={() => { const atom = selected[0]; if (atom) commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === atom ? { ...a, lonePair: !a.lonePair } : a) }); }}>Par libre</button><button className={cipEnabled ? 'chosen' : ''} onClick={() => { const next = !cipEnabled; setCipEnabled(next); if (next && engineMolecule) setDrawing((d) => ({ ...d, atoms: applyCipLabels(engineMolecule, d.atoms) })); else if (!next) setDrawing((d) => ({ ...d, atoms: d.atoms.map((a) => ({ ...a, cip: undefined })) })); }}>CIP R/S</button></div>{selectedExpandableAtom && <button className="expand-btn" onClick={expandSelectedGroup}>Expandir grupo {selectedExpandableAtom.group.label}</button>}<button className="delete-selected" onClick={removeSelection} disabled={!selected.length}>Eliminar selección</button></div>
+        {showMolecularAnalysis ? <>
+          <div className="molecule-card"><div className="molecule-card-top"><div className="molecule-glyph"><svg viewBox="0 0 40 40" fill="none"><path d="M21.9 20.5 L23.5 20.7 M21.9 17.4 L24.5 17.8 M21.9 14.3 L25.5 14.9 M21.9 11.3 L26.5 12.1" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" opacity=".45"/><path d="M22 25 L30.8 13.2 L35 16.8 Z" fill="currentColor"/><path d="M32.3 10.9 L36.4 14.4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" opacity=".75"/><path d="M34 8.2 L38.2 11.8" stroke="#f43f5e" strokeWidth="2.4" strokeLinecap="round"/><path d="M4.5 33 L11 25 L22 25 L28.5 33" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"/><path d="M8 34.4 L13.1 28.1" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg></div><div><strong>{activeTab.name}</strong><span>{selectionAtoms.length ? 'Selección activa' : 'Compuesto único'}</span></div><button className="card-menu" title="Insertar análisis en el lienzo" onClick={insertAnalysisBox}>+T</button></div><div className="formula">{activeFormula}</div><div className="formula-caption">{propertyScope.toUpperCase()} · FÓRMULA MOLECULAR{fallbackProperties.invalid.length > 0 && <span className="valence-warning"> · {fallbackProperties.invalid.length} valencia(s) por revisar</span>}</div></div>
+          <div className="stats-grid"><div className="stat-card"><span>Masa exacta</span><strong>{activeExactMass.toFixed(4)} <small>Da</small></strong></div><div className="stat-card"><span>Peso molecular</span><strong>{activeMolecularWeight.toFixed(2)} <small>g/mol</small></strong></div></div>
+          <div className="identifier"><div className="field-label">NOMBRE IUPAC <span className="iupac-actions">{iupacName.value && <span className="copy" onClick={() => { const maxY = Math.max(...drawing.atoms.map((a) => a.y)); const cx = drawing.atoms.reduce((s, a) => s + a.x, 0) / (drawing.atoms.length || 1); commit({ ...drawing, notes: [...drawing.notes, { id: id(), x: cx - 70, y: maxY + 38, kind: 'text', text: iupacName.value }] }); setNotice('Nombre IUPAC insertado en el lienzo'); }}>+ Lienzo</span>}{iupacName.value && <span className="copy" onClick={() => { navigator.clipboard?.writeText(iupacName.value); setNotice('Nombre IUPAC copiado'); }}>Copiar</span>}</span></div><div className={`code-box ${!iupacName.value ? 'muted' : ''}`}>{iupacName.loading ? 'Calculando IUPAC…' : (iupacName.value || 'No disponible para esta estructura')}</div></div>
+          <div className="identifier"><div className="field-label">SMILES CANÓNICO <span className="copy" onClick={() => { if (activeCanonicalSmiles) { navigator.clipboard?.writeText(activeCanonicalSmiles); setNotice('SMILES copiado'); } }}>Copiar</span></div><div className="code-box">{activeCanonicalSmiles || 'No disponible para esta estructura'}</div></div>
+          <div className="identifier"><div className="field-label">ANÁLISIS ELEMENTAL <span className="copy" onClick={insertAnalysisBox}>Insertar en lienzo</span></div><div className="code-box">{elementalAnalysis.text}</div></div>
+          {(physChem.cLogP !== undefined || physChem.tpsa !== undefined) && <div className="physchem-grid"><div className="physchem-pill"><span>cLogP</span><strong>{physChem.cLogP?.toFixed(2) ?? '—'}</strong></div><div className="physchem-pill"><span>TPSA (Å²)</span><strong>{physChem.tpsa?.toFixed(1) ?? '—'}</strong></div><div className="physchem-pill"><span>HBD / HBA</span><strong>{physChem.hbd ?? 0} / {physChem.hba ?? 0}</strong></div></div>}
+        </> : (
+          <div className="analysis-empty">
+            <strong>{moleculeComponentCount > 1 ? `${moleculeComponentCount} moléculas en el lienzo` : 'Sin molécula activa'}</strong>
+            <p>{moleculeComponentCount > 1 ? 'Selecciona una molécula (o varias con el lazo/cursor) para ver su fórmula, masa y análisis elemental.' : 'Dibuja o importa una estructura para calcular sus propiedades.'}</p>
+          </div>
+        )}
+        <div className="panel-divider"/>
+        <div className="export-section"><div className="field-label">EXPORTAR RÁPIDO</div><div className="export-grid"><button onClick={exportSvg}>SVG</button><button onClick={exportPdf}>PDF</button><button onClick={exportPng}>PNG</button><button onClick={exportCdxmlFile}>CDXML</button><button onClick={() => exportMol()}>MOL</button><button onClick={() => exportMol(true)}>SDF</button><button onClick={exportSmiles}>SMILES</button><button onClick={exportXyz} title="Abrir visor 3D interactivo y exportar .xyz">3D / XYZ</button><button onClick={() => void copyPngToClipboard()} title="Copiar PNG transparente al portapapeles (Ctrl+Shift+C)">Copiar PNG</button></div></div>
+        <div className="panel-divider"/><div className="selected-tools"><div className="field-label">EDICIÓN RÁPIDA Y ESTADOS EXCITADOS</div><div className="quick-buttons"><button onClick={() => addCharge(1)} title="Añadir carga positiva">+ Carga</button><button onClick={() => addCharge(-1)} title="Añadir carga negativa">− Carga</button><button onClick={() => togglePartialCharge('δ+')} title="Carga parcial positiva (ICT / Donador)">δ+ (Donador)</button><button onClick={() => togglePartialCharge('δ−')} title="Carga parcial negativa (ICT / Aceptor)">δ− (Aceptor)</button><button onClick={toggleExcitedState} title="Marcar átomo/grupo en estado excitado (*)">M* Excitado</button><button onClick={() => { const atom = selected[0]; if (atom) commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === atom ? { ...a, radical: !a.radical } : a) }); }}>Radical •</button><button onClick={() => { const atom = selected[0]; if (atom) commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === atom ? { ...a, lonePair: !a.lonePair } : a) }); }}>Par libre</button><button className={cipEnabled ? 'chosen' : ''} onClick={() => { const next = !cipEnabled; setCipEnabled(next); if (next && engineMolecule) setDrawing((d) => ({ ...d, atoms: applyCipLabels(engineMolecule, d.atoms) })); else if (!next) setDrawing((d) => ({ ...d, atoms: d.atoms.map((a) => ({ ...a, cip: undefined })) })); }}>CIP R/S</button></div>
+        <div className="swatch-row"><span>Color</span><div className="swatches">{colorSwatches.map((sw) => <button key={sw.label} title={sw.label} className="swatch-dot" style={{ background: sw.value || '#252d3b' }} onClick={() => applyColorToSelection(sw.value)}>{!sw.value && '×'}</button>)}</div></div>
+        <div className="swatch-row"><span>Halo D/A</span><div className="swatches">{highlightSwatches.map((sw) => <button key={sw.label} title={sw.label} className="swatch-dot halo-dot" style={{ background: sw.value || 'transparent' }} onClick={() => applyHighlightToSelection(sw.value)}>{!sw.value && '×'}</button>)}</div></div>
+        {selectedExpandableAtom && <button className="expand-btn" onClick={expandSelectedGroup}>Expandir grupo {selectedExpandableAtom.group.label}</button>}<button className="delete-selected" onClick={removeSelection} disabled={!selected.length}>Eliminar selección</button></div>
         <div className="engine-note"><span className="engine-dot"/> Motor OpenChemLib <span className="engine-version">·</span> Local y privado</div>
       </aside>
     </div>
     {notice && <div className="toast"><span>✓</span> {notice}</div>}
-    {dialog && <div className="modal-backdrop" onClick={() => setDialog(null)}><div className="dialog" onClick={(e) => e.stopPropagation()}><div className="dialog-head"><div><span className="eyebrow">{dialog === 'name' ? 'PUBCHEM' : dialog === 'smiles' ? 'IMPORTAR ESTRUCTURA' : 'ANOTACIÓN'}</span><h2>{dialog === 'name' ? 'Estructura desde nombre' : dialog === 'smiles' ? 'Añadir una molécula' : 'Añadir texto'}</h2></div><button onClick={() => setDialog(null)}>×</button></div>{dialog === 'name' ? <><label className="dialog-label">Nombre químico, IUPAC, español o común</label><input className="text-input" value={dialogText} onChange={(e) => setDialogText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void importFromName(); }} placeholder="Ej. nifedipina, caffeine, aspirin, DMF, 2-methylphenol" autoFocus/></> : dialog === 'smiles' ? <><label className="dialog-label">Pega una cadena SMILES o elige un archivo (.mol, .sdf, .cdxml, .xyz, .cif)</label><textarea rows={4} value={dialogText} onChange={(e) => setDialogText(e.target.value)} placeholder="Ej. c1ccccc1" autoFocus/><label className="file-drop"><Icon name="import"/> Seleccionar archivo MOL / SDF / CDXML / XYZ / CIF<input type="file" accept=".mol,.sdf,.cdxml,.xyz,.cif,.json" onChange={(e) => openMolFile(e.target.files?.[0])}/></label></> : <><label className="dialog-label">Texto que aparecerá en el lienzo</label><input className="text-input" value={dialogText} onChange={(e) => setDialogText(e.target.value)} placeholder="p. ej. disolvente, temperatura…" autoFocus/></>}<div className="dialog-actions"><button className="outline-btn" onClick={() => setDialog(null)}>Cancelar</button><button className="primary-btn" onClick={dialog === 'name' ? importFromName : dialog === 'smiles' ? parseSmiles : addTextNote}>{dialog === 'name' ? 'Buscar en PubChem' : dialog === 'smiles' ? 'Importar estructura' : 'Añadir texto'}</button></div></div></div>}
-    {viewer3D && <Viewer3DModal atoms={viewer3D.atoms} totalCharge={viewer3D.totalCharge} title={activeTab.name} onClose={() => setViewer3D(null)} onDownloadXyz={() => { download(`${activeTab.name.toLowerCase().replace(/\s+/g, '_')}.xyz`, viewer3D.xyzText, 'chemical/x-xyz'); setNotice('Archivo .xyz descargado'); }} onDownloadGaussian={(comText) => { download(`${activeTab.name.toLowerCase().replace(/\s+/g, '_')}.com`, comText, 'text/plain'); setNotice('Archivo Gaussian .com descargado'); }} />}
+    {quickImportOpen && <QuickImportModal hasExistingContent={drawing.atoms.length > 0 || drawing.notes.length > 0} onClose={() => setQuickImportOpen(false)} onImportQuery={handleSmartImportQuery} onImportFile={(f, mode) => openMolFile(f, mode)} />}
+    {cheatsheetOpen && <div className="modal-backdrop" onClick={() => setCheatsheetOpen(false)}><div className="dialog cheatsheet-dialog" onClick={(e) => e.stopPropagation()}><div className="dialog-head"><div><span className="eyebrow">MANUAL RÁPIDO · ESTILO CHEMDRAW</span><h2>Atajos de teclado y trucos</h2></div><button onClick={() => setCheatsheetOpen(false)}>×</button></div>
+      <div className="cheatsheet-grid">
+        <div className="cs-section">
+          <h3>Herramientas</h3>
+          <div className="cs-row"><span><kbd>V</kbd> / <kbd>Q</kbd> / <kbd>E</kbd></span><span>Selección / Lazo / Borrador</span></div>
+          <div className="cs-row"><span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></span><span>Enlace sencillo / doble / triple</span></div>
+          <div className="cs-row"><span><kbd>W</kbd> / <kbd>D</kbd> / <kbd>U</kbd></span><span>Cuña sólida / discontinua / ondulada</span></div>
+          <div className="cs-row"><span><kbd>A</kbd> · <kbd>6</kbd> <kbd>5</kbd> <kbd>4</kbd></span><span>Benceno · Ciclohexano / 5 / 4</span></div>
+          <div className="cs-row"><span><kbd>G</kbd> / <kbd>T</kbd></span><span>Cadena zigzag 120° / Texto</span></div>
+        </div>
+        <div className="cs-section">
+          <h3>Sobre átomo o enlace (Hover)</h3>
+          <div className="cs-row"><span><kbd>C</kbd> <kbd>N</kbd> <kbd>O</kbd> <kbd>F</kbd> <kbd>S</kbd> <kbd>P</kbd> <kbd>B</kbd> <kbd>I</kbd> <kbd>H</kbd></span><span>Cambiar elemento sin salir de herramienta</span></div>
+          <div className="cs-row"><span><kbd>L</kbd> / <kbd>R</kbd></span><span>Cloro (Cl) / Bromo (Br)</span></div>
+          <div className="cs-row"><span><kbd>K</kbd></span><span>Añadir carbonilo (=O)</span></div>
+          <div className="cs-row"><span><kbd>+</kbd> / <kbd>-</kbd></span><span>Carga +1 / −1</span></div>
+          <div className="cs-row"><span><kbd>Enter</kbd> o Doble clic</span><span>Escribir grupo libre (COOH, Boc…)</span></div>
+          <div className="cs-row"><span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> · <kbd>W</kbd> <kbd>D</kbd> <kbd>U</kbd></span><span>Cambiar orden o cuña del enlace</span></div>
+          <div className="cs-row"><span><kbd>Supr</kbd></span><span>Borrar elemento bajo el cursor</span></div>
+        </div>
+        <div className="cs-section">
+          <h3>Edición y navegación</h3>
+          <div className="cs-row"><span><kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd></span><span>Deshacer / Rehacer</span></div>
+          <div className="cs-row"><span><kbd>Ctrl+C</kbd> / <kbd>Ctrl+V</kbd></span><span>Copiar / Pegar (o añadir SMILES)</span></div>
+          <div className="cs-row"><span><kbd>Ctrl+D</kbd> / <kbd>Ctrl+A</kbd></span><span>Duplicar / Seleccionar todo</span></div>
+          <div className="cs-row"><span><kbd>Ctrl+Shift+K</kbd></span><span>Optimizar estructura 2D</span></div>
+          <div className="cs-row"><span><kbd>Space</kbd> + arrastrar</span><span>Mover el lienzo (Pan)</span></div>
+          <div className="cs-row"><span><kbd>Ctrl</kbd>+Rueda / <kbd>Ctrl+0</kbd></span><span>Zoom / Centrar al 100%</span></div>
+          <div className="cs-row"><span><kbd>Shift</kbd> + tirador</span><span>Rotación libre cada 15°</span></div>
+        </div>
+        <div className="cs-section">
+          <h3>Flujo profesional</h3>
+          <div className="cs-row"><span><kbd>Ctrl+K</kbd></span><span>Importar Nombre, CAS, SMILES, InChI</span></div>
+          <div className="cs-row"><span><kbd>Ctrl+Shift+C</kbd></span><span>Copiar PNG 600 DPI transparente</span></div>
+          <div className="cs-row"><span>Doble clic flecha</span><span>Condiciones arriba/abajo, ángulo, color</span></div>
+          <div className="cs-row"><span>Doble clic pestaña</span><span>Renombrar documento</span></div>
+          <div className="cs-row"><span>Arrastrar imagen</span><span>Cargar calco de fondo (no se exporta)</span></div>
+          <div className="cs-row"><span><kbd>?</kbd> o <kbd>F1</kbd></span><span>Abrir / cerrar este manual</span></div>
+        </div>
+      </div>
+      <div className="dialog-actions"><button className="primary-btn" onClick={() => setCheatsheetOpen(false)}>Entendido</button></div>
+    </div></div>}
+    {compChemData && <CompChemModal atoms={compChemData.atoms} defaultCharge={compChemData.totalCharge} title={activeTab.name} onClose={() => setCompChemData(null)} onDownload={(filename, content) => { download(filename, content, 'text/plain'); setNotice(`Archivo ${filename} descargado`); }} onCopy={(content) => { navigator.clipboard?.writeText(content); setNotice('Input copiado al portapapeles'); }} />}
+    {editingNote && <div className="modal-backdrop" onClick={() => setEditingNote(null)}><div className="dialog" onClick={(e) => e.stopPropagation()}><div className="dialog-head"><div><span className="eyebrow">EDITAR ANOTACIÓN / FLECHA</span><h2>Propiedades del elemento</h2></div><button onClick={() => setEditingNote(null)}>×</button></div>
+      {['arrow', 'equilibrium', 'retro', 'hv_arrow', 'nonrad_arrow', 'dashed_arrow'].includes(editingNote.kind) ? (
+        <div className="note-edit-grid">
+          <label>Texto superior (reactivos / hν / ISC)<input className="text-input" value={editingNote.topText ?? ''} onChange={(e) => setEditingNote({ ...editingNote, topText: e.target.value })} placeholder="Ej. Pd(PPh3)4, K2CO3 o hν (365 nm)" autoFocus/></label>
+          <label>Texto inferior (disolvente / T / rendimiento)<input className="text-input" value={editingNote.bottomText ?? ''} onChange={(e) => setEditingNote({ ...editingNote, bottomText: e.target.value })} placeholder="Ej. THF/H2O, 80 °C, 12 h (92%)"/></label>
+          <div className="cc-inline-pair">
+            <label>Longitud (px)<input type="number" min={36} max={320} value={editingNote.length ?? 92} onChange={(e) => setEditingNote({ ...editingNote, length: Number(e.target.value) || 92 })}/></label>
+            <label>Ángulo (°)<input type="number" min={-180} max={180} step={15} value={editingNote.angle ?? 0} onChange={(e) => setEditingNote({ ...editingNote, angle: Number(e.target.value) || 0 })}/></label>
+          </div>
+        </div>
+      ) : editingNote.kind === 'highlight_box' ? (
+        <div className="note-edit-grid">
+          <label>Etiqueta (p. ej. Donador / Aceptor / Cromóforo)<input className="text-input" value={editingNote.text ?? ''} onChange={(e) => setEditingNote({ ...editingNote, text: e.target.value })} autoFocus/></label>
+          <div className="cc-inline-pair">
+            <label>Ancho (px)<input type="number" min={40} max={400} value={editingNote.width ?? 110} onChange={(e) => setEditingNote({ ...editingNote, width: Number(e.target.value) || 110 })}/></label>
+            <label>Alto (px)<input type="number" min={30} max={300} value={editingNote.height ?? 76} onChange={(e) => setEditingNote({ ...editingNote, height: Number(e.target.value) || 76 })}/></label>
+          </div>
+        </div>
+      ) : (
+        <div className="note-edit-grid">
+          <label>Texto<input className="text-input" value={editingNote.text ?? ''} onChange={(e) => setEditingNote({ ...editingNote, text: e.target.value })} autoFocus/></label>
+          <label>Tamaño de fuente<input type="number" min={9} max={32} value={editingNote.fontSize ?? 14} onChange={(e) => setEditingNote({ ...editingNote, fontSize: Number(e.target.value) || 14 })}/></label>
+        </div>
+      )}
+      <div className="swatch-row" style={{ marginTop: 10 }}><span>Color</span><div className="swatches">{colorSwatches.map((sw) => <button key={sw.label} title={sw.label} className="swatch-dot" style={{ background: sw.value || '#252d3b', outline: (editingNote.color ?? '') === sw.value ? '2px solid #5d6ee5' : 'none' }} onClick={() => setEditingNote({ ...editingNote, color: sw.value || undefined })}>{!sw.value && '×'}</button>)}</div></div>
+      <div className="dialog-actions"><button className="outline-btn" onClick={() => setEditingNote(null)}>Cancelar</button><button className="primary-btn" onClick={() => { commit({ ...drawing, notes: drawing.notes.map((n) => n.id === editingNote.id ? editingNote : n) }); setEditingNote(null); }}>Guardar cambios</button></div>
+    </div></div>}
+    {dialog && <div className="modal-backdrop" onClick={() => setDialog(null)}><div className="dialog" onClick={(e) => e.stopPropagation()}><div className="dialog-head"><div><span className="eyebrow">{dialog === 'name' ? 'PUBCHEM' : dialog === 'smiles' ? 'IMPORTAR ESTRUCTURA' : 'ANOTACIÓN'}</span><h2>{dialog === 'name' ? 'Estructura desde nombre' : dialog === 'smiles' ? 'Añadir una molécula' : 'Añadir texto'}</h2></div><button onClick={() => setDialog(null)}>×</button></div>{dialog === 'name' ? <><label className="dialog-label">Nombre químico, IUPAC, español o común</label><input className="text-input" value={dialogText} onChange={(e) => setDialogText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void importFromName(); }} placeholder="Ej. nifedipina, caffeine, aspirin, DMF, 2-methylphenol" autoFocus/></> : dialog === 'smiles' ? <><label className="dialog-label">Pega una cadena SMILES o elige un archivo (.mol, .sdf, .cdxml, .xyz, .cif)</label><textarea rows={4} value={dialogText} onChange={(e) => setDialogText(e.target.value)} placeholder="Ej. c1ccccc1" autoFocus/><label className="file-drop"><Icon name="import"/> Seleccionar archivo MOL / SDF / CDXML / XYZ / CIF<input type="file" accept=".mol,.sdf,.cdxml,.xyz,.cif,.json" onChange={(e) => openMolFile(e.target.files?.[0])}/></label></> : <><label className="dialog-label">Texto que aparecerá en el lienzo</label><input className="text-input" value={dialogText} onChange={(e) => setDialogText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addTextNote(); }} placeholder="p. ej. disolvente, temperatura, hν, S₁…" autoFocus/></>}<div className="dialog-actions"><button className="outline-btn" onClick={() => setDialog(null)}>Cancelar</button><button className="primary-btn" onClick={dialog === 'name' ? importFromName : dialog === 'smiles' ? parseSmiles : addTextNote}>{dialog === 'name' ? 'Buscar en PubChem' : dialog === 'smiles' ? 'Importar estructura' : 'Añadir texto'}</button></div></div></div>}
+    {viewer3D && <Viewer3DModal atoms={viewer3D.atoms} totalCharge={viewer3D.totalCharge} title={activeTab.name} onClose={() => setViewer3D(null)} onOpenCompChem={() => { setCompChemData({ atoms: viewer3D.atoms, totalCharge: viewer3D.totalCharge }); setViewer3D(null); }} onDownloadXyz={() => { download(`${activeTab.name.toLowerCase().replace(/\s+/g, '_')}.xyz`, viewer3D.xyzText, 'chemical/x-xyz'); setNotice('Archivo .xyz descargado'); }} onDownloadGaussian={(comText) => { download(`${activeTab.name.toLowerCase().replace(/\s+/g, '_')}.com`, comText, 'text/plain'); setNotice('Archivo Gaussian .com descargado'); }} />}
   </main>;
 }

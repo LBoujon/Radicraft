@@ -19,3 +19,195 @@
 .ring-grid{grid-template-columns:repeat(5,1fr)}
 .expand-btn{width:100%;margin-top:6px;height:26px;border:1px solid #cdd3ff;border-radius:5px;background:#f3f4ff;color:#4f60d6;font-size:9px;font-weight:600}
 .expand-btn:hover{background:#e7eaff}
+
+/* Publication, Photochemistry, Smart Import & CompChem Builder styles */
+.canvas.panning{cursor:grab}
+.canvas.panning:active{cursor:grabbing}
+.jablonski-btn{width:100%;margin-top:6px;height:27px;border:1px solid #d5dbfc;border-radius:6px;background:var(--indigo-soft);color:#4f60d6;font-size:10px;font-weight:600}
+.jablonski-btn:hover{background:#e4e8ff}
+.dark .jablonski-btn{background:#313550;border-color:#454a6e;color:#b2bcff}
+.tab-rename-input{width:84px;height:18px;border:1px solid #6b7de8;border-radius:4px;background:var(--paper);color:var(--ink);font-size:10px;padding:0 4px}
+.tracing-controls{display:inline-flex;align-items:center;gap:4px;padding:0 4px;border:1px solid var(--line);border-radius:6px;background:var(--soft)}
+.tracing-controls input[type=range]{width:54px}
+.excited-star{font:800 15px 'DM Sans',sans-serif;fill:#dc2626;paint-order:stroke;stroke:var(--canvas);stroke-width:3px}
+.partial-charge{font:700 10px 'DM Sans',sans-serif;paint-order:stroke;stroke:var(--canvas);stroke-width:3px}
+.partial-charge.pos{fill:#2563eb}
+.partial-charge.neg{fill:#dc2626}
+.swatch-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;font-size:9px;color:var(--muted)}
+.swatches{display:flex;align-items:center;gap:5px}
+.swatch-dot{width:18px;height:18px;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;font-size:10px;line-height:1;color:#fff;padding:0}
+.swatch-dot.halo-dot{opacity:.75}
+.swatch-dot:first-child{color:var(--muted);background:var(--soft)!important}
+.swatch-dot:hover{transform:scale(1.12)}
+
+/* CompChem Modal (Gaussian / ORCA) */
+.compchem-dialog{width:min(660px,96vw);max-height:92vh;overflow-y:auto}
+.cc-tabs,.import-mode-row{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:12px}
+.cc-tabs button,.import-mode-row button{height:32px;border:1px solid var(--line);border-radius:7px;background:var(--soft);color:var(--muted);font-size:11px;font-weight:600}
+.cc-tabs button.active,.import-mode-row button.active{background:var(--indigo-soft);border-color:#5d6ee5;color:#4859d1}
+.dark .cc-tabs button.active,.dark .import-mode-row button.active{background:#323654;color:#b4beff}
+.cc-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:10px}
+.cc-grid label,.note-edit-grid label{display:grid;gap:4px;font-size:10px;color:var(--muted);font-weight:500}
+.cc-grid select,.cc-grid input[type=number],.note-edit-grid input[type=number]{height:30px;border:1px solid var(--line);border-radius:6px;background:var(--soft);color:var(--ink);padding:0 8px;font-size:11px}
+.cc-inline-pair{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.cc-check{display:flex!important;align-items:center;gap:6px;align-self:end;height:30px;color:var(--ink)!important}
+.cc-td-box{border:1px solid #d5dbfc;background:#f7f8ff;border-radius:8px;padding:10px;margin-bottom:10px}
+.dark .cc-td-box{border-color:#41466b;background:#2a2d42}
+.cc-td-title{font-size:10px;font-weight:700;color:#4f60d6;margin-bottom:8px;letter-spacing:.3px}
+.cc-preview{font:11px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace!important;min-height:190px}
+.note-edit-grid{display:grid;gap:10px}
+
+/* Quick Import Modal (Ctrl+K) */
+.quick-import-dialog{width:min(520px,96vw)}
+.detected-pill{display:inline-block;margin-left:8px;padding:2px 7px;border-radius:99px;background:var(--indigo-soft);color:#4f60d6;font-size:9px;font-weight:700}
+.autocomplete-list{margin-top:6px;border:1px solid var(--line);border-radius:7px;background:var(--paper);overflow:hidden;display:grid}
+.autocomplete-list button{display:flex;align-items:center;justify-content:space-between;height:30px;padding:0 10px;border:0;border-bottom:1px solid var(--line);background:transparent;font-size:11px;text-align:left}
+.autocomplete-list button:last-child{border-bottom:0}
+.autocomplete-list button:hover{background:var(--soft);color:#4f60d6}
+.autocomplete-list small{font-size:9px;color:var(--muted)}
+
+/* Modern high-contrast Dark Mode palette (GitHub Dark / Linear inspired) */
+.app.dark{
+  --ink:#f1f5f9;
+  --ink-2:#cbd5e1;
+  --muted:#94a3b8;
+  --line:#333b4f;
+  --paper:#212636;
+  --soft:#2a3145;
+  --side:#191d29;
+  --indigo:#818cf8;
+  --indigo-soft:#2c3356;
+  background:#12151e;
+  color:var(--ink);
+}
+.app.dark .brand small,
+.app.dark .saved,
+.app.dark .group-title,
+.app.dark .eyebrow,
+.app.dark .field-label,
+.app.dark .formula-caption,
+.app.dark .stat-card>span,
+.app.dark .molecule-card-top span,
+.app.dark .bottom-strip,
+.app.dark .kbd-tip,
+.app.dark .online,
+.app.dark .engine-note,
+.app.dark .dialog-label,
+.app.dark .file-drop,
+.app.dark .ring-tool>span{color:var(--muted)}
+
+.app.dark .formula,
+.app.dark .stat-card strong,
+.app.dark .molecule-card-top strong,
+.app.dark .panel-heading h2,
+.app.dark .dialog-head h2,
+.app.dark .doc-title,
+.app.dark .doc-tab.active{color:#ffffff}
+
+.app.dark .top-command,
+.app.dark .tool-button,
+.app.dark .ring-tool,
+.app.dark .element-button,
+.app.dark .custom-labels button,
+.app.dark .text-tool,
+.app.dark .subtle-btn,
+.app.dark .icon-btn,
+.app.dark .dots-btn,
+.app.dark .card-menu,
+.app.dark .zoom-controls,
+.app.dark .zoom-controls button,
+.app.dark .import-button,
+.app.dark .export-grid button,
+.app.dark .quick-buttons button,
+.app.dark .code-box,
+.app.dark .kbd-tip kbd,
+.app.dark .bottom-keys kbd,
+.app.dark .dialog-head>button,
+.app.dark .autocomplete-list button{color:var(--ink-2)}
+
+.app.dark .top-command:hover,
+.app.dark .tool-button:hover,
+.app.dark .ring-tool:hover,
+.app.dark .element-button:hover,
+.app.dark .custom-labels button:hover,
+.app.dark .text-tool:hover,
+.app.dark .subtle-btn:hover,
+.app.dark .icon-btn:hover,
+.app.dark .dots-btn:hover,
+.app.dark .import-button:hover,
+.app.dark .export-grid button:hover,
+.app.dark .quick-buttons button:hover{color:#ffffff;border-color:#4b5575}
+
+.app.dark .element-button{background:#23293a;border-color:#384159;color:#e2e8f0}
+.app.dark .element-button.chosen,
+.app.dark .ring-tool.active,
+.app.dark .ring-popover button.active,
+.app.dark .quick-buttons button.chosen{background:#303860;border-color:#6372e8;color:#dbe2ff}
+
+.app.dark .clean-button,
+.app.dark .expand-btn{background:#2c3356;border-color:#49558a;color:#c7d2fe}
+.app.dark .clean-button:hover,
+.app.dark .expand-btn:hover{background:#363f6b;color:#ffffff}
+.app.dark .clean-button span,
+.app.dark .copy,
+.app.dark .cc-td-title,
+.app.dark .detected-pill{color:#a5b4fc}
+
+.app.dark .molecule-glyph{background:#2c3356;color:#a5b4fc}
+.app.dark .stat-card small{color:#94a3b8}
+.app.dark .delete-selected{color:#f87171;border-color:#4d3038;background:#2a1d24}
+.app.dark .delete-selected:hover:not(:disabled){background:#3a222b;color:#fca5a5}
+.app.dark .valence-warning{color:#fb923c}
+.app.dark .export-grid button:hover{background:#2c3356;border-color:#6372e8;color:#e0e7ff}
+.app.dark .file-drop{border-color:#475270;background:#1f2433}
+.app.dark .toast{border-color:#3a435c;box-shadow:0 10px 28px #00000066}
+.app.dark .export-menu,
+.app.dark .ring-popover,
+.app.dark .style-menu,
+.app.dark .style-panel{box-shadow:0 12px 30px #00000070}
+.app.dark .paper-label{color:#525d70}
+.app.dark .style-selector>button:first-child{color:#475569}
+.app.dark .style-customize{color:#5264d8}
+.app.dark.dark-document-style .paper-label,
+.app.dark.dark-document-style .style-selector>button:first-child{color:#cbd5e1}
+.app.dark.dark-document-style .style-customize{color:#a5b4fc}
+
+/* Topbar responsive flow fix: keep document title cleanly between brand and actions with no overlap */
+.topbar{gap:16px}
+.brand{width:auto;flex:none}
+.doc-title{position:static;left:auto;transform:none;margin-right:auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:14px;border-left:1px solid var(--line)}
+.doc-title .saved{overflow:hidden;text-overflow:ellipsis}
+@media(max-width:1280px){.doc-title .saved{display:none}}
+
+/* Cheatsheet trigger & modal */
+.cheatsheet-trigger{margin-left:8px;height:20px;padding:0 7px;border:1px solid var(--line);border-radius:5px;background:var(--soft);color:var(--ink);font-size:9px;font-weight:600}
+.cheatsheet-trigger:hover{border-color:#5d6ee5;color:#5d6ee5;background:var(--indigo-soft)}
+.app.dark .cheatsheet-trigger{color:var(--ink-2)}
+.app.dark .cheatsheet-trigger:hover{color:#fff;border-color:#818cf8}
+.cheatsheet-dialog{width:min(760px,96vw);max-height:88vh;overflow-y:auto}
+.cheatsheet-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:640px){.cheatsheet-grid{grid-template-columns:1fr}}
+.cs-section{border:1px solid var(--line);border-radius:9px;padding:11px 13px;background:var(--paper)}
+.cs-section h3{margin:0 0 8px;font-size:10px;letter-spacing:.8px;text-transform:uppercase;color:#5d6ee5}
+.app.dark .cs-section h3{color:#a5b4fc}
+.cs-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px dashed var(--line);font-size:10px;color:var(--ink)}
+.cs-row:last-child{border-bottom:0}
+.cs-row>span:first-child{white-space:nowrap;display:flex;align-items:center;gap:3px;flex-wrap:wrap}
+.cs-row>span:last-child{text-align:right;color:var(--muted)}
+.cs-row kbd{font-family:inherit;font-size:9px;font-weight:600;padding:1px 5px;border:1px solid var(--line);border-radius:4px;background:var(--soft);color:var(--ink)}
+
+/* Collapsible leftbar sections & multi-molecule empty analysis card */
+.group-toggle{width:100%;border:0;background:transparent;padding:0 1px 7px;display:flex;align-items:center;justify-content:space-between;font-size:9px;font-weight:700;letter-spacing:1.05px;color:#959cab}
+.group-toggle:hover{color:var(--ink)}
+.group-toggle .chev{font-size:10px;opacity:.75}
+.section-more-btn{width:100%;margin-top:6px;padding:3px 4px;border:0;border-radius:4px;background:transparent;color:var(--muted);font-size:8.5px;text-align:left}
+.section-more-btn:hover{background:var(--soft);color:var(--ink)}
+.analysis-empty{border:1px dashed var(--line);border-radius:9px;padding:14px 12px;background:var(--paper);text-align:center}
+.analysis-empty strong{display:block;font-size:11px;color:var(--ink);margin-bottom:5px}
+.analysis-empty p{margin:0;font-size:10px;line-height:1.45;color:var(--muted)}
+
+/* Larger, clearer atom charge/excited/partial-charge symbols & IUPAC actions */
+.charge-label{font:700 14px 'DM Sans',sans-serif;stroke-width:3.5px}
+.partial-charge{font:700 13px 'DM Sans',sans-serif;stroke-width:3.5px}
+.excited-star{font:800 18px 'DM Sans',sans-serif;stroke-width:3.5px}
+.iupac-actions{display:inline-flex;align-items:center;gap:8px}

@@ -1,0 +1,17 @@
+{
+  "name": "ChemRaw — Libre como un radical",
+  "short_name": "ChemRaw",
+  "description": "Editor de estructuras químicas open-source para publicaciones, pósters, fotoquímica y química computacional.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#12151e",
+  "theme_color": "#4f46e5",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
