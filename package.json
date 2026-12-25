@@ -3,7 +3,8 @@
   "private": true,
   "version": "1.0.0",
   "description": "Radicraft — Libre como un radical. Editor químico open-source 2D/3D para publicaciones, pósters y química computacional.",
-  "author": "LBoujon",
+  "homepage": "https://github.com/LBoujon/radicraft",
+  "author": "Lucas Boujon <lboujon@users.noreply.github.com>",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
@@ -29,6 +30,7 @@
     "linux": {
       "icon": "build/icon.png",
       "category": "Science",
+      "maintainer": "Lucas Boujon <lboujon@users.noreply.github.com>",
       "target": [
         "AppImage",
         "deb"
