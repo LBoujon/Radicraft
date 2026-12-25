@@ -8,6 +8,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 640,
     title: 'ChemRaw — Libre como un radical',
+    icon: path.join(__dirname, '..', 'build', 'icon.png'),
     autoHideMenuBar: true,
     backgroundColor: '#12151e',
     webPreferences: {

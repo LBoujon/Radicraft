@@ -10,7 +10,24 @@
 - **Importación inteligente (`Ctrl+K`)**: auto-detecta **SMILES**, **InChI**, **InChIKey**, **CAS**, **PubChem CID** o **Nombre** (con autocompletado en vivo) con modo *Añadir al lienzo*, además de archivos `.mol`, `.sdf` multi-molécula, `.cdxml`, `.xyz`, `.cif`, `.pdb` y salidas `.log`/`.out` de Gaussian/ORCA.
 - **Exportación recortada al bounding box**: **SVG sin fondo**, **PDF vectorial completo**, **PNG 600 DPI transparente**, **CDXML**, **MOL/SDF**, **SMILES**, **XYZ** y **Copiar PNG (`Ctrl+Shift+C`)**.
 
-## Uso en local
+## Instalación y uso
+
+### 1. Versión web (sin instalar nada)
+Abre directamente `https://lboujon.github.io/drawchem/` (instalable también como PWA desde Chrome/Edge/Brave).
+
+### 2. Windows (instalador `.exe`)
+Descarga `ChemRaw Setup x.x.x.exe` (instalador con acceso directo en escritorio y menú inicio) o la versión portable desde la pestaña **Releases** (o desde **Actions → Build ChemRaw Desktop**).
+
+### 3. Linux (instalación rápida con `git clone`)
+```bash
+git clone https://github.com/LBoujon/drawchem.git
+cd drawchem
+chmod +x install-linux.sh
+./install-linux.sh
+```
+Esto compila **ChemRaw** y añade el comando `chemraw` y el acceso directo con icono a tu menú de aplicaciones.
+
+### Modo desarrollo web
 ```bash
 npm install
 npm run dev

@@ -23,9 +23,11 @@
     "files": [
       "dist/**/*",
       "electron/main.cjs",
+      "build/icon.png",
       "package.json"
     ],
     "linux": {
+      "icon": "build/icon.png",
       "category": "Science",
       "target": [
         "AppImage",
@@ -33,10 +35,18 @@
       ]
     },
     "win": {
+      "icon": "build/icon.png",
       "target": [
         "nsis",
         "portable"
       ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "ChemRaw"
     }
   },
   "dependencies": {
