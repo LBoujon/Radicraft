@@ -10,10 +10,10 @@
 
 <p align="center">
   <strong>Free as a radical.</strong><br />
-  <a href="./README.es.md">🇪🇸 Leer en Español</a> · <a href="https://lboujon.github.io/radicraft/">🌐 Open Web App</a>
+  <a href="./README.es.md">Leer en Español</a> · <a href="https://lboujon.github.io/radicraft/">Open Web App</a>
 </p>
 
-**Radicraft** is a fast, open-source chemical drawing and computational chemistry desktop & web app built to feel lightweight, intuitive, and publication-ready — without paywalls, accounts, or bloated toolbars.
+**Radicraft** is a fast, open-source chemical drawing and computational chemistry desktop and web app built to feel lightweight, intuitive, and publication-ready — without paywalls, accounts, or bloated toolbars.
 
 ---
 
@@ -21,45 +21,42 @@
 
 Most chemists end up juggling three different programs just to go from an idea to a figure: one paid editor to draw clean structures, another tool to prepare 3D geometries and Gaussian/ORCA inputs, and a third to assemble reaction schemes or spectra.
 
-Radicraft brings those workflows together in a single, clean workspace that runs **100% locally** on Linux, Windows, and the browser.
+Radicraft brings those workflows together in a single, clean workspace that runs **100% locally** on Linux, Windows, iOS/iPadOS, and the browser.
 
 ---
 
 ## What you can do with it
 
 ### Publication-ready 2D drawing
-- **Clean chemistry out of the box**: ACS 1996, RSC, Wiley, Textbook, and Slide presets, CPK or B/W rendering, graduated wedges, dative/coordination arrows (`→`), H-bonds (`⋯`), and accurate attachment for superatoms (`COOH`, `OMe`, `NO₂`, `Boc`…).
-- **Smart assistance, never in your way**: magnetic ring fusion, hexagonal alignment grid, live alignment guides (`⫯`), 2-click cis/trans aliphatic chains, and full selection drag/resize/rotate handles.
-- **Rich annotations & orbitals**: pure-SVG **LaTeX (`\ce{}`)** equations, formatted text, 17 atomic/hybrid/d/f orbitals & lone pairs with atom/bond snapping, and custom color pickers (spectrum + Hex).
-- **120+ collapsible templates + your own**: aromatics, heterocycles, sugars, fatty acids, organometallics, solvents (protic, aprotic, non-polar with `b.p.` and `ε`), plus **My Templates** to save your own ligands and scaffolds.
-- **Crisp exports**: vector **SVG**, vector **PDF**, **PNG up to 600 DPI** (transparent or custom canvas background), **CDXML**, **MOL/SDF**, and **SMILES**.
+Draw clean structures with ACS, RSC, and Wiley presets ready out of the box, alongside native LaTeX (`\ce{}`) annotations, atomic and molecular orbitals, and a template library you can extend with your own scaffolds. Export straight to vector SVG, PDF, 600 DPI PNG, or standard formats like CDXML and SMILES.
 
-### Stereochemistry & molecular analysis
-- **1-click Mirror tool**: preview and reflect molecules across a vertical or custom-angle plane to generate true 3D enantiomers.
-- **Automatic isomer detector**: select any two molecules to immediately identify whether they are *identical, enantiomers, diastereomers,* or *constitutional isomers*.
-- **Real-time properties**: formula, exact mass, molecular weight, **ESI MS adducts (`[M+H]⁺`, `[M+Na]⁺`, `[M−H]⁻`)**, `InChIKey`, IUPAC name, `cLogP`, `TPSA`, CIP `(R/S, E/Z)`, non-intrusive structural warnings, and 1-click compound numbering (`1`, `2`, `3`…).
+### Live properties & stereochemistry
+Radicraft tracks formula, exact mass, ESI-MS adducts, IUPAC names, and CIP (*R*/*S*, *E*/*Z*) labels as you draw. Reflect any molecule across a plane in one click to generate its enantiomer, or select two structures to immediately check if they are identical, enantiomers, diastereomers, or constitutional isomers.
 
-### Computational chemistry & photochemistry
-- **Gaussian 16 (`.com`) & ORCA 5/6 (`.inp`) builder**: Opt, Freq, Single Point, TD-DFT, Opt S₁, NMR, NBO, dispersion (`D3BJ`), and solvation (`SMD`/`CPCM`).
-- **3D MMFF94 conformer viewer & Z-Matrix**: runs in a background Web Worker (cancellable at any time with `Esc` or `Ctrl+Z`).
-- **Output analyzer (`.log` / `.out`)**: drop a Gaussian or ORCA output to inspect SCF/Gibbs energies, imaginary frequencies (`TS‡` vs minimum), and exportable vector **IR** and **TD-DFT UV-Vis** spectra.
-- **Photochemistry & energy diagrams**: 1-click editable **Jablonski diagrams** and a **Reaction Coordinate / Energy Profile** generator (`kcal/mol`, `kJ/mol`, `eV`).
+### From 2D sketch to Gaussian & ORCA
+Skip the usual export-and-rebuild routine. Generate Gaussian 16 (`.com`) and ORCA 5/6 (`.inp`) inputs directly from your 2D drawing—with dispersion, solvation, and TD-DFT options—or inspect 3D MMFF94 conformers and Z-Matrices generated in the background.
+
+### Output analysis & vector spectra
+When a job finishes, drop the `.log` or `.out` file straight onto the canvas. Check SCF and Gibbs energies, spot imaginary frequencies at a glance, and turn your calculations into clean, exportable vector IR and TD-DFT UV-Vis spectra.
+
+### Photochemistry & energy profiles
+Build figures for mechanistic and excited-state work without switching to a separate plotting tool. Radicraft includes editable Jablonski diagrams and a reaction coordinate generator supporting `kcal/mol`, `kJ/mol`, and `eV`.
 
 ---
 
 ## Installation
 
-### 🌐 Web (no installation)
+### Web (no installation)
 Open **[https://lboujon.github.io/radicraft/](https://lboujon.github.io/radicraft/)** in any modern browser. It works offline as a PWA and keeps your drawings locally.
 
-### 📱 iOS & iPadOS (iPhone / iPad + Apple Pencil)
-Radicraft runs natively as a full-screen standalone app on iPhone and iPad with touch & **Apple Pencil** drawing and 2-finger pinch-to-zoom:
+### iOS & iPadOS (iPhone, iPad & Apple Pencil)
+Radicraft runs as a full-screen standalone app on iPhone and iPad with touch, Apple Pencil drawing, and two-finger pinch-to-zoom:
 1. Open **[https://lboujon.github.io/radicraft/](https://lboujon.github.io/radicraft/)** in **Safari**.
-2. Tap the **Share** button (`⬆︎`) → **Add to Home Screen**.
-3. Launch **Radicraft** directly from your Home Screen (no browser bar, offline-ready).
+2. Tap **Share** -> **Add to Home Screen**.
+3. Launch **Radicraft** directly from your Home Screen.
 
-### 🐧 Linux (native desktop app)
-Requires **Node.js ≥ 18** and `npm`:
+### Linux (native desktop app)
+Download the `.AppImage` or `.deb` package from [**Releases**](https://github.com/LBoujon/radicraft/releases), or install from source (requires **Node.js >= 18** and `npm`):
 
 ```bash
 git clone https://github.com/LBoujon/radicraft.git
@@ -69,13 +66,13 @@ cd radicraft
 
 This builds Radicraft, installs the `radicraft` terminal command, and adds a desktop launcher with icon to your applications menu.
 
-### 🪟 Windows (`.exe` installer or portable)
+### Windows (`.exe` installer or portable)
 **Option A — Prebuilt `.exe` (recommended):**
-1. Go to the [**Releases**](https://github.com/LBoujon/radicraft/releases) page (or **Actions → Build Radicraft Desktop**).
-2. Download **`Radicraft Setup x.x.x.exe`** (standard installer with Start Menu & Desktop shortcuts) or the **portable `.exe`**.
+1. Go to [**Releases**](https://github.com/LBoujon/radicraft/releases).
+2. Download **`Radicraft Setup x.x.x.exe`** (standard installer with Start Menu and Desktop shortcuts) or the **portable `.exe`**.
 3. Run the installer and open **Radicraft**.
 
-**Option B — Build locally from source (Windows PowerShell):**
+**Option B — Build locally from source (PowerShell):**
 ```powershell
 git clone https://github.com/LBoujon/radicraft.git
 cd radicraft
@@ -88,7 +85,7 @@ The generated `.exe` files will appear inside the `release/` folder.
 
 ## Citing Radicraft
 
-If you use Radicraft in a paper, thesis, or teaching material, you can cite it using the [`CITATION.cff`](./CITATION.cff) file in this repository (GitHub's *"Cite this repository"* button).
+If you use Radicraft in a paper, thesis, or teaching material, you can cite it using the [`CITATION.cff`](./CITATION.cff) file in this repository (via GitHub's *"Cite this repository"* button).
 
 ## License
 
