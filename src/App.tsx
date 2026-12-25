@@ -17,13 +17,21 @@ import { EditableNumber } from './EditableNumber';
 import { SettingsModal, type ThemeMode } from './SettingsModal';
 import { getCachedLatexSvg, renderLatexToSvgAsync } from './latexSvg';
 import { detectIsomerRelation } from './isomerDetector';
+import { ORBITAL_KIND_SET, ORBITAL_TOOLS, renderOrbitalSvg, renderOrbitalToolIcon } from './orbitalRenderer';
 
 type Tool =
   | 'select' | 'lasso' | 'pan' | 'bond' | 'double' | 'triple' | 'wedge' | 'hash' | 'wavy' | 'aromatic'
   | 'ring' | 'atom' | 'chain' | 'text' | 'latex' | 'arrow' | 'equilibrium' | 'retro'
   | 'hv_arrow' | 'nonrad_arrow' | 'dashed_arrow' | 'energy_level' | 'highlight_box'
   | 'curved' | 'fishhook' | 'plus' | 'bracket' | 'polymer' | 'erase' | 'cip'
-  | 'mirror' | 'lone_pair' | 'radical' | 'orbital_p' | 'orbital_sp3' | 'orbital_s';
+  | 'mirror'
+  | 'lone_pair' | 'radical'
+  | 'orbital_s' | 'orbital_s_empty'
+  | 'orbital_p' | 'orbital_p_shaded' | 'orbital_p_empty'
+  | 'orbital_sp3' | 'orbital_sp3_inv'
+  | 'orbital_lobe' | 'orbital_lobe_empty' | 'orbital_pi'
+  | 'orbital_dz2' | 'orbital_dx2y2' | 'orbital_dxy'
+  | 'orbital_fz3' | 'orbital_fxyz';
 type RingTemplate = { name: string; n: number; el: string; aromatic?: boolean; fused?: boolean; special?: 'chair' | 'indole' | 'biphenyl' | 'anthracene' | 'quinoline' | 'coumarin'; smiles?: string };
 type DocTab = { id: string; name: string; drawing: Drawing };
 
@@ -570,8 +578,12 @@ export default function App() {
   const [inlineLabel, setInlineLabel] = useState<{ atomId: string; value: string } | null>(null);
   const [chainStart, setChainStart] = useState<{ x: number; y: number } | null>(null);
   const [chainEnd, setChainEnd] = useState<{ x: number; y: number } | null>(null);
-  const [mirrorStart, setMirrorStart] = useState<{ x: number; y: number } | null>(null);
-  const [mirrorEnd, setMirrorEnd] = useState<{ x: number; y: number } | null>(null);
+  const [mirrorAngle, setMirrorAngle] = useState<number>(90); // 90° = vertical mirror plane by default
+  const [mirrorCursor, setMirrorCursor] = useState<{ x: number; y: number } | null>(null);
+  const [orbitalAngle, setOrbitalAngle] = useState<number>(0);
+  const [orbitalSize, setOrbitalSize] = useState<number>(28);
+  const [orbitalShowSigns, setOrbitalShowSigns] = useState<boolean>(false);
+  const [orbitalCursor, setOrbitalCursor] = useState<{ x: number; y: number } | null>(null);
   const [chainCisIndices, setChainCisIndices] = useState<number[]>([]);
   const [chainLockedBaseAngle, setChainLockedBaseAngle] = useState<number | null>(null);
   const [chainFlip, setChainFlip] = useState<1 | -1>(1);
@@ -605,7 +617,7 @@ export default function App() {
   }, [calcBusy, cancelConformerCalc]);
   const [quickImportOpen, setQuickImportOpen] = useState(false);
   const [cheatsheetOpen, setCheatsheetOpen] = useState(false);
-  const [rotationDialog, setRotationDialog] = useState<'ring' | 'selection' | null>(null);
+  const [rotationDialog, setRotationDialog] = useState<'ring' | 'selection' | 'mirror' | 'orbital' | null>(null);
   const [rotationInput, setRotationInput] = useState('30');
   const [scaleDialogOpen, setScaleDialogOpen] = useState(false);
   const [scaleInput, setScaleInput] = useState('125');
@@ -1204,12 +1216,12 @@ export default function App() {
     commit({ ...drawing, atoms: target ? drawing.atoms : [...drawing.atoms, atom], bonds: [...drawing.bonds, { id: id(), a: a.id, b: atom.id, kind }] });
     setSelected([atom.id]); setBondStart(null);
   };
-  const reflectPointAcrossLine = (pt: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }) => {
-    const dx = b.x - a.x, dy = b.y - a.y;
-    const lenSq = dx * dx + dy * dy;
-    if (lenSq < 1e-6) return { x: 2 * a.x - pt.x, y: pt.y };
-    const t = ((pt.x - a.x) * dx + (pt.y - a.y) * dy) / lenSq;
-    const px = a.x + t * dx, py = a.y + t * dy;
+  const reflectPointAcrossAngle = (pt: { x: number; y: number }, origin: { x: number; y: number }, deg: number) => {
+    const rad = (deg * Math.PI) / 180;
+    const ux = Math.cos(rad), uy = Math.sin(rad);
+    const dx = pt.x - origin.x, dy = pt.y - origin.y;
+    const dot = dx * ux + dy * uy;
+    const px = origin.x + dot * ux, py = origin.y + dot * uy;
     return { x: 2 * px - pt.x, y: 2 * py - pt.y };
   };
   const onCanvasClick = (event: ReactMouseEvent<SVGSVGElement>) => {
@@ -1218,44 +1230,40 @@ export default function App() {
     const p = point(event); const hit = nearestAtom(p);
     if (tool === 'select' || tool === 'lasso') { if (!hit) setSelected([]); return; }
     if (tool === 'mirror') {
-      if (!mirrorStart) {
-        setMirrorStart(p);
-        setMirrorEnd({ x: p.x, y: p.y + 80 });
-        setNotice('Mueve el cursor para orientar el plano espejo y haz 2º clic para reflejar (Shift: eje recto)');
-        return;
-      }
-      const rawEnd = mirrorEnd ?? p;
       const srcAtoms = selected.some((sid) => atomMap.has(sid))
         ? drawing.atoms.filter((a) => selected.includes(a.id))
         : drawing.atoms;
-      if (!srcAtoms.length) { setMirrorStart(null); setMirrorEnd(null); return; }
+      if (!srcAtoms.length) {
+        setNotice('Dibuja o selecciona primero una molécula para reflejarla');
+        return;
+      }
       const srcIds = new Set(srcAtoms.map((a) => a.id));
       const srcBonds = drawing.bonds.filter((b) => srcIds.has(b.a) && srcIds.has(b.b));
       const idMap = new Map<string, string>();
-      // Reflect (x, y) across the mirror plane perpendicular to screen; KEEP wedge/hash => true 3D enantiomer!
+      // Reflect (x, y) across the mirror plane at `mirrorAngle` through `p`; KEEP wedge/hash => true 3D enantiomer!
       const newAtoms: Atom[] = srcAtoms.map((a) => {
         const nid = id();
         idMap.set(a.id, nid);
-        const rp = reflectPointAcrossLine(a, mirrorStart, rawEnd);
+        const rp = reflectPointAcrossAngle(a, p, mirrorAngle);
         return { ...a, id: nid, x: rp.x, y: rp.y };
       });
       const newBonds: Bond[] = srcBonds.map((b) => ({ ...b, id: id(), a: idMap.get(b.a)!, b: idMap.get(b.b)! }));
       commit({ ...drawing, atoms: [...drawing.atoms, ...newAtoms], bonds: [...drawing.bonds, ...newBonds] });
       setSelected(newAtoms.map((a) => a.id));
-      setMirrorStart(null);
-      setMirrorEnd(null);
-      setNotice('Imagen especular creada (wedge/hash preservados para invertir R/S)');
+      setNotice(`Imagen especular creada (plano a ${mirrorAngle}°)`);
       return;
     }
-    if (['lone_pair', 'radical', 'orbital_p', 'orbital_sp3', 'orbital_s'].includes(tool)) {
+    if (ORBITAL_KIND_SET.has(tool)) {
       const kind = tool as NoteKind;
       const newNote: Note = {
         id: id(),
         x: p.x,
         y: p.y,
         kind,
-        angle: 0,
-        size: kind === 'lone_pair' ? 10 : kind === 'radical' ? 4 : 26,
+        angle: orbitalAngle,
+        size: kind === 'lone_pair' ? 10 : kind === 'radical' ? 4 : orbitalSize,
+        showSigns: orbitalShowSigns,
+        ...(activeColor ? { color: activeColor } : {}),
       };
       commit({ ...drawing, notes: [...drawing.notes, newNote] });
       setSelected([newNote.id]);
@@ -1469,16 +1477,12 @@ export default function App() {
       return;
     }
     const p = point(event);
-    if (tool === 'mirror' && mirrorStart) {
-      if (event.shiftKey) {
-        const dx = p.x - mirrorStart.x, dy = p.y - mirrorStart.y;
-        const step = Math.PI / 4;
-        const ang = Math.round(Math.atan2(dy, dx) / step) * step;
-        const len = Math.hypot(dx, dy) || 80;
-        setMirrorEnd({ x: mirrorStart.x + Math.cos(ang) * len, y: mirrorStart.y + Math.sin(ang) * len });
-      } else {
-        setMirrorEnd(p);
-      }
+    if (tool === 'mirror') {
+      setMirrorCursor(p);
+      return;
+    }
+    if (ORBITAL_KIND_SET.has(tool)) {
+      setOrbitalCursor(p);
       return;
     }
     if (scaleDragRef.current) {
@@ -2701,7 +2705,7 @@ export default function App() {
     if ((event.ctrlKey || event.metaKey) && event.key === '0') {
       event.preventDefault(); setPan({ x: 0, y: 0 }); setZoom(100); return;
     }
-    if (event.key === 'Escape') { setSelected([]); setTool('select'); setRingMenuOpen(false); setInlineLabel(null); setEditingNote(null); setQuickImportOpen(false); setCheatsheetOpen(false); setRotationDialog(null); setScaleDialogOpen(false); setLatexModal(null); setTextModal(null); setChainStart(null); setChainEnd(null); setChainCisIndices([]); setChainLockedBaseAngle(null); setMirrorStart(null); setMirrorEnd(null); return; }
+    if (event.key === 'Escape') { setSelected([]); setTool('select'); setRingMenuOpen(false); setInlineLabel(null); setEditingNote(null); setQuickImportOpen(false); setCheatsheetOpen(false); setRotationDialog(null); setScaleDialogOpen(false); setLatexModal(null); setTextModal(null); setChainStart(null); setChainEnd(null); setChainCisIndices([]); setChainLockedBaseAngle(null); setMirrorCursor(null); setOrbitalCursor(null); return; }
     if (event.key === 'Enter' && hovered) {
       const atom = atomMap.get(hovered);
       if (atom) { setInlineLabel({ atomId: atom.id, value: atom.element === 'C' ? '' : atom.element }); return; }
@@ -2774,6 +2778,18 @@ export default function App() {
         setRotationDialog('ring');
         return;
       }
+      if (tool === 'mirror') {
+        event.preventDefault();
+        setRotationInput(String(mirrorAngle));
+        setRotationDialog('mirror');
+        return;
+      }
+      if (ORBITAL_KIND_SET.has(tool)) {
+        event.preventDefault();
+        setRotationInput(String(orbitalAngle));
+        setRotationDialog('orbital');
+        return;
+      }
       if (selected.some((sid) => atomMap.has(sid))) {
         event.preventDefault();
         setRotationInput('30');
@@ -2782,12 +2798,14 @@ export default function App() {
       }
     }
 
-    // Rotate ring template preview before placing (R, [, ])
-    if (tool === 'ring' && !atom && (key === 'r' || event.key === ']' || event.key === '[')) {
+    // Rotate ring template, mirror plane, or orbital preview before placing (R, [, ])
+    if ((tool === 'ring' || tool === 'mirror' || ORBITAL_KIND_SET.has(tool)) && !atom && (key === 'r' || event.key === ']' || event.key === '[')) {
       event.preventDefault();
-      const step = event.shiftKey ? 15 : 30;
+      const step = event.shiftKey ? 15 : (tool === 'mirror' ? 15 : 30);
       const dir = event.key === '[' ? -1 : 1;
-      setRingAngle((a) => (a + dir * step + 360) % 360);
+      if (tool === 'ring') setRingAngle((a) => (a + dir * step + 360) % 360);
+      else if (tool === 'mirror') setMirrorAngle((a) => (a + dir * step + 360) % 180);
+      else setOrbitalAngle((a) => (a + dir * step + 360) % 360);
       return;
     }
 
@@ -3021,29 +3039,82 @@ export default function App() {
           <div className="tool-group">
             <button className="group-toggle" onClick={() => toggleSection('stereo')}><span>ESTEREOQUÍMICA</span><span className="chev">{openSections.stereo ? '▾' : '▸'}</span></button>
             {openSections.stereo && (
-              <div className="tool-grid">
-                <button className={`tool-button ${tool === 'mirror' ? 'active' : ''}`} title="Espejo (2 clics para definir plano y crear enantiómero)" onClick={() => { setMirrorStart(null); setMirrorEnd(null); setTool('mirror'); }}><Icon name="mirror"/></button>
-                <button className={`tool-button ${cipEnabled ? 'active' : ''}`} title="Mostrar/ocultar descriptores CIP (R/S, E/Z)" onClick={() => setCipEnabled((v) => !v)} style={{ fontSize: 11, fontWeight: 700 }}>R/S</button>
-              </div>
+              <>
+                <div className="tool-grid">
+                  <button className={`tool-button ${tool === 'mirror' ? 'active' : ''}`} title="Espejo en 1 clic (vertical por defecto, ángulo personalizable)" onClick={() => setTool('mirror')}><Icon name="mirror"/></button>
+                  <button className={`tool-button ${cipEnabled ? 'active' : ''}`} title="Mostrar/ocultar descriptores CIP (R/S, E/Z)" onClick={() => setCipEnabled((v) => !v)} style={{ fontSize: 11, fontWeight: 700 }}>R/S</button>
+                </div>
+                <div className="subtool-config">
+                  <div className="sp-label-row">
+                    <span>Plano espejo</span>
+                    <EditableNumber value={mirrorAngle} min={-180} max={180} suffix="°" onChange={(v) => setMirrorAngle(((v % 180) + 180) % 180)} />
+                  </div>
+                  <input type="range" min={0} max={180} step={5} value={((mirrorAngle % 180) + 180) % 180} onChange={(e) => { setMirrorAngle(Number(e.target.value)); setTool('mirror'); }} />
+                  <div className="gp-chips">
+                    {[
+                      { l: '| Vertical', v: 90 },
+                      { l: '— Horiz.', v: 0 },
+                      { l: '╲ 45°', v: 45 },
+                      { l: '╱ 135°', v: 135 },
+                      { l: '30°', v: 30 },
+                      { l: '60°', v: 60 },
+                    ].map((pr) => (
+                      <button key={pr.l} type="button" className={mirrorAngle === pr.v ? 'active' : ''} onClick={() => { setMirrorAngle(pr.v); setTool('mirror'); }}>{pr.l}</button>
+                    ))}
+                  </div>
+                </div>
+              </>
             )}
           </div>
           <div className="tool-group">
             <button className="group-toggle" onClick={() => toggleSection('orbitals')}><span>ORBITALES Y PARES</span><span className="chev">{openSections.orbitals ? '▾' : '▸'}</span></button>
             {openSections.orbitals && (
-              <div className="tool-grid">
-                <button className={`tool-button ${tool === 'lone_pair' ? 'active' : ''}`} title="Par solitario (:)" onClick={() => setTool('lone_pair')}><Icon name="lone_pair"/></button>
-                <button className={`tool-button ${tool === 'radical' ? 'active' : ''}`} title="Radical libre (•)" onClick={() => setTool('radical')}><Icon name="radical"/></button>
-                <button className={`tool-button ${tool === 'orbital_p' ? 'active' : ''}`} title="Orbital p (2 lóbulos, doble clic para rotar)" onClick={() => setTool('orbital_p')}><Icon name="orbital_p"/></button>
-                <button className={`tool-button ${tool === 'orbital_sp3' ? 'active' : ''}`} title="Orbital híbrido sp³ / sp²" onClick={() => setTool('orbital_sp3')}><Icon name="orbital_sp3"/></button>
-                <button className={`tool-button ${tool === 'orbital_s' ? 'active' : ''}`} title="Orbital s" onClick={() => setTool('orbital_s')}><Icon name="orbital_s"/></button>
-              </div>
+              <>
+                <div className="orbital-subhead">s · p · Híbridos · Pares</div>
+                <div className="orbital-grid">
+                  {ORBITAL_TOOLS.filter((o) => o.group !== 'df').map((o) => (
+                    <button key={o.id} type="button" className={`orbital-btn ${tool === o.id ? 'active' : ''}`} title={o.title} onClick={() => setTool(o.id as Tool)}>
+                      {renderOrbitalToolIcon(o.id)}
+                      <span>{o.short}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="orbital-subhead" style={{ marginTop: 8 }}>Orbitales d y f</div>
+                <div className="orbital-grid">
+                  {ORBITAL_TOOLS.filter((o) => o.group === 'df').map((o) => (
+                    <button key={o.id} type="button" className={`orbital-btn ${tool === o.id ? 'active' : ''}`} title={o.title} onClick={() => setTool(o.id as Tool)}>
+                      {renderOrbitalToolIcon(o.id)}
+                      <span>{o.short}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="subtool-config">
+                  <div className="sp-label-row">
+                    <span>Ángulo orbital</span>
+                    <EditableNumber value={orbitalAngle} min={-180} max={360} suffix="°" onChange={(v) => setOrbitalAngle(((v % 360) + 360) % 360)} />
+                  </div>
+                  <div className="gp-chips">
+                    {[0, 30, 45, 60, 90, 180].map((deg) => (
+                      <button key={deg} type="button" className={orbitalAngle === deg ? 'active' : ''} onClick={() => setOrbitalAngle(deg)}>{deg}°</button>
+                    ))}
+                  </div>
+                  <div className="sp-label-row" style={{ marginTop: 4 }}>
+                    <span>Tamaño</span>
+                    <EditableNumber value={orbitalSize} min={10} max={80} suffix=" px" onChange={setOrbitalSize} />
+                  </div>
+                  <label className="check-row" style={{ fontSize: 11.5, display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <input type="checkbox" checked={orbitalShowSigns} onChange={(e) => setOrbitalShowSigns(e.target.checked)} />
+                    Mostrar signos de fase (+ / −)
+                  </label>
+                </div>
+              </>
             )}
           </div>
         </div><div className="toolbar-foot"><span className="kbd-tip"><kbd>Ctrl</kbd><kbd>K</kbd> Importar · <kbd>?</kbd> Atajos</span><div className="online"><span/> Open-source · local y privado</div></div>
       </aside>
       <section className="center-column">
         <div className="canvas-toolbar"><div className="doc-tabs">{tabs.map((tab) => <button key={tab.id} className={`doc-tab ${tab.id === activeTab.id ? 'active' : ''}`} onClick={() => { setActiveTabId(tab.id); setSelected([]); }} onDoubleClick={() => setRenamingTab({ id: tab.id, value: tab.name })}>{renamingTab?.id === tab.id ? <input className="tab-rename-input" value={renamingTab.value} autoFocus onClick={(e) => e.stopPropagation()} onChange={(e) => setRenamingTab({ id: tab.id, value: e.target.value })} onBlur={() => { const v = renamingTab.value.trim(); if (v) setTabs((prev) => prev.map((t) => t.id === tab.id ? { ...t, name: v } : t)); setRenamingTab(null); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur(); }}/> : <span>{tab.name}</span>}{tabs.length > 1 && <span className="tab-x" onClick={(e) => { e.stopPropagation(); closeTab(tab.id); }}>×</span>}</button>)}<button className="doc-tab-add" title="Nueva pestaña de molécula" onClick={addTab}>+</button></div><div className="canvas-actions"><button className="subtle-btn cpk-toggle" onClick={() => setCpkMode((mode) => !mode)} title="Alternar color CPK / blanco y negro"><span>{cpkMode ? 'Color CPK' : 'B/N ACS 1996'}</span></button><button className="subtle-btn" onClick={clean} title="Optimizar estructura 2D (Ctrl+Shift+K)"><Icon name="clean"/> Optimizar 2D</button><span className="vsep"/><button className="subtle-btn" onClick={rotate} title="Girar 90° (Tab para ángulo exacto)"><Icon name="rotate"/></button><button className="subtle-btn" title="Escalar selección (porcentaje personalizado)" disabled={!selected.length} onClick={() => { setScaleInput('125'); setScaleDialogOpen(true); }}>⤢</button><button className="subtle-btn" title="Voltear horizontalmente" onClick={() => rotateSelection(true, false)}><Icon name="flip"/></button><button className="subtle-btn" title="Alinear horizontalmente" onClick={() => alignSelection('h')}>⬌</button><button className="subtle-btn" title="Alinear verticalmente" onClick={() => alignSelection('v')}>⬍</button><button className="subtle-btn" title="Duplicar selección (Ctrl+D)" onClick={duplicateSelection}><span className="duplicate-icon">▢</span></button><label className="subtle-btn file-command" title="Cargar imagen de fondo para calcar (oculta al exportar)">Calco<input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) { setTracingImage({ url: URL.createObjectURL(f), opacity: 0.35 }); setNotice('Imagen de calco cargada'); } }}/></label>{tracingImage && <span className="tracing-controls"><EditableNumber value={Math.round(tracingImage.opacity * 100)} min={5} max={100} suffix="%" onChange={(pct) => setTracingImage({ ...tracingImage, opacity: pct / 100 })} /><input type="range" min="0.1" max="0.85" step="0.05" value={tracingImage.opacity} onChange={(e) => setTracingImage({ ...tracingImage, opacity: Number(e.target.value) })} title="Opacidad del calco"/><button className="subtle-btn" onClick={() => setTracingImage(null)} title="Quitar imagen de calco">×</button></span>}</div></div>
-        <div className="canvas-stage" style={documentStyle.canvasBg ? ({ background: documentStyle.canvasBg, '--canvas': documentStyle.canvasBg } as React.CSSProperties) : undefined} onDragOver={(e) => { e.preventDefault(); setDraggingFile(true); }} onDragLeave={() => setDraggingFile(false)} onDrop={handleDropFile}>{draggingFile && <div className="drop-overlay">Suelta aquí un archivo químico (.mol, .sdf, .cdxml, .xyz, .cif, .pdb, .log/.out) o una imagen para calcar</div>}<div className={`paper-label ${canvasHeaderOpen ? '' : 'collapsed'}`}>{!canvasHeaderOpen ? <button type="button" className="paper-expand-btn" title="Mostrar opciones del lienzo" onClick={() => setCanvasHeaderOpen(true)}><span className="paper-icon">◈</span><span>Estilo</span><span className="paper-chev">▸</span></button> : <><span className="paper-icon">◈</span> Lienzo químico <span className="paper-dot"/><div className="style-selector" ref={styleSelectorRef}><button onClick={() => setStyleMenuOpen((open) => !open)}>{documentStyle.name} <span>⌄</span></button>{styleMenuOpen && <div className="style-menu">{documentPresets.map((preset) => <button key={preset.id} className={documentStyle.id === preset.id ? 'active' : ''} onClick={() => { setDocumentStyle(preset); setCpkMode(preset.cpk); setStyleMenuOpen(false); styleSnapshotRef.current = { ...preset }; setStylePanelOpen(true); }}><strong>{preset.name}</strong><small>{preset.bondWidth.toFixed(1)} px · doble {preset.doubleGap}%</small></button>)}</div>}<button className="style-customize" onClick={() => (stylePanelOpen ? applyStylePanel() : openStylePanel())}>Personalizar estilo</button>{stylePanelOpen && <div className="style-panel"><div className="sp-head"><span>ESTILO DEL LIENZO</span><button type="button" title="Cancelar (Esc)" onClick={cancelStylePanel}>×</button></div><label><span className="sp-label-row">Grosor de enlace <EditableNumber value={documentStyle.bondWidth} min={0.5} max={5} step={0.1} decimals={1} suffix=" px" onChange={(v) => setDocumentStyle({ ...documentStyle, bondWidth: v })} /></span><input type="range" min="0.7" max="3.2" step="0.1" value={Math.min(3.2, Math.max(0.7, documentStyle.bondWidth))} onChange={(e) => setDocumentStyle({ ...documentStyle, bondWidth: Number(e.target.value) })}/></label><label><span className="sp-label-row">Separación doble/triple <EditableNumber value={documentStyle.doubleGap} min={8} max={36} suffix="%" onChange={(v) => setDocumentStyle({ ...documentStyle, doubleGap: v })} /></span><input type="range" min="10" max="24" step="1" value={Math.min(24, Math.max(10, documentStyle.doubleGap))} onChange={(e) => setDocumentStyle({ ...documentStyle, doubleGap: Number(e.target.value) })}/></label><label>Tipografía <select value={documentStyle.font} onChange={(e) => setDocumentStyle({ ...documentStyle, font: e.target.value })}><option value="Arial, Helvetica, sans-serif">Arial / Helvetica</option><option value="Inter, Arial, sans-serif">Inter</option><option value="Times New Roman, Georgia, serif">Times / Serif</option></select></label><label><span className="sp-label-row">Tamaño de etiqueta <EditableNumber value={documentStyle.labelSize} min={8} max={40} suffix=" px" onChange={(v) => setDocumentStyle({ ...documentStyle, labelSize: v })} /></span><input type="range" min="12" max="24" step="1" value={Math.min(24, Math.max(12, documentStyle.labelSize))} onChange={(e) => setDocumentStyle({ ...documentStyle, labelSize: Number(e.target.value) })}/></label><label><span>Heteroátomos</span><select value={documentStyle.cpk ? 'cpk' : 'bw'} onChange={(e) => { const cpk = e.target.value === 'cpk'; setDocumentStyle({ ...documentStyle, cpk }); setCpkMode(cpk); }}><option value="bw">Blanco y negro</option><option value="cpk">Colores CPK</option></select></label><div className="sp-section"><ColorPickerRow label="Fondo del lienzo" swatches={CANVAS_BG_SWATCHES} value={documentStyle.canvasBg || (documentStyle.darkCanvas ? '#20222c' : '#fafbfc')} onChange={(hex) => setDocumentStyle({ ...documentStyle, canvasBg: hex, darkCanvas: isHexDark(hex) })} /></div><label className="check-row"><input type="checkbox" checked={documentStyle.showMethyl} onChange={(e) => setDocumentStyle({ ...documentStyle, showMethyl: e.target.checked })}/> Mostrar CH₃ explícitos</label><label className="check-row"><input type="checkbox" checked={documentStyle.transparent} onChange={(e) => setDocumentStyle({ ...documentStyle, transparent: e.target.checked })}/> Fondo transparente al exportar</label><label>Resolución PNG <select value={documentStyle.pngResolution} onChange={(e) => setDocumentStyle({ ...documentStyle, pngResolution: Number(e.target.value) as 1 | 300 | 600 })}><option value="1">1× / pantalla</option><option value="300">300 DPI</option><option value="600">600 DPI</option></select></label><label>Escala de publicación <select value={documentStyle.exportScale ?? 1} onChange={(e) => setDocumentStyle({ ...documentStyle, exportScale: Number(e.target.value) })}><option value="1">100% (ACS 1996)</option><option value="1.5">150% (Diapositiva)</option><option value="2">200% (Póster)</option></select></label><div className="sp-actions"><button type="button" className="outline-btn" onClick={cancelStylePanel}>Cancelar (Esc)</button><button type="button" className="primary-btn" onClick={applyStylePanel}>Aplicar (Enter)</button></div></div>}</div><button type="button" className="paper-collapse-btn" title="Minimizar opciones del lienzo" onClick={() => { setStyleMenuOpen(false); applyStylePanel(); setCanvasHeaderOpen(false); }}>◂</button></>}</div><svg ref={svgRef} className={`canvas ${tool !== 'select' && tool !== 'pan' ? 'drawing' : ''} ${spacePanning || tool === 'pan' ? 'panning' : ''}`} onClick={onCanvasClick} onPointerDown={(e) => { if (e.target === e.currentTarget || tool === 'erase' || tool === 'lasso' || tool === 'ring' || tool === 'pan' || tool === 'chain') handlePointerDown(e); }} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onPointerLeave={() => { setRingCursor(null); setEraseCursor(null); }} onWheel={(e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom((z) => Math.max(40, Math.min(200, z + (e.deltaY < 0 ? 10 : -10)))); } else setPan((p) => ({ x: p.x - e.deltaX, y: p.y - e.deltaY })); }} onContextMenu={(e) => e.preventDefault()}>
+        <div className="canvas-stage" style={documentStyle.canvasBg ? ({ background: documentStyle.canvasBg, '--canvas': documentStyle.canvasBg } as React.CSSProperties) : undefined} onDragOver={(e) => { e.preventDefault(); setDraggingFile(true); }} onDragLeave={() => setDraggingFile(false)} onDrop={handleDropFile}>{draggingFile && <div className="drop-overlay">Suelta aquí un archivo químico (.mol, .sdf, .cdxml, .xyz, .cif, .pdb, .log/.out) o una imagen para calcar</div>}<div className={`paper-label ${canvasHeaderOpen ? '' : 'collapsed'}`}>{!canvasHeaderOpen ? <button type="button" className="paper-expand-btn" title="Mostrar opciones del lienzo" onClick={() => setCanvasHeaderOpen(true)}><span className="paper-icon">◈</span><span>Estilo</span><span className="paper-chev">▸</span></button> : <><span className="paper-icon">◈</span> Lienzo químico <span className="paper-dot"/><div className="style-selector" ref={styleSelectorRef}><button onClick={() => setStyleMenuOpen((open) => !open)}>{documentStyle.name} <span>⌄</span></button>{styleMenuOpen && <div className="style-menu">{documentPresets.map((preset) => <button key={preset.id} className={documentStyle.id === preset.id ? 'active' : ''} onClick={() => { setDocumentStyle(preset); setCpkMode(preset.cpk); setStyleMenuOpen(false); styleSnapshotRef.current = { ...preset }; setStylePanelOpen(true); }}><strong>{preset.name}</strong><small>{preset.bondWidth.toFixed(1)} px · doble {preset.doubleGap}%</small></button>)}</div>}<button className="style-customize" onClick={() => (stylePanelOpen ? applyStylePanel() : openStylePanel())}>Personalizar estilo</button>{stylePanelOpen && <div className="style-panel"><div className="sp-head"><span>ESTILO DEL LIENZO</span><button type="button" title="Cancelar (Esc)" onClick={cancelStylePanel}>×</button></div><label><span className="sp-label-row">Grosor de enlace <EditableNumber value={documentStyle.bondWidth} min={0.5} max={5} step={0.1} decimals={1} suffix=" px" onChange={(v) => setDocumentStyle({ ...documentStyle, bondWidth: v })} /></span><input type="range" min="0.7" max="3.2" step="0.1" value={Math.min(3.2, Math.max(0.7, documentStyle.bondWidth))} onChange={(e) => setDocumentStyle({ ...documentStyle, bondWidth: Number(e.target.value) })}/></label><label><span className="sp-label-row">Separación doble/triple <EditableNumber value={documentStyle.doubleGap} min={8} max={36} suffix="%" onChange={(v) => setDocumentStyle({ ...documentStyle, doubleGap: v })} /></span><input type="range" min="10" max="24" step="1" value={Math.min(24, Math.max(10, documentStyle.doubleGap))} onChange={(e) => setDocumentStyle({ ...documentStyle, doubleGap: Number(e.target.value) })}/></label><label>Tipografía <select value={documentStyle.font} onChange={(e) => setDocumentStyle({ ...documentStyle, font: e.target.value })}><option value="Arial, Helvetica, sans-serif">Arial / Helvetica</option><option value="Inter, Arial, sans-serif">Inter</option><option value="Times New Roman, Georgia, serif">Times / Serif</option></select></label><label><span className="sp-label-row">Tamaño de etiqueta <EditableNumber value={documentStyle.labelSize} min={8} max={40} suffix=" px" onChange={(v) => setDocumentStyle({ ...documentStyle, labelSize: v })} /></span><input type="range" min="12" max="24" step="1" value={Math.min(24, Math.max(12, documentStyle.labelSize))} onChange={(e) => setDocumentStyle({ ...documentStyle, labelSize: Number(e.target.value) })}/></label><label><span>Heteroátomos</span><select value={documentStyle.cpk ? 'cpk' : 'bw'} onChange={(e) => { const cpk = e.target.value === 'cpk'; setDocumentStyle({ ...documentStyle, cpk }); setCpkMode(cpk); }}><option value="bw">Blanco y negro</option><option value="cpk">Colores CPK</option></select></label><div className="sp-section"><ColorPickerRow label="Fondo del lienzo" swatches={CANVAS_BG_SWATCHES} value={documentStyle.canvasBg || (documentStyle.darkCanvas ? '#20222c' : '#fafbfc')} onChange={(hex) => setDocumentStyle({ ...documentStyle, canvasBg: hex, darkCanvas: isHexDark(hex) })} /></div><label className="check-row"><input type="checkbox" checked={documentStyle.showMethyl} onChange={(e) => setDocumentStyle({ ...documentStyle, showMethyl: e.target.checked })}/> Mostrar CH₃ explícitos</label><label className="check-row"><input type="checkbox" checked={documentStyle.transparent} onChange={(e) => setDocumentStyle({ ...documentStyle, transparent: e.target.checked })}/> Fondo transparente al exportar</label><label>Resolución PNG <select value={documentStyle.pngResolution} onChange={(e) => setDocumentStyle({ ...documentStyle, pngResolution: Number(e.target.value) as 1 | 300 | 600 })}><option value="1">1× / pantalla</option><option value="300">300 DPI</option><option value="600">600 DPI</option></select></label><label>Escala de publicación <select value={documentStyle.exportScale ?? 1} onChange={(e) => setDocumentStyle({ ...documentStyle, exportScale: Number(e.target.value) })}><option value="1">100% (ACS 1996)</option><option value="1.5">150% (Diapositiva)</option><option value="2">200% (Póster)</option></select></label><div className="sp-actions"><button type="button" className="outline-btn" onClick={cancelStylePanel}>Cancelar (Esc)</button><button type="button" className="primary-btn" onClick={applyStylePanel}>Aplicar (Enter)</button></div></div>}</div><button type="button" className="paper-collapse-btn" title="Minimizar opciones del lienzo" onClick={() => { setStyleMenuOpen(false); applyStylePanel(); setCanvasHeaderOpen(false); }}>◂</button></>}</div><svg ref={svgRef} className={`canvas ${tool !== 'select' && tool !== 'pan' ? 'drawing' : ''} ${spacePanning || tool === 'pan' ? 'panning' : ''}`} onClick={onCanvasClick} onPointerDown={(e) => { if (e.target === e.currentTarget || tool === 'erase' || tool === 'lasso' || tool === 'ring' || tool === 'pan' || tool === 'chain') handlePointerDown(e); }} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onPointerLeave={() => { setRingCursor(null); setEraseCursor(null); setMirrorCursor(null); setOrbitalCursor(null); }} onWheel={(e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom((z) => Math.max(40, Math.min(200, z + (e.deltaY < 0 ? 10 : -10)))); } else setPan((p) => ({ x: p.x - e.deltaX, y: p.y - e.deltaY })); }} onContextMenu={(e) => e.preventDefault()}>
           {gridMode === 'dots' && <><defs><pattern id="dots" width={28 * (gridScale / 100)} height={28 * (gridScale / 100)} patternUnits="userSpaceOnUse"><circle cx="1.2" cy="1.2" r=".8" fill={documentStyle.darkCanvas ? '#3b4254' : '#dfe3e8'}/></pattern></defs><rect width="100%" height="100%" fill="url(#dots)" pointerEvents="none"/></>}
           {gridMode === 'hex' && <><defs><pattern id="hexgrid" width={HEX_W.toFixed(3)} height={HEX_H} patternUnits="userSpaceOnUse" patternTransform={`translate(${pan.x} ${pan.y}) scale(${(zoom / 100) * (gridScale / 100)}) rotate(${gridAngle})`}><path d={`M${(HEX_W / 2).toFixed(3)} 0 V${BOND_LENGTH * 0.5} L${HEX_W.toFixed(3)} ${BOND_LENGTH} V${BOND_LENGTH * 2} L${(HEX_W / 2).toFixed(3)} ${BOND_LENGTH * 2.5} V${HEX_H} M${(HEX_W / 2).toFixed(3)} ${BOND_LENGTH * 0.5} L0 ${BOND_LENGTH} V${BOND_LENGTH * 2} L${(HEX_W / 2).toFixed(3)} ${BOND_LENGTH * 2.5}`} fill="none" stroke={documentStyle.darkCanvas ? '#363d52' : '#e4e8f0'} strokeWidth="1"/></pattern></defs><rect width="100%" height="100%" fill="url(#hexgrid)" pointerEvents="none"/></>}
           <g transform={`translate(${pan.x} ${pan.y}) scale(${zoom / 100})`}>
@@ -3092,11 +3163,7 @@ export default function App() {
                     {note.kind === 'polymer' && <><rect x="-30" y="-30" width="60" height="60" fill="transparent" stroke="none"/><path d="M-18-28h-9v56h9m36-56h9v56h-9"/><text x="32" y="26" textAnchor="start" className="polymer-subscript" style={{ fill: strokeCol }}>{note.subscript ?? 'n'}</text></>}
                     {note.kind === 'curved' && <><path d={`M-42 18 Q${note.cx ?? 8} ${note.cy ?? -22} 42 -18`}/><path d="m34-24 8 6-10 4"/></>}
                     {note.kind === 'fishhook' && <><path d={`M-42 18 Q${note.cx ?? 8} ${note.cy ?? -22} 42 -18`}/><path d="m34-24 8 6-10 4"/><circle cx="42" cy="-18" r="1.7" fill="currentColor"/></>}
-                    {note.kind === 'lone_pair' && (() => { const sp = (note.size ?? 10) * 0.5; return <><rect x={-sp - 6} y="-8" width={sp * 2 + 12} height="16" fill="transparent" stroke="none"/><circle cx={-sp} cy="0" r="2.6" fill={strokeCol} stroke="none"/><circle cx={sp} cy="0" r="2.6" fill={strokeCol} stroke="none"/></>; })()}
-                    {note.kind === 'radical' && <><circle r="10" fill="transparent" stroke="none"/><circle cx="0" cy="0" r={note.size ?? 4} fill={strokeCol} stroke="none"/></>}
-                    {note.kind === 'orbital_p' && (() => { const r = note.size ?? 26; return <><path d={`M0 0 C${-r * 0.6} ${-r * 0.45} ${-r * 0.6} ${-r} 0 ${-r} C${r * 0.6} ${-r} ${r * 0.6} ${-r * 0.45} 0 0 Z`} fill={strokeCol} fillOpacity="0.28" stroke={strokeCol} strokeWidth="1.5"/><path d={`M0 0 C${-r * 0.6} ${r * 0.45} ${-r * 0.6} ${r} 0 ${r} C${r * 0.6} ${r} ${r * 0.6} ${r * 0.45} 0 0 Z`} fill="var(--canvas, #fff)" fillOpacity="0.65" stroke={strokeCol} strokeWidth="1.5"/></>; })()}
-                    {note.kind === 'orbital_sp3' && (() => { const r = note.size ?? 26; return <><path d={`M0 0 C${-r * 0.62} ${-r * 0.45} ${-r * 0.62} ${-r} 0 ${-r} C${r * 0.62} ${-r} ${r * 0.62} ${-r * 0.45} 0 0 Z`} fill={strokeCol} fillOpacity="0.22" stroke={strokeCol} strokeWidth="1.5"/><path d={`M0 0 C${-r * 0.25} ${r * 0.2} ${-r * 0.25} ${r * 0.42} 0 ${r * 0.42} C${r * 0.25} ${r * 0.42} ${r * 0.25} ${r * 0.2} 0 0 Z`} fill="none" stroke={strokeCol} strokeWidth="1.3"/></>; })()}
-                    {note.kind === 'orbital_s' && (() => { const r = (note.size ?? 26) * 0.65; return <circle cx="0" cy="0" r={r} fill={strokeCol} fillOpacity="0.16" stroke={strokeCol} strokeWidth="1.5"/>; })()}
+                    {ORBITAL_KIND_SET.has(note.kind) && renderOrbitalSvg(note.kind, strokeCol, note.size ?? 28, Boolean(note.showSigns))}
                   </g>
                   {note.kind === 'energy_level' && note.text && <text x={half + 8} y="4" textAnchor="start" style={{ fill: strokeCol, fontSize: 13, fontWeight: 700, stroke: 'none' }}>{withChemicalSubscripts(note.text)}</text>}
                   {note.topText && <text x={ang === 90 ? 14 : ang === -90 ? -14 : 0} y={Math.abs(ang) === 90 ? 4 : -12} textAnchor={ang === 90 ? 'start' : ang === -90 ? 'end' : 'middle'} style={{ fill: strokeCol, fontSize: 12, fontWeight: 600, stroke: 'none' }}>{withChemicalSubscripts(note.topText)}</text>}
@@ -3187,26 +3254,36 @@ export default function App() {
                 ))}
               </g>
             )}
-            {tool === 'mirror' && mirrorStart && mirrorEnd && (() => {
+            {tool === 'mirror' && mirrorCursor && (() => {
               const srcAtoms = selected.some((sid) => atomMap.has(sid))
                 ? drawing.atoms.filter((a) => selected.includes(a.id))
                 : drawing.atoms;
               const srcIds = new Set(srcAtoms.map((a) => a.id));
-              const reflMap = new Map(srcAtoms.map((a) => [a.id, reflectPointAcrossLine(a, mirrorStart, mirrorEnd)]));
-              const dx = mirrorEnd.x - mirrorStart.x, dy = mirrorEnd.y - mirrorStart.y;
-              const len = Math.hypot(dx, dy) || 1;
-              const ux = (dx / len) * 600, uy = (dy / len) * 600;
+              const reflMap = new Map(srcAtoms.map((a) => [a.id, reflectPointAcrossAngle(a, mirrorCursor, mirrorAngle)]));
+              const rad = (mirrorAngle * Math.PI) / 180;
+              const ux = Math.cos(rad) * 900, uy = Math.sin(rad) * 900;
               return (
                 <g pointerEvents="none">
-                  <line x1={mirrorStart.x - ux} y1={mirrorStart.y - uy} x2={mirrorStart.x + ux} y2={mirrorStart.y + uy} stroke="#6366f1" strokeWidth="1.8" strokeDasharray="7 5" opacity="0.85"/>
-                  <circle cx={mirrorStart.x} cy={mirrorStart.y} r="4" fill="#6366f1"/>
+                  <line x1={mirrorCursor.x - ux} y1={mirrorCursor.y - uy} x2={mirrorCursor.x + ux} y2={mirrorCursor.y + uy} stroke="#6366f1" strokeWidth="1.9" strokeDasharray="8 5" opacity="0.9"/>
+                  <circle cx={mirrorCursor.x} cy={mirrorCursor.y} r="4.5" fill="#fff" stroke="#6366f1" strokeWidth="2"/>
+                  <rect x={mirrorCursor.x + 10} y={mirrorCursor.y - 26} width={66} height={20} rx="6" fill="#4f46e5" opacity="0.92"/>
+                  <text x={mirrorCursor.x + 43} y={mirrorCursor.y - 12.5} textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#fff">🪞 {mirrorAngle}°</text>
                   {drawing.bonds.filter((b) => srcIds.has(b.a) && srcIds.has(b.b)).map((b) => {
                     const ra = reflMap.get(b.a), rb = reflMap.get(b.b);
-                    return ra && rb ? <line key={b.id} x1={ra.x} y1={ra.y} x2={rb.x} y2={rb.y} stroke="#6366f1" strokeWidth="2" strokeDasharray="4 3" opacity="0.55"/> : null;
+                    return ra && rb ? <line key={b.id} x1={ra.x} y1={ra.y} x2={rb.x} y2={rb.y} stroke="#6366f1" strokeWidth={b.kind === 'wedge' ? 4 : 2} strokeDasharray={b.kind === 'hash' ? '3 3' : '5 3'} opacity="0.58"/> : null;
+                  })}
+                  {srcAtoms.filter((a) => a.element !== 'C').map((a) => {
+                    const rp = reflMap.get(a.id);
+                    return rp ? <text key={a.id} x={rp.x} y={rp.y} textAnchor="middle" dominantBaseline="central" fontSize="14" fontWeight="700" fill="#4f46e5" opacity="0.72">{a.element}</text> : null;
                   })}
                 </g>
               );
             })()}
+            {ORBITAL_KIND_SET.has(tool) && orbitalCursor && (
+              <g transform={`translate(${orbitalCursor.x} ${orbitalCursor.y}) rotate(${orbitalAngle})`} pointerEvents="none" opacity="0.55">
+                {renderOrbitalSvg(tool as NoteKind, activeColor || '#5d6ee5', tool === 'lone_pair' ? 10 : tool === 'radical' ? 4 : orbitalSize, orbitalShowSigns)}
+              </g>
+            )}
             {ringPreviewGeometry && <g className="ring-ghost" pointerEvents="none" opacity=".48">{ringPreviewGeometry.bonds.map((bond) => { const a = ringPreviewGeometry.atoms.find((atom) => atom.id === bond.a), b = ringPreviewGeometry.atoms.find((atom) => atom.id === bond.b); return a && b ? <line key={bond.id} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#5d72e8" strokeWidth="2" strokeDasharray="5 3"/> : null; })}{ringPreviewGeometry.atoms.filter((atom) => atom.element !== 'C').map((atom) => <text key={atom.id} x={atom.x} y={atom.y} textAnchor="middle" dominantBaseline="central" fill="#5368d8" fontSize="14" fontWeight="600">{atom.element === 'NH' ? 'N' : atom.element}</text>)}</g>}
             {bondPreview && <g className="bond-preview"><line x1={bondPreview.x1} y1={bondPreview.y1} x2={bondPreview.x2} y2={bondPreview.y2} stroke="#6678e8" strokeWidth="2.2" strokeLinecap="round"/><circle cx={bondPreview.x2} cy={bondPreview.y2} r="6" fill="#fff" fillOpacity=".9" stroke="#6678e8" strokeWidth="1.5"/></g>}
             {chainStart && chainEnd && (() => {
@@ -3245,7 +3322,7 @@ export default function App() {
             <input type="range" min={0} max={180} step={1} value={gridAngle} onChange={(e) => setGridAngle(Number(e.target.value))}/>
             <div className="gp-chips">{[{ l: '0°', v: 0 }, { l: '30° Base', v: 30 }, { l: '45°', v: 45 }, { l: '60°', v: 60 }, { l: '90° Base', v: 90 }].map((a) => <button key={a.l} className={gridAngle === a.v ? 'active' : ''} onClick={() => setGridAngle(a.v)}>{a.l}</button>)}</div>
           </label>
-        </div>}{tool === 'ring' && <button onClick={() => { setRotationInput(String(ringAngle)); setRotationDialog('ring'); }} className={ringAngle !== 0 ? 'active' : ''} title={`Ángulo de anillo: ${ringAngle}° (R para +30° · Tab o clic para ángulo personalizado)`} style={{ width: 'auto', padding: '0 8px', fontSize: 12, fontWeight: 700 }}>↻ {ringAngle}°</button>}<button onClick={fitToContent} title="Encuadrar molécula en pantalla">⊞</button><span className="qb-sep"/><button onClick={newProject} disabled={!drawing.atoms.length && !drawing.notes.length} title="Vaciar lienzo (se puede deshacer con Ctrl+Z)">⌫</button></div><div className="canvas-hint">{tool === 'select' ? 'Arrastra para seleccionar · Doble clic en átomo/flecha para editar · Ctrl+K importar' : tool === 'lasso' ? 'Arrastra a mano alzada para rodear átomos/notas · Shift para sumar' : tool === 'erase' ? 'Haz clic o mantén pulsado y arrastra para borrar continuamente' : tool === 'chain' ? (chainStart ? `2º clic para fijar cadena · Pulsa F / R para alternar cis/trans en el enlace actual · Tab invertir · Esc cancelar` : 'Haz 1er clic para iniciar la cadena alifática (sin mantener pulsado)') : tool === 'ring' ? `Clic para colocar ${ringTemplate.name} (${ringAngle}°) · Pulsa R / Tab o [ ] para rotar` : 'Haz clic o arrastra en el lienzo para dibujar'}</div><div className="zoom-controls"><button onClick={() => setZoom((z) => Math.max(25, z - 10))}><Icon name="zoomOut" size={16}/></button><span><EditableNumber value={zoom} min={25} max={300} suffix="%" onChange={setZoom} /></span><button onClick={() => setZoom((z) => Math.min(300, z + 10))}><Icon name="zoomIn" size={16}/></button><button className="fit-btn" title="Encuadrar molécula en pantalla" onClick={fitToContent}>↗</button></div></div>
+        </div>}{tool === 'ring' && <button onClick={() => { setRotationInput(String(ringAngle)); setRotationDialog('ring'); }} className={ringAngle !== 0 ? 'active' : ''} title={`Ángulo de anillo: ${ringAngle}° (R para +30° · Tab o clic para ángulo personalizado)`} style={{ width: 'auto', padding: '0 8px', fontSize: 12, fontWeight: 700 }}>↻ {ringAngle}°</button>}{tool === 'mirror' && <button onClick={() => { setRotationInput(String(mirrorAngle)); setRotationDialog('mirror'); }} className="active" title={`Ángulo del plano espejo: ${mirrorAngle}° (90° = vertical, 0° = horizontal · R o Tab para cambiar)`} style={{ width: 'auto', padding: '0 8px', fontSize: 12, fontWeight: 700 }}>🪞 {mirrorAngle}°</button>}{ORBITAL_KIND_SET.has(tool) && <button onClick={() => { setRotationInput(String(orbitalAngle)); setRotationDialog('orbital'); }} className={orbitalAngle !== 0 ? 'active' : ''} title={`Ángulo del orbital: ${orbitalAngle}° (R para +30° · Tab o clic para ángulo personalizado)`} style={{ width: 'auto', padding: '0 8px', fontSize: 12, fontWeight: 700 }}>↻ {orbitalAngle}°</button>}<button onClick={fitToContent} title="Encuadrar molécula en pantalla">⊞</button><span className="qb-sep"/><button onClick={newProject} disabled={!drawing.atoms.length && !drawing.notes.length} title="Vaciar lienzo (se puede deshacer con Ctrl+Z)">⌫</button></div><div className="canvas-hint">{tool === 'select' ? 'Arrastra para seleccionar · Doble clic en átomo/flecha para editar · Ctrl+K importar' : tool === 'lasso' ? 'Arrastra a mano alzada para rodear átomos/notas · Shift para sumar' : tool === 'erase' ? 'Haz clic o mantén pulsado y arrastra para borrar continuamente' : tool === 'mirror' ? `Mueve el cursor para situar el plano espejo (${mirrorAngle}°) y haz 1 clic para crear el enantiómero · Pulsa R / [ ] o Tab para cambiar ángulo` : ORBITAL_KIND_SET.has(tool) ? `Haz clic para colocar orbital (${orbitalAngle}°) · Pulsa R / [ ] o Tab para rotar · Doble clic para editar` : tool === 'chain' ? (chainStart ? `2º clic para fijar cadena · Pulsa F / R para alternar cis/trans en el enlace actual · Tab invertir · Esc cancelar` : 'Haz 1er clic para iniciar la cadena alifática (sin mantener pulsado)') : tool === 'ring' ? `Clic para colocar ${ringTemplate.name} (${ringAngle}°) · Pulsa R / Tab o [ ] para rotar` : 'Haz clic o arrastra en el lienzo para dibujar'}</div><div className="zoom-controls"><button onClick={() => setZoom((z) => Math.max(25, z - 10))}><Icon name="zoomOut" size={16}/></button><span><EditableNumber value={zoom} min={25} max={300} suffix="%" onChange={setZoom} /></span><button onClick={() => setZoom((z) => Math.min(300, z + 10))}><Icon name="zoomIn" size={16}/></button><button className="fit-btn" title="Encuadrar molécula en pantalla" onClick={fitToContent}>↗</button></div></div>
         <div className="bottom-strip"><div className="bottom-status"><span className="status-dot"/> Todos los cambios están guardados <span className="status-sep">·</span> {drawing.atoms.length} átomos <span className="status-sep">·</span> {drawing.bonds.length} enlaces</div><div className="bottom-keys"><kbd>V</kbd> Selección <kbd>Q</kbd> Lazo <kbd>E</kbd> Borrar <kbd>Ctrl+K</kbd> Importar <button className="cheatsheet-trigger" onClick={() => setCheatsheetOpen(true)} title="Abrir guía rápida de atajos (? o F1)">? Atajos</button></div></div>
       </section>
       <aside className={`rightbar ${panelOpen ? '' : 'panel-collapsed'}`}><div className="panel-heading"><div><span className="eyebrow">ANÁLISIS MOLECULAR</span><h2>Propiedades</h2></div><button className="dots-btn" aria-label={panelOpen ? 'Contraer propiedades' : 'Expandir propiedades'} title={panelOpen ? 'Contraer panel' : 'Expandir panel'} onClick={() => setPanelOpen((open) => !open)}>{panelOpen ? '›' : '‹'}</button></div>
@@ -3310,11 +3387,11 @@ export default function App() {
       <div className="custom-labels" style={{ marginTop: 10 }}>{[50, 75, 85, 115, 125, 150, 200].map((pct) => <button key={pct} onClick={() => { scaleSelectionByPercent(pct); setScaleDialogOpen(false); }}>{pct}%</button>)}</div>
       <div className="dialog-actions"><button className="outline-btn" onClick={() => setScaleDialogOpen(false)}>Cancelar</button><button className="primary-btn" onClick={() => { scaleSelectionByPercent(Number(scaleInput)); setScaleDialogOpen(false); }}>Aplicar</button></div>
     </div></div>}
-    {rotationDialog && <div className="modal-backdrop" onClick={() => setRotationDialog(null)}><div className="dialog" style={{ width: 'min(360px, 94vw)' }} onClick={(e) => e.stopPropagation()}><div className="dialog-head"><div><span className="eyebrow">ROTACIÓN PERSONALIZADA · TAB</span><h2>{rotationDialog === 'ring' ? `Ángulo de ${ringTemplate.name}` : 'Rotar selección'}</h2></div><button onClick={() => setRotationDialog(null)}>×</button></div>
-      <label className="dialog-label">Ángulo en grados (ej. 15, 30, 45, −30, 90, 180)</label>
-      <input className="text-input" type="number" step="1" value={rotationInput} onChange={(e) => setRotationInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { const val = Number(rotationInput); if (Number.isFinite(val)) { if (rotationDialog === 'ring') setRingAngle(((val % 360) + 360) % 360); else rotateSelectionByDegrees(val); } setRotationDialog(null); } }} autoFocus/>
-      <div className="custom-labels" style={{ marginTop: 10 }}>{[0, 15, 30, 45, 60, 90, 120, 180].map((deg) => <button key={deg} onClick={() => { if (rotationDialog === 'ring') { setRingAngle(deg); setRotationDialog(null); } else { rotateSelectionByDegrees(deg); setRotationDialog(null); } }}>{deg}°</button>)}</div>
-      <div className="dialog-actions"><button className="outline-btn" onClick={() => setRotationDialog(null)}>Cancelar</button><button className="primary-btn" onClick={() => { const val = Number(rotationInput); if (Number.isFinite(val)) { if (rotationDialog === 'ring') setRingAngle(((val % 360) + 360) % 360); else rotateSelectionByDegrees(val); } setRotationDialog(null); }}>Aplicar</button></div>
+    {rotationDialog && <div className="modal-backdrop" onClick={() => setRotationDialog(null)}><div className="dialog" style={{ width: 'min(370px, 94vw)' }} onClick={(e) => e.stopPropagation()}><div className="dialog-head"><div><span className="eyebrow">ÁNGULO PERSONALIZADO · TAB</span><h2>{rotationDialog === 'ring' ? `Ángulo de ${ringTemplate.name}` : rotationDialog === 'mirror' ? 'Ángulo del plano espejo' : rotationDialog === 'orbital' ? 'Ángulo del orbital' : 'Rotar selección'}</h2></div><button onClick={() => setRotationDialog(null)}>×</button></div>
+      <label className="dialog-label">{rotationDialog === 'mirror' ? 'Ángulo en grados (90° = vertical, 0° = horizontal)' : 'Ángulo en grados (ej. 15, 30, 45, −30, 90, 180)'}</label>
+      <input className="text-input" type="number" step="1" value={rotationInput} onChange={(e) => setRotationInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { const val = Number(rotationInput); if (Number.isFinite(val)) { if (rotationDialog === 'ring') setRingAngle(((val % 360) + 360) % 360); else if (rotationDialog === 'mirror') setMirrorAngle(((val % 180) + 180) % 180); else if (rotationDialog === 'orbital') setOrbitalAngle(((val % 360) + 360) % 360); else rotateSelectionByDegrees(val); } setRotationDialog(null); } }} autoFocus/>
+      <div className="custom-labels" style={{ marginTop: 10 }}>{[0, 15, 30, 45, 60, 90, 120, 135, 180].map((deg) => <button key={deg} onClick={() => { if (rotationDialog === 'ring') setRingAngle(deg); else if (rotationDialog === 'mirror') setMirrorAngle(deg % 180); else if (rotationDialog === 'orbital') setOrbitalAngle(deg); else rotateSelectionByDegrees(deg); setRotationDialog(null); }}>{rotationDialog === 'mirror' && deg === 90 ? '90° (Vertical)' : rotationDialog === 'mirror' && deg === 0 ? '0° (Horiz.)' : `${deg}°`}</button>)}</div>
+      <div className="dialog-actions"><button className="outline-btn" onClick={() => setRotationDialog(null)}>Cancelar</button><button className="primary-btn" onClick={() => { const val = Number(rotationInput); if (Number.isFinite(val)) { if (rotationDialog === 'ring') setRingAngle(((val % 360) + 360) % 360); else if (rotationDialog === 'mirror') setMirrorAngle(((val % 180) + 180) % 180); else if (rotationDialog === 'orbital') setOrbitalAngle(((val % 360) + 360) % 360); else rotateSelectionByDegrees(val); } setRotationDialog(null); }}>Aplicar</button></div>
     </div></div>}
     {quickImportOpen && <QuickImportModal hasExistingContent={drawing.atoms.length > 0 || drawing.notes.length > 0} onClose={() => setQuickImportOpen(false)} onImportQuery={handleSmartImportQuery} onImportFile={(f, mode) => openMolFile(f, mode)} />}
     {cheatsheetOpen && <div className="modal-backdrop" onClick={() => setCheatsheetOpen(false)}><div className="dialog cheatsheet-dialog" onClick={(e) => e.stopPropagation()}><div className="dialog-head"><div><span className="eyebrow">MANUAL RÁPIDO · ESTILO CHEMDRAW</span><h2>Atajos de teclado y trucos</h2></div><button onClick={() => setCheatsheetOpen(false)}>×</button></div>
@@ -3372,12 +3449,23 @@ export default function App() {
             <label>Ángulo (°)<input type="number" min={-180} max={180} step={15} value={editingNote.angle ?? 0} onChange={(e) => setEditingNote({ ...editingNote, angle: Number(e.target.value) || 0 })}/></label>
           </div>
         </div>
-      ) : ['lone_pair', 'radical', 'orbital_p', 'orbital_sp3', 'orbital_s'].includes(editingNote.kind) ? (
+      ) : ORBITAL_KIND_SET.has(editingNote.kind) ? (
         <div className="note-edit-grid">
-          <div className="cc-inline-pair">
-            <label>Tamaño (px)<input type="number" min={3} max={80} value={editingNote.size ?? 26} onChange={(e) => setEditingNote({ ...editingNote, size: Number(e.target.value) || 26 })}/></label>
-            <label>Ángulo (°)<input type="number" min={-180} max={180} step={15} value={editingNote.angle ?? 0} onChange={(e) => setEditingNote({ ...editingNote, angle: Number(e.target.value) || 0 })}/></label>
-          </div>
+          <label>
+            <span className="sp-label-row">Tamaño <EditableNumber value={editingNote.size ?? 28} min={3} max={120} suffix=" px" onChange={(v) => setEditingNote({ ...editingNote, size: v })} /></span>
+            <input type="range" min={3} max={90} step={1} value={editingNote.size ?? 28} onChange={(e) => setEditingNote({ ...editingNote, size: Number(e.target.value) })} />
+          </label>
+          <label>
+            <span className="sp-label-row">Ángulo <EditableNumber value={editingNote.angle ?? 0} min={-180} max={360} suffix="°" onChange={(v) => setEditingNote({ ...editingNote, angle: v })} /></span>
+            <input type="range" min={-180} max={180} step={5} value={editingNote.angle ?? 0} onChange={(e) => setEditingNote({ ...editingNote, angle: Number(e.target.value) })} />
+            <div className="gp-chips">{[0, 30, 45, 60, 90, 120, 180, -45, -90].map((deg) => <button key={deg} type="button" className={(editingNote.angle ?? 0) === deg ? 'active' : ''} onClick={() => setEditingNote({ ...editingNote, angle: deg })}>{deg}°</button>)}</div>
+          </label>
+          {editingNote.kind !== 'lone_pair' && editingNote.kind !== 'radical' && (
+            <label className="check-row" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+              <input type="checkbox" checked={Boolean(editingNote.showSigns)} onChange={(e) => setEditingNote({ ...editingNote, showSigns: e.target.checked })} />
+              Mostrar signos de fase (+ / −)
+            </label>
+          )}
         </div>
       ) : editingNote.kind === 'highlight_box' ? (
         <div className="note-edit-grid">

@@ -41,9 +41,21 @@ export type NoteKind =
   | 'energy_level'
   | 'lone_pair'
   | 'radical'
+  | 'orbital_s'
+  | 'orbital_s_empty'
   | 'orbital_p'
+  | 'orbital_p_shaded'
+  | 'orbital_p_empty'
   | 'orbital_sp3'
-  | 'orbital_s';
+  | 'orbital_sp3_inv'
+  | 'orbital_lobe'
+  | 'orbital_lobe_empty'
+  | 'orbital_pi'
+  | 'orbital_dz2'
+  | 'orbital_dx2y2'
+  | 'orbital_dxy'
+  | 'orbital_fz3'
+  | 'orbital_fxyz';
 
 export type Note = {
   id: string;
@@ -59,6 +71,7 @@ export type Note = {
   length?: number;
   angle?: number; // degrees
   size?: number; // orbital / lone pair size in px
+  showSigns?: boolean; // show +/- orbital wave-function phase signs
   width?: number;
   height?: number;
   color?: string;

@@ -422,3 +422,13 @@
 .isomer-card{padding:11px 13px;border:1.5px solid #6366f1;border-radius:10px;background:var(--soft);display:grid;gap:4px;margin-bottom:12px}
 .isomer-card strong{font-size:15px;font-weight:800}
 .isomer-card p{margin:0;font-size:12px;line-height:1.4;color:var(--muted)}
+
+/* Complete Orbital Palette & Mirror Plane Sub-controls */
+.orbital-subhead{font-size:11px;font-weight:700;color:var(--muted);margin:4px 0 5px 1px;letter-spacing:.3px}
+.orbital-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.orbital-btn{height:48px;border:1px solid var(--line);border-radius:7px;background:var(--soft);color:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:3px 2px;font-size:10.5px;font-weight:600}
+.orbital-btn:hover{border-color:#5d6ee5;background:var(--paper)}
+.orbital-btn.active{background:var(--indigo-soft);border-color:#5d6ee5;color:#4f60d6}
+.app.dark .orbital-btn.active{background:#2c3356;border-color:#818cf8;color:#c7d2fe}
+.subtool-config{margin-top:8px;padding:8px 9px;border:1px solid var(--line);border-radius:8px;background:var(--soft);display:grid;gap:6px;font-size:12px;color:var(--ink)}
+.subtool-config input[type=range]{width:100%}
