@@ -9,8 +9,8 @@ authors:
   - family-names: "Boujon"
     given-names: "Lucas"
     alias: "LBoujon"
-repository-code: "https://github.com/LBoujon/drawchem"
-url: "https://lboujon.github.io/drawchem/"
+repository-code: "https://github.com/LBoujon/radicraft"
+url: "https://lboujon.github.io/radicraft/"
 keywords:
   - chemistry
   - organic-chemistry

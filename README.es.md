@@ -10,7 +10,7 @@
 
 <p align="center">
   <strong>Libre como un radical.</strong><br />
-  <a href="./README.md">🇬🇧 Read in English</a> · <a href="https://lboujon.github.io/drawchem/">🌐 Abrir versión Web</a>
+  <a href="./README.md">🇬🇧 Read in English</a> · <a href="https://lboujon.github.io/radicraft/">🌐 Abrir versión Web</a>
 </p>
 
 **Radicraft** es una aplicación open-source de dibujo químico y química computacional para escritorio y web, diseñada para ser ligera, minimalista y lista para publicar — sin suscripciones, sin cuentas y sin menús sobrecargados.
@@ -50,11 +50,11 @@ Radicraft reúne todo ese flujo en un único espacio de trabajo limpio que funci
 ## Instalación
 
 ### 🌐 Web (sin instalar nada)
-Abre **[https://lboujon.github.io/drawchem/](https://lboujon.github.io/drawchem/)** desde cualquier navegador moderno. Funciona offline como PWA y guarda tus dibujos en local.
+Abre **[https://lboujon.github.io/radicraft/](https://lboujon.github.io/radicraft/)** desde cualquier navegador moderno. Funciona offline como PWA y guarda tus dibujos en local.
 
 ### 📱 iOS y iPadOS (iPhone / iPad + Apple Pencil)
 Radicraft funciona a pantalla completa como app nativa en iPhone y iPad, con soporte táctil, **Apple Pencil** y pellizco con 2 dedos para zoom/paneo:
-1. Abre **[https://lboujon.github.io/drawchem/](https://lboujon.github.io/drawchem/)** en **Safari**.
+1. Abre **[https://lboujon.github.io/radicraft/](https://lboujon.github.io/radicraft/)** en **Safari**.
 2. Pulsa el botón **Compartir** (`⬆︎`) → **Añadir a pantalla de inicio**.
 3. Abre **Radicraft** desde el icono de tu pantalla de inicio (sin barra de navegador y listo para usar offline).
 
@@ -62,7 +62,7 @@ Radicraft funciona a pantalla completa como app nativa en iPhone y iPad, con sop
 Requiere **Node.js ≥ 18** y `npm`:
 
 ```bash
-git clone https://github.com/LBoujon/drawchem.git radicraft
+git clone https://github.com/LBoujon/radicraft.git
 cd radicraft
 ./install-linux.sh
 ```
@@ -71,13 +71,13 @@ Compila Radicraft, añade el comando `radicraft` a tu terminal y crea el lanzado
 
 ### 🪟 Windows (instalador `.exe` o versión portable)
 **Opción A — Descargar el `.exe` compilado (recomendado):**
-1. Entra en la pestaña [**Releases**](https://github.com/LBoujon/drawchem/releases) (o en **Actions → Build Radicraft Desktop**).
+1. Entra en la pestaña [**Releases**](https://github.com/LBoujon/radicraft/releases) (o en **Actions → Build Radicraft Desktop**).
 2. Descarga **`Radicraft Setup x.x.x.exe`** (instalador clásico con acceso directo en Escritorio y Menú Inicio) o el **`.exe` portable**.
 3. Ejecuta el instalador y abre **Radicraft**.
 
 **Opción B — Compilar desde el código fuente (PowerShell):**
 ```powershell
-git clone https://github.com/LBoujon/drawchem.git radicraft
+git clone https://github.com/LBoujon/radicraft.git
 cd radicraft
 npm install
 npm run desktop:build:win

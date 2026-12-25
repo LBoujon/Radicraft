@@ -10,7 +10,7 @@
 
 <p align="center">
   <strong>Free as a radical.</strong><br />
-  <a href="./README.es.md">🇪🇸 Leer en Español</a> · <a href="https://lboujon.github.io/drawchem/">🌐 Open Web App</a>
+  <a href="./README.es.md">🇪🇸 Leer en Español</a> · <a href="https://lboujon.github.io/radicraft/">🌐 Open Web App</a>
 </p>
 
 **Radicraft** is a fast, open-source chemical drawing and computational chemistry desktop & web app built to feel lightweight, intuitive, and publication-ready — without paywalls, accounts, or bloated toolbars.
@@ -50,11 +50,11 @@ Radicraft brings those workflows together in a single, clean workspace that runs
 ## Installation
 
 ### 🌐 Web (no installation)
-Open **[https://lboujon.github.io/drawchem/](https://lboujon.github.io/drawchem/)** in any modern browser. It works offline as a PWA and keeps your drawings locally.
+Open **[https://lboujon.github.io/radicraft/](https://lboujon.github.io/radicraft/)** in any modern browser. It works offline as a PWA and keeps your drawings locally.
 
 ### 📱 iOS & iPadOS (iPhone / iPad + Apple Pencil)
 Radicraft runs natively as a full-screen standalone app on iPhone and iPad with touch & **Apple Pencil** drawing and 2-finger pinch-to-zoom:
-1. Open **[https://lboujon.github.io/drawchem/](https://lboujon.github.io/drawchem/)** in **Safari**.
+1. Open **[https://lboujon.github.io/radicraft/](https://lboujon.github.io/radicraft/)** in **Safari**.
 2. Tap the **Share** button (`⬆︎`) → **Add to Home Screen**.
 3. Launch **Radicraft** directly from your Home Screen (no browser bar, offline-ready).
 
@@ -62,7 +62,7 @@ Radicraft runs natively as a full-screen standalone app on iPhone and iPad with 
 Requires **Node.js ≥ 18** and `npm`:
 
 ```bash
-git clone https://github.com/LBoujon/drawchem.git radicraft
+git clone https://github.com/LBoujon/radicraft.git
 cd radicraft
 ./install-linux.sh
 ```
@@ -71,13 +71,13 @@ This builds Radicraft, installs the `radicraft` terminal command, and adds a des
 
 ### 🪟 Windows (`.exe` installer or portable)
 **Option A — Prebuilt `.exe` (recommended):**
-1. Go to the [**Releases**](https://github.com/LBoujon/drawchem/releases) page (or **Actions → Build Radicraft Desktop**).
+1. Go to the [**Releases**](https://github.com/LBoujon/radicraft/releases) page (or **Actions → Build Radicraft Desktop**).
 2. Download **`Radicraft Setup x.x.x.exe`** (standard installer with Start Menu & Desktop shortcuts) or the **portable `.exe`**.
 3. Run the installer and open **Radicraft**.
 
 **Option B — Build locally from source (Windows PowerShell):**
 ```powershell
-git clone https://github.com/LBoujon/drawchem.git radicraft
+git clone https://github.com/LBoujon/radicraft.git
 cd radicraft
 npm install
 npm run desktop:build:win
