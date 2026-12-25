@@ -6,6 +6,50 @@ import { type AppLang, tr } from './i18n';
 
 export type ThemeMode = 'dark' | 'light' | 'system';
 
+export type ThemePalette = {
+  accent?: string;
+  side?: string;
+  soft?: string;
+  ink?: string;
+  line?: string;
+};
+
+export type CustomThemes = {
+  dark: ThemePalette;
+  light: ThemePalette;
+};
+
+const DARK_THEME_PRESETS: Array<{ name: string; palette: ThemePalette }> = [
+  { name: 'Radicraft Índigo', palette: {} },
+  { name: 'Negro OLED', palette: { side: '#0b0d12', soft: '#141720', ink: '#f1f5f9', line: '#232836', accent: '#818cf8' } },
+  { name: 'Nord Ártico', palette: { side: '#2e3440', soft: '#3b4252', ink: '#eceff4', line: '#4c566a', accent: '#88c0d0' } },
+  { name: 'Esmeralda Lab', palette: { side: '#111917', soft: '#1a2623', ink: '#ecfdf5', line: '#293c36', accent: '#34d399' } },
+  { name: 'Ámbar Radical', palette: { side: '#1a1512', soft: '#261f1a', ink: '#fef3c7', line: '#3b3028', accent: '#f59e0b' } },
+];
+
+const LIGHT_THEME_PRESETS: Array<{ name: string; palette: ThemePalette }> = [
+  { name: 'Radicraft Claro', palette: {} },
+  { name: 'Papel Cálido', palette: { side: '#fbf9f5', soft: '#f3efe6', ink: '#292524', line: '#e4ddd0', accent: '#c2410c' } },
+  { name: 'Menta Lab', palette: { side: '#ffffff', soft: '#f0f7f4', ink: '#162c25', line: '#d4e6de', accent: '#0d9488' } },
+  { name: 'Pizarra Azul', palette: { side: '#f8fafc', soft: '#eef2f7', ink: '#0f172a', line: '#cbd5e1', accent: '#2563eb' } },
+];
+
+const DARK_DEFAULTS: Required<ThemePalette> = {
+  accent: '#818cf8',
+  side: '#171b24',
+  soft: '#212735',
+  ink: '#e7e9f1',
+  line: '#343746',
+};
+
+const LIGHT_DEFAULTS: Required<ThemePalette> = {
+  accent: '#5d6ee5',
+  side: '#ffffff',
+  soft: '#f7f8fa',
+  ink: '#252d3b',
+  line: '#e7e9ee',
+};
+
 type DesktopWindowState = {
   width: number;
   height: number;
@@ -33,7 +77,10 @@ type Props = {
   lang: AppLang;
   onChangeLang: (lang: AppLang) => void;
   themeMode: ThemeMode;
+  isDarkActive: boolean;
   onChangeThemeMode: (mode: ThemeMode) => void;
+  customThemes: CustomThemes;
+  onChangeCustomThemes: (themes: CustomThemes) => void;
   uiScale: number;
   onChangeUiScale: (pct: number) => void;
   panelOpen: boolean;
@@ -77,7 +124,8 @@ const WINDOW_PRESETS = [
 export function SettingsModal(props: Props) {
   const {
     lang, onChangeLang,
-    themeMode, onChangeThemeMode,
+    themeMode, isDarkActive, onChangeThemeMode,
+    customThemes, onChangeCustomThemes,
     uiScale, onChangeUiScale,
     panelOpen, onChangePanelOpen,
     documentStyle, documentPresets, canvasBgSwatches, isHexDark, onChangeDocumentStyle,
@@ -200,6 +248,88 @@ export function SettingsModal(props: Props) {
                   <button type="button" className={themeMode === 'system' ? 'active' : ''} onClick={() => onChangeThemeMode('system')}>{tr(lang, 'themeSystem')}</button>
                 </div>
               </div>
+
+              {(() => {
+                const activeKey: 'dark' | 'light' = isDarkActive ? 'dark' : 'light';
+                const activePal = customThemes[activeKey];
+                const defs = isDarkActive ? DARK_DEFAULTS : LIGHT_DEFAULTS;
+                const presets = isDarkActive ? DARK_THEME_PRESETS : LIGHT_THEME_PRESETS;
+                const hasCustom = Object.values(activePal).some(Boolean);
+                const updateToken = (k: keyof ThemePalette, val: string) => {
+                  onChangeCustomThemes({
+                    ...customThemes,
+                    [activeKey]: { ...activePal, [k]: val },
+                  });
+                };
+                const tokenFields: Array<{ key: keyof ThemePalette; label: string }> = [
+                  { key: 'accent', label: lang === 'en' ? 'Accent color' : 'Color de acento' },
+                  { key: 'side', label: lang === 'en' ? 'Panels & bars' : 'Fondos y paneles' },
+                  { key: 'soft', label: lang === 'en' ? 'Cards & controls' : 'Tarjetas y controles' },
+                  { key: 'ink', label: lang === 'en' ? 'Primary text' : 'Texto principal' },
+                  { key: 'line', label: lang === 'en' ? 'Borders' : 'Bordes y divisores' },
+                ];
+                return (
+                  <div className="settings-card">
+                    <div className="settings-row-between">
+                      <span className="settings-card-title">
+                        {lang === 'en'
+                          ? `Customize ${isDarkActive ? 'Dark' : 'Light'} theme colors`
+                          : `Personalizar colores del tema ${isDarkActive ? 'Oscuro' : 'Claro'}`}
+                      </span>
+                      {hasCustom && (
+                        <button
+                          type="button"
+                          className="theme-reset-link"
+                          onClick={() => onChangeCustomThemes({ ...customThemes, [activeKey]: {} })}
+                        >
+                          {lang === 'en' ? 'Reset defaults' : 'Restaurar predeterminados'}
+                        </button>
+                      )}
+                    </div>
+                    <div className="gp-chips" style={{ marginTop: 2 }}>
+                      {presets.map((pr) => (
+                        <button
+                          key={pr.name}
+                          type="button"
+                          className={JSON.stringify(activePal) === JSON.stringify(pr.palette) ? 'active' : ''}
+                          onClick={() => onChangeCustomThemes({ ...customThemes, [activeKey]: { ...pr.palette } })}
+                        >
+                          {pr.name}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="theme-token-grid">
+                      {tokenFields.map(({ key, label }) => {
+                        const val = activePal[key] || defs[key];
+                        return (
+                          <div key={key} className="theme-token-row">
+                            <span>{label}</span>
+                            <div className="theme-token-inputs">
+                              <input
+                                type="color"
+                                value={/^#[0-9a-fA-F]{6}$/.test(val) ? val : defs[key]}
+                                onChange={(e) => updateToken(key, e.target.value)}
+                                title={label}
+                              />
+                              <input
+                                type="text"
+                                className="hex-input"
+                                value={val}
+                                maxLength={7}
+                                onChange={(e) => {
+                                  const raw = e.target.value.trim();
+                                  const norm = raw && !raw.startsWith('#') ? `#${raw}` : raw;
+                                  if (/^#[0-9a-fA-F]{0,6}$/.test(norm)) updateToken(key, norm);
+                                }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="settings-card">
                 <div className="settings-row-between">

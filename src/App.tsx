@@ -16,7 +16,7 @@ import { ColorPickerRow } from './ColorPickerRow';
 import { LatexModal } from './LatexModal';
 import { TextModal, renderRichTextSpans } from './TextModal';
 import { EditableNumber } from './EditableNumber';
-import { SettingsModal, type ThemeMode } from './SettingsModal';
+import { SettingsModal, type CustomThemes, type ThemeMode } from './SettingsModal';
 import { type AppLang, type I18nKey, tr } from './i18n';
 import { getCachedLatexSvg, renderLatexToSvgAsync } from './latexSvg';
 import { detectIsomerRelation } from './isomerDetector';
@@ -405,6 +405,7 @@ const DEFAULT_OPEN_SECTIONS = {
 type StoredUserPrefs = {
   lang: AppLang;
   themeMode: ThemeMode;
+  customThemes: CustomThemes;
   uiScale: number;
   panelOpen: boolean;
   cipEnabled: boolean;
@@ -431,6 +432,7 @@ function loadUserPrefs(): StoredUserPrefs {
   const defaults: StoredUserPrefs = {
     lang: 'es',
     themeMode: 'system',
+    customThemes: { dark: {}, light: {} },
     uiScale: legacyScale,
     panelOpen: true,
     cipEnabled: false,
@@ -451,6 +453,9 @@ function loadUserPrefs(): StoredUserPrefs {
     return {
       lang: p.lang === 'en' || p.lang === 'es' ? p.lang : defaults.lang,
       themeMode: p.themeMode === 'dark' || p.themeMode === 'light' || p.themeMode === 'system' ? p.themeMode : defaults.themeMode,
+      customThemes: p.customThemes && typeof p.customThemes === 'object'
+        ? { dark: { ...(p.customThemes.dark ?? {}) }, light: { ...(p.customThemes.light ?? {}) } }
+        : { dark: {}, light: {} },
       uiScale: typeof p.uiScale === 'number' && p.uiScale >= 80 && p.uiScale <= 150 ? p.uiScale : defaults.uiScale,
       panelOpen: typeof p.panelOpen === 'boolean' ? p.panelOpen : defaults.panelOpen,
       cipEnabled: typeof p.cipEnabled === 'boolean' ? p.cipEnabled : defaults.cipEnabled,
@@ -511,6 +516,7 @@ export default function App() {
   const [lang, setLang] = useState<AppLang>(initialPrefs.lang);
   const t = useCallback((key: I18nKey) => tr(lang, key), [lang]);
   const [themeMode, setThemeMode] = useState<ThemeMode>(initialPrefs.themeMode);
+  const [customThemes, setCustomThemes] = useState<CustomThemes>(initialPrefs.customThemes);
   const [systemDark, setSystemDark] = useState<boolean>(() =>
     typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches),
   );
@@ -696,6 +702,7 @@ export default function App() {
     const prefs: StoredUserPrefs = {
       lang,
       themeMode,
+      customThemes,
       uiScale,
       panelOpen,
       cipEnabled,
@@ -713,7 +720,7 @@ export default function App() {
       localStorage.setItem(USER_PREFS_KEY, JSON.stringify(prefs));
       localStorage.setItem('chemraw-ui-scale-v2', String(uiScale));
     } catch { /* ignore */ }
-  }, [lang, themeMode, uiScale, panelOpen, cipEnabled, documentStyle, openSections, gridMode, gridSnap, gridScale, gridAngle, smartGuidesEnabled, restoreSession, autoLookupIupac]);
+  }, [lang, themeMode, customThemes, uiScale, panelOpen, cipEnabled, documentStyle, openSections, gridMode, gridSnap, gridScale, gridAngle, smartGuidesEnabled, restoreSession, autoLookupIupac]);
   const [activeGuides, setActiveGuides] = useState<{ x?: number; y?: number }>({});
   const [history, setHistory] = useState<Drawing[]>([]);
   const [future, setFuture] = useState<Drawing[]>([]);
@@ -3351,7 +3358,27 @@ export default function App() {
     commit({ ...drawing, atoms: [...drawing.atoms, ...newAtoms], bonds: [...drawing.bonds, ...bs.map((b) => ({ ...b, id: id(), a: map.get(b.a)!, b: map.get(b.b)! }))] });
   }}>{item.name === 'naph' ? <svg viewBox="0 0 90 60"><path d="m8 30 12-20h22l12 20-12 20H20z m44 0 12-20h15l12 20-12 20H66z" fill="none" stroke="currentColor" strokeWidth="1.4"/><circle cx="31" cy="30" r="11" fill="none" stroke="currentColor" strokeDasharray="2 2"/><circle cx="76" cy="30" r="11" fill="none" stroke="currentColor" strokeDasharray="2 2"/></svg> : <svg viewBox="0 0 90 60">{polygon(45, 30, item.n, 23).map((p, i, ps) => <line key={i} x1={p.x} y1={p.y} x2={ps[(i + 1) % ps.length].x} y2={ps[(i + 1) % ps.length].y} stroke="currentColor" strokeWidth="1.5"/>)}{item.el && item.el !== 'cyclo' && <text x="45" y="10" textAnchor="middle" fontSize="10" fill="#5368d8">{item.el === 'imid' ? 'N  N' : item.el}</text>}</svg>}<span>{item.name}</span></button>;
 
-  return <main className={`${dark ? 'app dark' : 'app'} ${documentStyle.darkCanvas ? 'dark-document-style' : ''}`} style={{ '--ui-scale': (uiScale / 100) * 1.15 } as React.CSSProperties}>
+  const activeThemePal = dark ? customThemes.dark : customThemes.light;
+  const customThemeStyle: Record<string, string | number> = {
+    '--ui-scale': (uiScale / 100) * 1.15,
+    ...(activeThemePal.accent && /^#[0-9a-fA-F]{6}$/.test(activeThemePal.accent)
+      ? { '--indigo': activeThemePal.accent, '--indigo-soft': `${activeThemePal.accent}24` }
+      : {}),
+    ...(activeThemePal.side && /^#[0-9a-fA-F]{6}$/.test(activeThemePal.side)
+      ? { '--side': activeThemePal.side, '--paper': activeThemePal.side }
+      : {}),
+    ...(activeThemePal.soft && /^#[0-9a-fA-F]{6}$/.test(activeThemePal.soft)
+      ? { '--soft': activeThemePal.soft }
+      : {}),
+    ...(activeThemePal.ink && /^#[0-9a-fA-F]{6}$/.test(activeThemePal.ink)
+      ? { '--ink': activeThemePal.ink }
+      : {}),
+    ...(activeThemePal.line && /^#[0-9a-fA-F]{6}$/.test(activeThemePal.line)
+      ? { '--line': activeThemePal.line }
+      : {}),
+  };
+
+  return <main className={`${dark ? 'app dark' : 'app'} ${documentStyle.darkCanvas ? 'dark-document-style' : ''}`} style={customThemeStyle as React.CSSProperties}>
     <header className="topbar">
       <div className="brand"><div className="brand-mark"><svg viewBox="0 0 40 40" fill="none"><path d="M21.9 20.5 L23.5 20.7 M21.9 17.4 L24.5 17.8 M21.9 14.3 L25.5 14.9 M21.9 11.3 L26.5 12.1" stroke={dark ? '#94a3b8' : '#64748b'} strokeWidth="1.3" strokeLinecap="round" opacity=".5"/><path d="M22 25 L30.42 13.51 L34.05 17.4 Z" fill={dark ? '#818cf8' : '#4f46e5'}/><path d="M31.03 12.69 L32.05 11.29 L36.38 15.93 L34.91 16.85 Z" fill={dark ? '#cbd5e1' : '#94a3b8'} opacity=".92"/><path d="M32.59 10.55 L33.79 8.91 C36.04 8.24 39.7 12.16 38.87 14.36 L37.15 15.44 Z" fill={dark ? '#fb7185' : '#f43f5e'}/><path d="M4.5 33 L11 25 L22 25 L28.5 33" stroke={dark ? '#e2e8f0' : '#1e293b'} strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"/><path d="M8 34.4 L13.1 28.1" stroke={dark ? '#e2e8f0' : '#1e293b'} strokeWidth="2" strokeLinecap="round"/><circle cx="9.6" cy="20.4" r="2.0" fill={dark ? '#fb7185' : '#f43f5e'}/></svg></div><div><strong>Radicraft</strong><small>{t('tagline')}</small></div></div>
       <div className="doc-title"><span className="live-dot"/> <span>{activeTab.name}</span><span className="saved">{t('savedLocally')}</span></div>
@@ -3958,7 +3985,10 @@ export default function App() {
         lang={lang}
         onChangeLang={setLang}
         themeMode={themeMode}
+        isDarkActive={dark}
         onChangeThemeMode={setThemeMode}
+        customThemes={customThemes}
+        onChangeCustomThemes={setCustomThemes}
         uiScale={uiScale}
         onChangeUiScale={setUiScale}
         panelOpen={panelOpen}
@@ -3994,6 +4024,7 @@ export default function App() {
             const p = JSON.parse(await file.text()) as Partial<StoredUserPrefs>;
             if (p.lang === 'es' || p.lang === 'en') setLang(p.lang);
             if (p.themeMode) setThemeMode(p.themeMode);
+            if (p.customThemes) setCustomThemes({ dark: { ...(p.customThemes.dark ?? {}) }, light: { ...(p.customThemes.light ?? {}) } });
             if (typeof p.uiScale === 'number') setUiScale(p.uiScale);
             if (typeof p.panelOpen === 'boolean') setPanelOpen(p.panelOpen);
             if (typeof p.cipEnabled === 'boolean') setCipEnabled(p.cipEnabled);
@@ -4014,6 +4045,7 @@ export default function App() {
         onResetDefaults={() => {
           setLang('es');
           setThemeMode('system');
+          setCustomThemes({ dark: {}, light: {} });
           setUiScale(100);
           setPanelOpen(true);
           setCipEnabled(false);
