@@ -338,8 +338,12 @@ export type RingLibraryItem = {
     | 'Azúcares y Ciclos'
     | 'Ácidos grasos'
     | 'Inorgánicas'
-    | 'Organometálica';
+    | 'Organometálica'
+    | 'Disolventes · Polares próticos'
+    | 'Disolventes · Polares apróticos'
+    | 'Disolventes · Apolares';
   smiles: string;
+  meta?: string;
 };
 
 export const RING_LIBRARY: RingLibraryItem[] = [
@@ -434,6 +438,50 @@ export const RING_LIBRARY: RingLibraryItem[] = [
   { name: 'Salen', category: 'Organometálica', smiles: 'Oc1ccccc1/C=N/CC/N=C/c2ccccc2O' },
   { name: 'dppe', category: 'Organometálica', smiles: 'c1ccc(cc1)P(CCP(c2ccccc2)c3ccccc3)c4ccccc4' },
   { name: 'BINAP', category: 'Organometálica', smiles: 'c1ccc(cc1)P(c2ccccc2)c3ccc4ccccc4c3-c5c(ccc6ccccc56)P(c7ccccc7)c8ccccc8' },
+
+  // Disolventes · Polares próticos
+  { name: 'Agua (H₂O)', category: 'Disolventes · Polares próticos', smiles: 'O', meta: 'b.p. 100 °C · ε 80.1' },
+  { name: 'Metanol (MeOH)', category: 'Disolventes · Polares próticos', smiles: 'CO', meta: 'b.p. 65 °C · ε 32.7' },
+  { name: 'Etanol (EtOH)', category: 'Disolventes · Polares próticos', smiles: 'CCO', meta: 'b.p. 78 °C · ε 24.5' },
+  { name: 'Isopropanol (i-PrOH)', category: 'Disolventes · Polares próticos', smiles: 'CC(C)O', meta: 'b.p. 82 °C · ε 19.9' },
+  { name: 'tert-Butanol (t-BuOH)', category: 'Disolventes · Polares próticos', smiles: 'CC(C)(C)O', meta: 'b.p. 82 °C · ε 12.5' },
+  { name: 'Ác. acético (AcOH)', category: 'Disolventes · Polares próticos', smiles: 'CC(=O)O', meta: 'b.p. 118 °C · ε 6.2' },
+  { name: 'Ác. fórmico (HCOOH)', category: 'Disolventes · Polares próticos', smiles: 'O=CO', meta: 'b.p. 101 °C · ε 58.5' },
+  { name: 'Etilenglicol', category: 'Disolventes · Polares próticos', smiles: 'OCCO', meta: 'b.p. 197 °C · ε 37.7' },
+  { name: 'Glicerol', category: 'Disolventes · Polares próticos', smiles: 'OCC(O)CO', meta: 'b.p. 290 °C · ε 42.5' },
+  { name: 'TFE (CF₃CH₂OH)', category: 'Disolventes · Polares próticos', smiles: 'OCC(F)(F)F', meta: 'b.p. 74 °C · ε 27.7' },
+  { name: 'HFIP', category: 'Disolventes · Polares próticos', smiles: 'OC(C(F)(F)F)C(F)(F)F', meta: 'b.p. 59 °C · ε 16.7' },
+
+  // Disolventes · Polares apróticos
+  { name: 'DMSO', category: 'Disolventes · Polares apróticos', smiles: 'CS(=O)C', meta: 'b.p. 189 °C · ε 46.7' },
+  { name: 'DMF', category: 'Disolventes · Polares apróticos', smiles: 'CN(C)C=O', meta: 'b.p. 153 °C · ε 36.7' },
+  { name: 'DMAc', category: 'Disolventes · Polares apróticos', smiles: 'CC(=O)N(C)C', meta: 'b.p. 165 °C · ε 37.8' },
+  { name: 'Acetonitrilo (MeCN)', category: 'Disolventes · Polares apróticos', smiles: 'CC#N', meta: 'b.p. 82 °C · ε 37.5' },
+  { name: 'Acetona', category: 'Disolventes · Polares apróticos', smiles: 'CC(=O)C', meta: 'b.p. 56 °C · ε 20.7' },
+  { name: 'THF', category: 'Disolventes · Polares apróticos', smiles: 'C1CCOC1', meta: 'b.p. 66 °C · ε 7.6' },
+  { name: '2-MeTHF', category: 'Disolventes · Polares apróticos', smiles: 'CC1CCCO1', meta: 'b.p. 80 °C · ε 7.0' },
+  { name: 'EtOAc', category: 'Disolventes · Polares apróticos', smiles: 'CCOC(=O)C', meta: 'b.p. 77 °C · ε 6.0' },
+  { name: 'DCM (CH₂Cl₂)', category: 'Disolventes · Polares apróticos', smiles: 'ClCCl', meta: 'b.p. 40 °C · ε 8.9' },
+  { name: 'CHCl₃', category: 'Disolventes · Polares apróticos', smiles: 'ClC(Cl)Cl', meta: 'b.p. 61 °C · ε 4.8' },
+  { name: 'Piridina', category: 'Disolventes · Polares apróticos', smiles: 'c1ccncc1', meta: 'b.p. 115 °C · ε 12.4' },
+  { name: '1,4-Dioxano', category: 'Disolventes · Polares apróticos', smiles: 'C1COCCO1', meta: 'b.p. 101 °C · ε 2.2' },
+  { name: 'NMP', category: 'Disolventes · Polares apróticos', smiles: 'CN1CCCC1=O', meta: 'b.p. 202 °C · ε 32.2' },
+  { name: 'Sulfolano', category: 'Disolventes · Polares apróticos', smiles: 'O=S1(=O)CCCC1', meta: 'b.p. 285 °C · ε 43.3' },
+  { name: 'Nitrometano (MeNO₂)', category: 'Disolventes · Polares apróticos', smiles: 'C[N+](=O)[O-]', meta: 'b.p. 101 °C · ε 35.9' },
+  { name: 'Et₂O', category: 'Disolventes · Polares apróticos', smiles: 'CCOCC', meta: 'b.p. 35 °C · ε 4.3' },
+  { name: 'MTBE', category: 'Disolventes · Polares apróticos', smiles: 'COC(C)(C)C', meta: 'b.p. 55 °C · ε 2.6' },
+  { name: 'DME', category: 'Disolventes · Polares apróticos', smiles: 'COCCOC', meta: 'b.p. 85 °C · ε 7.2' },
+
+  // Disolventes · Apolares
+  { name: 'Pentano', category: 'Disolventes · Apolares', smiles: 'CCCCC', meta: 'b.p. 36 °C · ε 1.8' },
+  { name: 'Hexano', category: 'Disolventes · Apolares', smiles: 'CCCCCC', meta: 'b.p. 69 °C · ε 1.9' },
+  { name: 'Heptano', category: 'Disolventes · Apolares', smiles: 'CCCCCCC', meta: 'b.p. 98 °C · ε 1.9' },
+  { name: 'Ciclohexano', category: 'Disolventes · Apolares', smiles: 'C1CCCCC1', meta: 'b.p. 81 °C · ε 2.0' },
+  { name: 'Benceno', category: 'Disolventes · Apolares', smiles: 'c1ccccc1', meta: 'b.p. 80 °C · ε 2.3' },
+  { name: 'Tolueno', category: 'Disolventes · Apolares', smiles: 'Cc1ccccc1', meta: 'b.p. 111 °C · ε 2.4' },
+  { name: 'p-Xileno', category: 'Disolventes · Apolares', smiles: 'Cc1ccc(C)cc1', meta: 'b.p. 138 °C · ε 2.3' },
+  { name: 'CCl₄', category: 'Disolventes · Apolares', smiles: 'ClC(Cl)(Cl)Cl', meta: 'b.p. 77 °C · ε 2.2' },
+  { name: 'CS₂', category: 'Disolventes · Apolares', smiles: 'S=C=S', meta: 'b.p. 46 °C · ε 2.6' },
 ];
 
 const smilesTemplateCache = new Map<string, {
