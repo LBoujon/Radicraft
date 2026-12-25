@@ -213,12 +213,12 @@
 .iupac-actions{display:inline-flex;align-items:center;gap:8px}
 
 /* Floating canvas quickbar (Undo/Redo, Flip V, Grid toggle, Fit, Clear) */
-.canvas-quickbar{position:absolute;left:16px;bottom:13px;height:32px;border:1px solid var(--line);border-radius:7px;background:var(--side);box-shadow:0 2px 7px #2631450d;display:flex;align-items:center;padding:0 3px;gap:1px;z-index:6}
-.canvas-quickbar button{width:28px;height:26px;border:0;border-radius:5px;background:transparent;color:#687282;display:grid;place-items:center;font-size:13px}
+.canvas-quickbar{position:absolute;left:16px;bottom:14px;height:42px;border:1px solid var(--line);border-radius:9px;background:var(--side);box-shadow:0 3px 12px #26314514;display:flex;align-items:center;padding:0 6px;gap:3px;z-index:6}
+.canvas-quickbar button{width:36px;height:34px;border:0;border-radius:6px;background:transparent;color:#687282;display:grid;place-items:center;font-size:16px}
 .canvas-quickbar button:hover:not(:disabled){background:var(--soft);color:var(--ink)}
 .canvas-quickbar button.active{color:#5869df;background:var(--indigo-soft)}
 .canvas-quickbar button:disabled,.icon-btn:disabled{opacity:.35;cursor:default}
-.canvas-quickbar .qb-sep{width:1px;height:16px;background:var(--line);margin:0 3px}
+.canvas-quickbar .qb-sep{width:1px;height:22px;background:var(--line);margin:0 4px}
 .app.dark .canvas-quickbar button{color:var(--ink-2)}
 .app.dark .canvas-quickbar button:hover:not(:disabled){color:#fff}
 .app.dark .canvas-quickbar button.active{color:#a5b4fc;background:#2c3356}
@@ -287,20 +287,20 @@
 .app.dark .ui-scale-menu button.active-scale{background:#2c3356;color:#c7d2fe}
 
 /* Grid options popover anchored to canvas quickbar */
-.grid-popover{position:absolute;left:0;bottom:40px;width:255px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--side);box-shadow:0 12px 30px #171e3030;z-index:20;display:grid;gap:10px}
-.gp-head{display:flex;align-items:center;justify-content:space-between;font-size:10px;font-weight:700;letter-spacing:.9px;color:var(--muted)}
-.gp-head button{width:22px;height:22px;border:0;border-radius:5px;background:var(--soft);color:var(--muted);font-size:14px;display:grid;place-items:center}
-.gp-modes{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
-.gp-modes button,.gp-chips button{height:26px;border:1px solid var(--line);border-radius:5px;background:var(--soft);color:var(--muted);font-size:11px;font-weight:600;padding:0 5px}
+.grid-popover{position:absolute;left:0;bottom:50px;width:310px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--side);box-shadow:0 14px 36px #171e3036;z-index:20;display:grid;gap:12px}
+.gp-head{display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:700;letter-spacing:.8px;color:var(--muted)}
+.gp-head button{width:26px;height:26px;border:0;border-radius:6px;background:var(--soft);color:var(--muted);font-size:16px;display:grid;place-items:center}
+.gp-modes{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.gp-modes button,.gp-chips button{height:32px;border:1px solid var(--line);border-radius:6px;background:var(--soft);color:var(--muted);font-size:12.5px;font-weight:600;padding:0 8px}
 .gp-modes button.active,.gp-chips button.active{background:var(--indigo-soft);border-color:#5d6ee5;color:#4f60d6}
 .app.dark .gp-modes button.active,.app.dark .gp-chips button.active{background:#2c3356;border-color:#818cf8;color:#c7d2fe}
-.gp-field{display:grid;gap:5px;font-size:11px;color:var(--muted)}
+.gp-field{display:grid;gap:7px;font-size:12.5px;color:var(--muted)}
 .gp-field strong{color:var(--ink)}
 .gp-field input[type=range]{width:100%}
 .gp-angle-row{display:flex;align-items:center;gap:6px}
-.gp-angle-row input[type=number]{width:56px;height:26px;border:1px solid var(--line);border-radius:5px;background:var(--soft);color:var(--ink);padding:0 6px;font-size:11.5px;text-align:center}
-.gp-chips{display:flex;flex-wrap:wrap;gap:4px}
-.gp-chips button{height:23px;font-size:10.5px}
+.gp-angle-row input[type=number]{width:66px;height:32px;border:1px solid var(--line);border-radius:6px;background:var(--soft);color:var(--ink);padding:0 6px;font-size:12.5px;text-align:center}
+.gp-chips{display:flex;flex-wrap:wrap;gap:5px}
+.gp-chips button{height:28px;font-size:11.5px}
 
 /* Expandable Ring & Scaffold Library */
 .ring-library-box{margin-top:8px;padding-top:6px;border-top:1px dashed var(--line);display:grid;gap:7px}
