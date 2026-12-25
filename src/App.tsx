@@ -427,6 +427,8 @@ export default function App() {
     excited: false,
   });
   const [ringSearch, setRingSearch] = useState('');
+  const [openRingCats, setOpenRingCats] = useState<Record<string, boolean>>({});
+  const toggleRingCat = (cat: string) => setOpenRingCats((prev) => ({ ...prev, [cat]: !prev[cat] }));
   const toggleSection = (key: keyof typeof openSections) => setOpenSections((s) => ({ ...s, [key]: !s[key] }));
   const [editingNote, setEditingNote] = useState<Note | null>(null);
   const [latexModal, setLatexModal] = useState<{ noteId?: string; x: number; y: number; tex: string; fontSize: number; color: string } | null>(null);
@@ -2483,19 +2485,25 @@ export default function App() {
                     ...RING_LIBRARY.filter((r) => r.category === cat),
                   ].filter((r) => !q || r.name.toLowerCase().includes(q));
                   if (!items.length) return null;
+                  const isCatOpen = Boolean(q) || Boolean(openRingCats[cat]);
                   return (
                     <div key={cat} className="ring-cat">
-                      <div className="ring-cat-title">{cat}</div>
-                      <div className="custom-labels">
-                        {items.map((item) => (
-                          <button key={item.name} className={tool === 'ring' && ringTemplate.name === item.name ? 'active-chip' : ''} onClick={() => {
-                            if (item.name === 'Ciclohexano (silla)') setRingTemplate(ringTemplates[2]);
-                            else setRingTemplate({ name: item.name, n: 6, el: '', smiles: item.smiles });
-                            setTool('ring');
-                            setRingMenuOpen(false);
-                          }}>{item.name}</button>
-                        ))}
-                      </div>
+                      <button type="button" className="ring-cat-toggle" onClick={() => toggleRingCat(cat)}>
+                        <span>{cat} <small>({items.length})</small></span>
+                        <span>{isCatOpen ? '▾' : '▸'}</span>
+                      </button>
+                      {isCatOpen && (
+                        <div className="custom-labels">
+                          {items.map((item) => (
+                            <button key={item.name} className={tool === 'ring' && ringTemplate.name === item.name ? 'active-chip' : ''} onClick={() => {
+                              if (item.name === 'Ciclohexano (silla)') setRingTemplate(ringTemplates[2]);
+                              else setRingTemplate({ name: item.name, n: 6, el: '', smiles: item.smiles });
+                              setTool('ring');
+                              setRingMenuOpen(false);
+                            }}>{item.name}</button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
