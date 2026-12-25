@@ -583,7 +583,7 @@ export default function App() {
   const [orbitalAngle, setOrbitalAngle] = useState<number>(0);
   const [orbitalSize, setOrbitalSize] = useState<number>(28);
   const [orbitalShowSigns, setOrbitalShowSigns] = useState<boolean>(false);
-  const [orbitalCursor, setOrbitalCursor] = useState<{ x: number; y: number } | null>(null);
+  const [orbitalCursor, setOrbitalCursor] = useState<{ x: number; y: number; alt?: boolean } | null>(null);
   const [chainCisIndices, setChainCisIndices] = useState<number[]>([]);
   const [chainLockedBaseAngle, setChainLockedBaseAngle] = useState<number | null>(null);
   const [chainFlip, setChainFlip] = useState<1 | -1>(1);
@@ -648,8 +648,8 @@ export default function App() {
   const [internalClipboard, setInternalClipboard] = useState<{ atoms: Atom[]; bonds: Bond[]; notes: Note[] } | null>(null);
   const [spacePanning, setSpacePanning] = useState(false);
   const panDragRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
-  const rotDragRef = useRef<{ cx: number; cy: number; startAngle: number; origAtoms: Map<string, { x: number; y: number }> } | null>(null);
-  const scaleDragRef = useRef<{ cx: number; cy: number; startDist: number; origAtoms: Map<string, { x: number; y: number }>; origNotes: Map<string, { x: number; y: number }> } | null>(null);
+  const rotDragRef = useRef<{ cx: number; cy: number; startAngle: number; origAtoms: Map<string, { x: number; y: number }>; origNotes: Map<string, { x: number; y: number; angle: number }> } | null>(null);
+  const scaleDragRef = useRef<{ cx: number; cy: number; startDist: number; origAtoms: Map<string, { x: number; y: number }>; origNotes: Map<string, { x: number; y: number; size?: number; length?: number; width?: number; height?: number; fontSize?: number }> } | null>(null);
   const [draggingFile, setDraggingFile] = useState(false);
   const [gridMode, setGridMode] = useState<'dots' | 'hex' | 'none'>(initialPrefs.gridMode);
   const [gridSnap, setGridSnap] = useState(initialPrefs.gridSnap);
@@ -1216,6 +1216,87 @@ export default function App() {
     commit({ ...drawing, atoms: target ? drawing.atoms : [...drawing.atoms, atom], bonds: [...drawing.bonds, { id: id(), a: a.id, b: atom.id, kind }] });
     setSelected([atom.id]); setBondStart(null);
   };
+  const computeOrbitalSnap = (
+    kind: NoteKind,
+    p: { x: number; y: number },
+    baseAngle: number,
+    bypass = false,
+  ): { x: number; y: number; angle: number; snapTarget?: { x: number; y: number } } => {
+    if (bypass) return { x: p.x, y: p.y, angle: baseAngle };
+
+    if (kind === 'orbital_pi') {
+      const sb = findSnapBond(p, 26);
+      if (sb) {
+        const a = atomMap.get(sb.a), b = atomMap.get(sb.b);
+        if (a && b) {
+          const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+          const bondDeg = Math.round((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI);
+          return { x: mx, y: my, angle: (bondDeg + baseAngle + 360) % 360, snapTarget: { x: mx, y: my } };
+        }
+      }
+    }
+
+    let nearest: Atom | null = null;
+    let bestD = kind === 'lone_pair' || kind === 'radical' ? 30 : 26;
+    for (const a of drawing.atoms) {
+      const d = Math.hypot(p.x - a.x, p.y - a.y);
+      if (d < bestD) { bestD = d; nearest = a; }
+    }
+
+    if (nearest) {
+      if (kind === 'lone_pair' || kind === 'radical') {
+        const radius = 17;
+        let radialRad: number;
+        if (bestD < 8) {
+          const disp = getAtomDisplayInfo(nearest, drawing.bonds, atomMap, documentStyle.showMethyl);
+          const off = getDecoratorOffset(nearest, drawing.bonds, atomMap, disp.hidden ? '' : disp.text);
+          radialRad = Math.atan2(off.y, off.x);
+        } else {
+          const raw = Math.atan2(p.y - nearest.y, p.x - nearest.x);
+          const step = Math.PI / 12; // 15° snap around atom
+          radialRad = Math.round(raw / step) * step;
+        }
+        const sx = nearest.x + Math.cos(radialRad) * radius;
+        const sy = nearest.y + Math.sin(radialRad) * radius;
+        const radialDeg = Math.round((radialRad * 180) / Math.PI);
+        const autoAng = kind === 'lone_pair' ? (radialDeg + 90 + baseAngle + 360) % 360 : baseAngle;
+        return { x: sx, y: sy, angle: autoAng, snapTarget: { x: nearest.x, y: nearest.y } };
+      }
+
+      // Directional single-lobe / hybrid orbitals: center on nucleus & aim outward if cursor is around atom
+      if (
+        (kind === 'orbital_sp3' || kind === 'orbital_sp3_inv' || kind === 'orbital_lobe' || kind === 'orbital_lobe_empty') &&
+        bestD >= 8
+      ) {
+        const raw = Math.atan2(p.y - nearest.y, p.x - nearest.x);
+        const step = Math.PI / 12; // 15°
+        const snappedRad = Math.round(raw / step) * step;
+        // Lobe points along -Y (up) at 0°, so +90° points along radialRad
+        const aimDeg = Math.round((snappedRad * 180) / Math.PI) + 90;
+        return {
+          x: nearest.x,
+          y: nearest.y,
+          angle: ((aimDeg + baseAngle) % 360 + 360) % 360,
+          snapTarget: { x: nearest.x, y: nearest.y },
+        };
+      }
+
+      return { x: nearest.x, y: nearest.y, angle: baseAngle, snapTarget: { x: nearest.x, y: nearest.y } };
+    }
+
+    // Fallback: snap to bond midpoint if hovering near a bond
+    const sb = findSnapBond(p, 20);
+    if (sb) {
+      const a = atomMap.get(sb.a), b = atomMap.get(sb.b);
+      if (a && b) {
+        const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+        return { x: mx, y: my, angle: baseAngle, snapTarget: { x: mx, y: my } };
+      }
+    }
+
+    return { x: p.x, y: p.y, angle: baseAngle };
+  };
+
   const reflectPointAcrossAngle = (pt: { x: number; y: number }, origin: { x: number; y: number }, deg: number) => {
     const rad = (deg * Math.PI) / 180;
     const ux = Math.cos(rad), uy = Math.sin(rad);
@@ -1255,12 +1336,13 @@ export default function App() {
     }
     if (ORBITAL_KIND_SET.has(tool)) {
       const kind = tool as NoteKind;
+      const snapped = computeOrbitalSnap(kind, p, orbitalAngle, event.altKey);
       const newNote: Note = {
         id: id(),
-        x: p.x,
-        y: p.y,
+        x: snapped.x,
+        y: snapped.y,
         kind,
-        angle: orbitalAngle,
+        angle: snapped.angle,
         size: kind === 'lone_pair' ? 10 : kind === 'radical' ? 4 : orbitalSize,
         showSigns: orbitalShowSigns,
         ...(activeColor ? { color: activeColor } : {}),
@@ -1482,7 +1564,7 @@ export default function App() {
       return;
     }
     if (ORBITAL_KIND_SET.has(tool)) {
-      setOrbitalCursor(p);
+      setOrbitalCursor({ x: p.x, y: p.y, alt: event.altKey });
       return;
     }
     if (scaleDragRef.current) {
@@ -1502,7 +1584,16 @@ export default function App() {
         notes: d.notes.map((n) => {
           const orig = sd.origNotes.get(n.id);
           if (!orig) return n;
-          return { ...n, x: sd.cx + (orig.x - sd.cx) * factor, y: sd.cy + (orig.y - sd.cy) * factor };
+          return {
+            ...n,
+            x: sd.cx + (orig.x - sd.cx) * factor,
+            y: sd.cy + (orig.y - sd.cy) * factor,
+            ...(orig.size !== undefined ? { size: Math.max(3, Math.round(orig.size * factor * 10) / 10) } : {}),
+            ...(orig.length !== undefined ? { length: Math.max(20, Math.round(orig.length * factor)) } : {}),
+            ...(orig.width !== undefined ? { width: Math.max(24, Math.round(orig.width * factor)) } : {}),
+            ...(orig.height !== undefined ? { height: Math.max(20, Math.round(orig.height * factor)) } : {}),
+            ...(orig.fontSize !== undefined ? { fontSize: Math.max(8, Math.round(orig.fontSize * factor)) } : {}),
+          };
         }),
       }));
       return;
@@ -1514,6 +1605,7 @@ export default function App() {
         const step = Math.PI / 12; // 15° snap
         delta = Math.round(delta / step) * step;
       }
+      const deltaDeg = Math.round((delta * 180) / Math.PI);
       const cos = Math.cos(delta), sin = Math.sin(delta);
       movedPointer.current = true;
       setDrawing((d) => ({
@@ -1523,6 +1615,17 @@ export default function App() {
           if (!orig) return a;
           const dx = orig.x - rd.cx, dy = orig.y - rd.cy;
           return { ...a, x: rd.cx + dx * cos - dy * sin, y: rd.cy + dx * sin + dy * cos };
+        }),
+        notes: d.notes.map((n) => {
+          const orig = rd.origNotes.get(n.id);
+          if (!orig) return n;
+          const dx = orig.x - rd.cx, dy = orig.y - rd.cy;
+          return {
+            ...n,
+            x: rd.cx + dx * cos - dy * sin,
+            y: rd.cy + dx * sin + dy * cos,
+            angle: ((orig.angle + deltaDeg) % 360 + 360) % 360,
+          };
         }),
       }));
       return;
@@ -1571,6 +1674,20 @@ export default function App() {
       setDrawing((d) => {
         const movedAtoms = d.atoms.filter((a) => selected.includes(a.id));
         const movedNotes = d.notes.filter((n) => selected.includes(n.id));
+        // Magnetic atom/bond snap when dragging a single orbital or lone pair
+        if (!movedAtoms.length && movedNotes.length === 1 && ORBITAL_KIND_SET.has(movedNotes[0].kind) && !event.altKey) {
+          const orb = movedNotes[0];
+          const targetPt = { x: p.x, y: p.y };
+          const snapped = computeOrbitalSnap(orb.kind, targetPt, orb.angle ?? 0, false);
+          if (snapped.snapTarget) {
+            dx = snapped.x - orb.x;
+            dy = snapped.y - orb.y;
+            return {
+              ...d,
+              notes: d.notes.map((n) => n.id === orb.id ? { ...n, x: snapped.x, y: snapped.y, ...(orb.kind === 'lone_pair' ? { angle: snapped.angle } : {}) } : n),
+            };
+          }
+        }
         const movedPts = [...movedAtoms, ...movedNotes];
         if (smartGuidesEnabled && movedPts.length > 0 && !event.altKey) {
           const mMinX = Math.min(...movedPts.map((pt) => pt.x)) + dx;
@@ -1799,15 +1916,29 @@ export default function App() {
     setDrag(null); setMarquee(null); setActiveGuides({}); dragSnapshot.current = null;
   };
   const rotateSelection = (flipX = false, flipY = false) => {
-    const chosen = drawing.atoms.filter((a) => selected.includes(a.id)); if (!chosen.length) return;
-    const cx = chosen.reduce((s, a) => s + a.x, 0) / chosen.length, cy = chosen.reduce((s, a) => s + a.y, 0) / chosen.length;
-    commit({ ...drawing, atoms: drawing.atoms.map((a) => selected.includes(a.id) ? { ...a, x: cx + (flipX ? -1 : 1) * (a.x - cx), y: cy + (flipY ? -1 : 1) * (a.y - cy) } : a) });
+    const chosenAtoms = drawing.atoms.filter((a) => selected.includes(a.id));
+    const chosenNotes = drawing.notes.filter((n) => selected.includes(n.id));
+    const pts = [...chosenAtoms, ...chosenNotes];
+    if (!pts.length) return;
+    const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length, cy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
+    commit({
+      ...drawing,
+      atoms: drawing.atoms.map((a) => selected.includes(a.id) ? { ...a, x: cx + (flipX ? -1 : 1) * (a.x - cx), y: cy + (flipY ? -1 : 1) * (a.y - cy) } : a),
+      notes: drawing.notes.map((n) => {
+        if (!selected.includes(n.id)) return n;
+        const ang = n.angle ?? 0;
+        const nextAng = flipX ? (360 - ang) % 360 : flipY ? (180 - ang + 360) % 360 : ang;
+        return { ...n, x: cx + (flipX ? -1 : 1) * (n.x - cx), y: cy + (flipY ? -1 : 1) * (n.y - cy), angle: nextAng };
+      }),
+    });
   };
-  const rotateSelectionByDegrees = (deg: number) => {
-    const chosen = drawing.atoms.filter((a) => selected.includes(a.id));
-    if (!chosen.length || !Number.isFinite(deg)) return;
-    const cx = chosen.reduce((s, a) => s + a.x, 0) / chosen.length;
-    const cy = chosen.reduce((s, a) => s + a.y, 0) / chosen.length;
+  const rotateSelectionByDegrees = useCallback((deg: number) => {
+    const chosenAtoms = drawing.atoms.filter((a) => selected.includes(a.id));
+    const chosenNotes = drawing.notes.filter((n) => selected.includes(n.id));
+    const pts = [...chosenAtoms, ...chosenNotes];
+    if (!pts.length || !Number.isFinite(deg)) return;
+    const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
+    const cy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
     const rad = (deg * Math.PI) / 180;
     const cos = Math.cos(rad), sin = Math.sin(rad);
     commit({
@@ -1817,9 +1948,19 @@ export default function App() {
         const dx = a.x - cx, dy = a.y - cy;
         return { ...a, x: cx + dx * cos - dy * sin, y: cy + dx * sin + dy * cos };
       }),
+      notes: drawing.notes.map((n) => {
+        if (!selected.includes(n.id)) return n;
+        const dx = n.x - cx, dy = n.y - cy;
+        return {
+          ...n,
+          x: cx + dx * cos - dy * sin,
+          y: cy + dx * sin + dy * cos,
+          angle: (((n.angle ?? 0) + deg) % 360 + 360) % 360,
+        };
+      }),
     });
     setNotice(`Selección rotada ${deg}°`);
-  };
+  }, [commit, drawing, selected]);
   const scaleSelectionByPercent = (pct: number) => {
     const chosenAtoms = drawing.atoms.filter((a) => selected.includes(a.id));
     const chosenNotes = drawing.notes.filter((n) => selected.includes(n.id));
@@ -1831,7 +1972,20 @@ export default function App() {
     commit({
       ...drawing,
       atoms: drawing.atoms.map((a) => selected.includes(a.id) ? { ...a, x: cx + (a.x - cx) * factor, y: cy + (a.y - cy) * factor } : a),
-      notes: drawing.notes.map((n) => selected.includes(n.id) ? { ...n, x: cx + (n.x - cx) * factor, y: cy + (n.y - cy) * factor } : n),
+      notes: drawing.notes.map((n) => {
+        if (!selected.includes(n.id)) return n;
+        const baseSize = n.size ?? (ORBITAL_KIND_SET.has(n.kind) ? (n.kind === 'lone_pair' ? 10 : n.kind === 'radical' ? 4 : 28) : undefined);
+        return {
+          ...n,
+          x: cx + (n.x - cx) * factor,
+          y: cy + (n.y - cy) * factor,
+          ...(baseSize !== undefined ? { size: Math.max(3, Math.round(baseSize * factor * 10) / 10) } : {}),
+          ...(n.length !== undefined ? { length: Math.max(20, Math.round(n.length * factor)) } : {}),
+          ...(n.width !== undefined ? { width: Math.max(24, Math.round(n.width * factor)) } : {}),
+          ...(n.height !== undefined ? { height: Math.max(20, Math.round(n.height * factor)) } : {}),
+          ...(n.fontSize !== undefined ? { fontSize: Math.max(8, Math.round(n.fontSize * factor)) } : {}),
+        };
+      }),
     });
     setNotice(`Selección escalada al ${pct}%`);
   };
@@ -2790,10 +2944,22 @@ export default function App() {
         setRotationDialog('orbital');
         return;
       }
-      if (selected.some((sid) => atomMap.has(sid))) {
+      if (selected.some((sid) => atomMap.has(sid) || drawing.notes.some((n) => n.id === sid))) {
         event.preventDefault();
         setRotationInput('30');
         setRotationDialog('selection');
+        return;
+      }
+    }
+
+    // Rotate selected orbitals/notes/atoms in select/lasso mode with R, [, ]
+    if ((tool === 'select' || tool === 'lasso') && !atom && selected.length > 0 && (key === 'r' || event.key === ']' || event.key === '[')) {
+      const hasNotesOrMulti = drawing.notes.some((n) => selected.includes(n.id)) || selected.filter((sid) => atomMap.has(sid)).length >= 2;
+      if (hasNotesOrMulti) {
+        event.preventDefault();
+        const step = event.shiftKey ? 15 : 30;
+        const dir = event.key === '[' ? -1 : 1;
+        rotateSelectionByDegrees(dir * step);
         return;
       }
     }
@@ -2829,7 +2995,7 @@ export default function App() {
       if (key === '4') { setRingTemplate(ringTemplates[4]); setTool('ring'); return; }
       if (chosenElement) { setElement(chosenElement); setTool('atom'); }
     }
-  }, [activeCanonicalSmiles, appendOrReplaceDrawing, atomMap, commit, drawing, duplicateSelection, hovered, internalClipboard, redo, removeSelection, selected, undo]);
+  }, [activeCanonicalSmiles, appendOrReplaceDrawing, atomMap, commit, drawing, duplicateSelection, hovered, internalClipboard, mirrorAngle, orbitalAngle, redo, removeSelection, ringAngle, rotateSelectionByDegrees, selected, tool, undo]);
   useEffect(() => {
     const onKeyUp = (e: KeyboardEvent) => { if (e.code === 'Space') setSpacePanning(false); };
     window.addEventListener('keydown', handleKey);
@@ -2845,11 +3011,35 @@ export default function App() {
 
   const selectionBounds = useMemo(() => {
     const selAtoms = drawing.atoms.filter((a) => selected.includes(a.id));
-    if (selAtoms.length < 2) return null;
-    const xs = selAtoms.map((a) => a.x), ys = selAtoms.map((a) => a.y);
-    const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
-    return { minX, maxX, minY, maxY, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 };
-  }, [drawing.atoms, selected]);
+    const selNotes = drawing.notes.filter((n) => selected.includes(n.id));
+    if (selAtoms.length + selNotes.length === 0) return null;
+    if (selAtoms.length === 1 && selNotes.length === 0) return null;
+    const minXs: number[] = selAtoms.map((a) => a.x);
+    const maxXs: number[] = selAtoms.map((a) => a.x);
+    const minYs: number[] = selAtoms.map((a) => a.y);
+    const maxYs: number[] = selAtoms.map((a) => a.y);
+    for (const n of selNotes) {
+      let rx = 24, ry = 24;
+      if (ORBITAL_KIND_SET.has(n.kind)) {
+        const s = n.size ?? (n.kind === 'lone_pair' ? 10 : n.kind === 'radical' ? 4 : 28);
+        rx = Math.max(12, s * 1.05);
+        ry = Math.max(12, s * 1.05);
+      } else if (n.kind === 'highlight_box') {
+        rx = (n.width ?? 110) / 2;
+        ry = (n.height ?? 76) / 2;
+      } else if (['arrow', 'equilibrium', 'retro', 'hv_arrow', 'nonrad_arrow', 'dashed_arrow', 'energy_level'].includes(n.kind)) {
+        const half = (n.length ?? 92) / 2;
+        rx = half;
+        ry = 16;
+      }
+      minXs.push(n.x - rx); maxXs.push(n.x + rx);
+      minYs.push(n.y - ry); maxYs.push(n.y + ry);
+    }
+    const minX = Math.min(...minXs), maxX = Math.max(...maxXs), minY = Math.min(...minYs), maxY = Math.max(...maxYs);
+    const cx = selAtoms.length + selNotes.length === 1 && selNotes.length === 1 ? selNotes[0].x : (minX + maxX) / 2;
+    const cy = selAtoms.length + selNotes.length === 1 && selNotes.length === 1 ? selNotes[0].y : (minY + maxY) / 2;
+    return { minX, maxX, minY, maxY, cx, cy };
+  }, [drawing.atoms, drawing.notes, selected]);
 
   const renderBond = (bond: Bond) => {
     const a = atomMap.get(bond.a), b = atomMap.get(bond.b); if (!a || !b) return null;
@@ -3232,7 +3422,8 @@ export default function App() {
                   dragSnapshot.current = drawing;
                   movedPointer.current = false;
                   const origAtoms = new Map(drawing.atoms.filter((a) => selected.includes(a.id)).map((a) => [a.id, { x: a.x, y: a.y }]));
-                  rotDragRef.current = { cx: selectionBounds.cx, cy: selectionBounds.cy, startAngle: Math.atan2(p.y - selectionBounds.cy, p.x - selectionBounds.cx), origAtoms };
+                  const origNotes = new Map(drawing.notes.filter((n) => selected.includes(n.id)).map((n) => [n.id, { x: n.x, y: n.y, angle: n.angle ?? 0 }]));
+                  rotDragRef.current = { cx: selectionBounds.cx, cy: selectionBounds.cy, startAngle: Math.atan2(p.y - selectionBounds.cy, p.x - selectionBounds.cx), origAtoms, origNotes };
                   (e.currentTarget as SVGElement).setPointerCapture?.(e.pointerId);
                 }}/>
                 {[
@@ -3247,7 +3438,18 @@ export default function App() {
                     dragSnapshot.current = drawing;
                     movedPointer.current = false;
                     const origAtoms = new Map(drawing.atoms.filter((a) => selected.includes(a.id)).map((a) => [a.id, { x: a.x, y: a.y }]));
-                    const origNotes = new Map(drawing.notes.filter((n) => selected.includes(n.id)).map((n) => [n.id, { x: n.x, y: n.y }]));
+                    const origNotes = new Map(drawing.notes.filter((n) => selected.includes(n.id)).map((n) => [
+                      n.id,
+                      {
+                        x: n.x,
+                        y: n.y,
+                        size: n.size ?? (ORBITAL_KIND_SET.has(n.kind) ? (n.kind === 'lone_pair' ? 10 : n.kind === 'radical' ? 4 : 28) : undefined),
+                        length: n.length,
+                        width: n.width,
+                        height: n.height,
+                        fontSize: n.fontSize,
+                      },
+                    ]));
                     scaleDragRef.current = { cx: selectionBounds.cx, cy: selectionBounds.cy, startDist: Math.max(8, Math.hypot(p.x - selectionBounds.cx, p.y - selectionBounds.cy)), origAtoms, origNotes };
                     (e.currentTarget as SVGElement).setPointerCapture?.(e.pointerId);
                   }}/>
@@ -3279,11 +3481,19 @@ export default function App() {
                 </g>
               );
             })()}
-            {ORBITAL_KIND_SET.has(tool) && orbitalCursor && (
-              <g transform={`translate(${orbitalCursor.x} ${orbitalCursor.y}) rotate(${orbitalAngle})`} pointerEvents="none" opacity="0.55">
-                {renderOrbitalSvg(tool as NoteKind, activeColor || '#5d6ee5', tool === 'lone_pair' ? 10 : tool === 'radical' ? 4 : orbitalSize, orbitalShowSigns)}
-              </g>
-            )}
+            {ORBITAL_KIND_SET.has(tool) && orbitalCursor && (() => {
+              const snapped = computeOrbitalSnap(tool as NoteKind, orbitalCursor, orbitalAngle, Boolean(orbitalCursor.alt));
+              return (
+                <g pointerEvents="none">
+                  {snapped.snapTarget && (
+                    <circle cx={snapped.snapTarget.x} cy={snapped.snapTarget.y} r="8" fill="none" stroke="#10b981" strokeWidth="1.6" strokeDasharray="3 2" opacity="0.85" />
+                  )}
+                  <g transform={`translate(${snapped.x} ${snapped.y}) rotate(${snapped.angle})`} opacity="0.62">
+                    {renderOrbitalSvg(tool as NoteKind, activeColor || '#5d6ee5', tool === 'lone_pair' ? 10 : tool === 'radical' ? 4 : orbitalSize, orbitalShowSigns)}
+                  </g>
+                </g>
+              );
+            })()}
             {ringPreviewGeometry && <g className="ring-ghost" pointerEvents="none" opacity=".48">{ringPreviewGeometry.bonds.map((bond) => { const a = ringPreviewGeometry.atoms.find((atom) => atom.id === bond.a), b = ringPreviewGeometry.atoms.find((atom) => atom.id === bond.b); return a && b ? <line key={bond.id} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#5d72e8" strokeWidth="2" strokeDasharray="5 3"/> : null; })}{ringPreviewGeometry.atoms.filter((atom) => atom.element !== 'C').map((atom) => <text key={atom.id} x={atom.x} y={atom.y} textAnchor="middle" dominantBaseline="central" fill="#5368d8" fontSize="14" fontWeight="600">{atom.element === 'NH' ? 'N' : atom.element}</text>)}</g>}
             {bondPreview && <g className="bond-preview"><line x1={bondPreview.x1} y1={bondPreview.y1} x2={bondPreview.x2} y2={bondPreview.y2} stroke="#6678e8" strokeWidth="2.2" strokeLinecap="round"/><circle cx={bondPreview.x2} cy={bondPreview.y2} r="6" fill="#fff" fillOpacity=".9" stroke="#6678e8" strokeWidth="1.5"/></g>}
             {chainStart && chainEnd && (() => {
