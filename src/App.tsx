@@ -3758,9 +3758,9 @@ export default function App() {
             <button className={gridMode === 'none' ? 'active' : ''} onClick={() => setGridMode('none')}>Oculta</button>
           </div>
           {gridMode === 'hex' && (
-            <div className="gp-modes" style={{ gridTemplateColumns: '1fr 1fr' }}>
-              <button className={gridSnap ? 'active' : ''} onClick={() => setGridSnap(true)}>🧲 Ajustar al grid</button>
-              <button className={!gridSnap ? 'active' : ''} onClick={() => setGridSnap(false)}>✋ Modo libre</button>
+            <div className="gp-snap-row">
+              <span>Ajustar al grid</span>
+              <button type="button" className={`gp-switch ${gridSnap ? 'on' : ''}`} onClick={() => setGridSnap((s) => !s)}>{gridSnap ? 'ON' : 'OFF'}</button>
             </div>
           )}
           <label className="gp-field">
