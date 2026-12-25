@@ -69,6 +69,7 @@ export type Note = {
   cx?: number;
   cy?: number;
   length?: number;
+  strokeWidth?: number; // arrow / line thickness in px
   angle?: number; // degrees
   size?: number; // orbital / lone pair size in px
   showSigns?: boolean; // show +/- orbital wave-function phase signs
