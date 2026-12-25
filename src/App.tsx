@@ -12,6 +12,7 @@ import { CompChemModal } from './CompChemModal';
 import { QuickImportModal } from './QuickImportModal';
 import { ColorPickerRow } from './ColorPickerRow';
 import { LatexModal } from './LatexModal';
+import { TextModal, renderRichTextSpans } from './TextModal';
 import { EditableNumber } from './EditableNumber';
 import { getCachedLatexSvg, renderLatexToSvgAsync } from './latexSvg';
 
@@ -426,6 +427,7 @@ export default function App() {
   const toggleSection = (key: keyof typeof openSections) => setOpenSections((s) => ({ ...s, [key]: !s[key] }));
   const [editingNote, setEditingNote] = useState<Note | null>(null);
   const [latexModal, setLatexModal] = useState<{ noteId?: string; x: number; y: number; tex: string; fontSize: number; color: string } | null>(null);
+  const [textModal, setTextModal] = useState<{ noteId?: string; x: number; y: number; text: string; fontFamily: string; fontSize: number; bold: boolean; italic: boolean; underline: boolean; textAlign: 'start' | 'middle' | 'end'; color: string } | null>(null);
   const [, setLatexTick] = useState(0);
   useEffect(() => {
     const missing = drawing.notes.filter((n) => n.kind === 'latex' && n.text && !getCachedLatexSvg(n.text));
@@ -885,7 +887,7 @@ export default function App() {
     if (tool === 'erase') return;
     if (tool === 'ring') return;
     if (tool === 'atom') { const targetPt = snapToHexPoint(p, 'vertex', 18); if (hit) commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === hit.id ? { ...a, element } : a) }); else commit({ ...drawing, atoms: [...drawing.atoms, { id: id(), ...targetPt, element }] }); return; }
-    if (tool === 'text') { setTextPosition(p); setDialogText(''); setDialog('text'); return; }
+    if (tool === 'text') { setTextModal({ x: p.x, y: p.y, text: '', fontFamily: documentStyle.font, fontSize: 16, bold: false, italic: false, underline: false, textAlign: 'start', color: '' }); return; }
     if (tool === 'latex') { setLatexModal({ x: p.x, y: p.y, tex: '', fontSize: 18, color: '' }); return; }
     if (['arrow', 'equilibrium', 'retro', 'hv_arrow', 'nonrad_arrow', 'dashed_arrow', 'energy_level', 'highlight_box', 'curved', 'fishhook', 'plus', 'bracket', 'polymer'].includes(tool)) {
       const kind = tool as NoteKind;
@@ -2156,7 +2158,7 @@ export default function App() {
     if ((event.ctrlKey || event.metaKey) && event.key === '0') {
       event.preventDefault(); setPan({ x: 0, y: 0 }); setZoom(100); return;
     }
-    if (event.key === 'Escape') { setSelected([]); setTool('select'); setRingMenuOpen(false); setInlineLabel(null); setEditingNote(null); setQuickImportOpen(false); setCheatsheetOpen(false); setRotationDialog(null); setScaleDialogOpen(false); setLatexModal(null); return; }
+    if (event.key === 'Escape') { setSelected([]); setTool('select'); setRingMenuOpen(false); setInlineLabel(null); setEditingNote(null); setQuickImportOpen(false); setCheatsheetOpen(false); setRotationDialog(null); setScaleDialogOpen(false); setLatexModal(null); setTextModal(null); return; }
     if (event.key === 'Enter' && hovered) {
       const atom = atomMap.get(hovered);
       if (atom) { setInlineLabel({ atomId: atom.id, value: atom.element === 'C' ? '' : atom.element }); return; }
@@ -2416,7 +2418,7 @@ export default function App() {
           </div>
           <div className="tool-group">
             <button className="group-toggle" onClick={() => toggleSection('tools')}><span>HERRAMIENTAS</span><span className="chev">{openSections.tools ? '▾' : '▸'}</span></button>
-            {openSections.tools && <div className="tool-grid"><button className={`tool-button ${tool === 'chain' ? 'active' : ''}`} title="Cadena acíclica (G)" onClick={() => setTool('chain')}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M3 17 8 7l5 10 8-10"/><circle cx="3" cy="17" r="1"/><circle cx="8" cy="7" r="1"/><circle cx="13" cy="17" r="1"/><circle cx="21" cy="7" r="1"/></svg></button><button className={`tool-button ${tool === 'text' ? 'active' : ''}`} title="Texto químico (T)" onClick={() => { setTextPosition({ x: 460, y: 330 }); setDialog('text'); setTool('text'); }}>T₂</button><button className={`tool-button ${tool === 'latex' ? 'active' : ''}`} title="Ecuación LaTeX vectorial (soporta \ce{})" onClick={() => { setTool('latex'); setLatexModal({ x: 460, y: 330, tex: '', fontSize: 18, color: '' }); }} style={{ fontWeight: 700, fontSize: 15 }}>Σ</button><button className={`tool-button ${tool === 'polymer' ? 'active' : ''}`} title="Corchete de polímero" onClick={() => setTool('polymer')}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M8 4H5v16h3m8-16h3v16h-3"/><text x="12" y="15" textAnchor="middle" fontSize="9" fill="currentColor" stroke="none">n</text></svg></button></div>}
+            {openSections.tools && <div className="tool-grid"><button className={`tool-button ${tool === 'chain' ? 'active' : ''}`} title="Cadena acíclica (G)" onClick={() => setTool('chain')}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M3 17 8 7l5 10 8-10"/><circle cx="3" cy="17" r="1"/><circle cx="8" cy="7" r="1"/><circle cx="13" cy="17" r="1"/><circle cx="21" cy="7" r="1"/></svg></button><button className={`tool-button ${tool === 'text' ? 'active' : ''}`} title="Texto enriquecido (T)" onClick={() => { setTool('text'); setTextModal({ x: 460, y: 330, text: '', fontFamily: documentStyle.font, fontSize: 16, bold: false, italic: false, underline: false, textAlign: 'start', color: '' }); }}>T₂</button><button className={`tool-button ${tool === 'latex' ? 'active' : ''}`} title="Ecuación LaTeX vectorial (soporta \ce{})" onClick={() => { setTool('latex'); setLatexModal({ x: 460, y: 330, tex: '', fontSize: 18, color: '' }); }} style={{ fontWeight: 700, fontSize: 15 }}>Σ</button><button className={`tool-button ${tool === 'polymer' ? 'active' : ''}`} title="Corchete de polímero" onClick={() => setTool('polymer')}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M8 4H5v16h3m8-16h3v16h-3"/><text x="12" y="15" textAnchor="middle" fontSize="9" fill="currentColor" stroke="none">n</text></svg></button></div>}
           </div>
           <div className="tool-group">
             <button className="group-toggle" onClick={() => toggleSection('atoms')}><span>ÁTOMOS</span><span className="chev">{openSections.atoms ? '▾' : '▸'}</span></button>
@@ -2476,7 +2478,7 @@ export default function App() {
                 return d;
               };
               return (
-                <g key={note.id} transform={`translate(${note.x} ${note.y})`} className={`note-mark ${sel ? 'selected-note' : ''}`} style={{ stroke: strokeCol, color: strokeCol, cursor: tool === 'select' ? 'grab' : undefined }} onPointerDown={(e) => handlePointerDown(e, undefined, note)} onDoubleClick={(e) => { e.stopPropagation(); if (note.kind === 'latex') setLatexModal({ noteId: note.id, x: note.x, y: note.y, tex: note.text ?? '', fontSize: note.fontSize ?? 18, color: note.color ?? '' }); else setEditingNote(note); }} onClick={(e) => { e.stopPropagation(); if (tool === 'erase') commit({ ...drawing, notes: drawing.notes.filter((n) => n.id !== note.id) }); else setSelected([note.id]); }}>
+                <g key={note.id} transform={`translate(${note.x} ${note.y})`} className={`note-mark ${sel ? 'selected-note' : ''}`} style={{ stroke: strokeCol, color: strokeCol, cursor: tool === 'select' ? 'grab' : undefined }} onPointerDown={(e) => handlePointerDown(e, undefined, note)} onDoubleClick={(e) => { e.stopPropagation(); if (note.kind === 'latex') setLatexModal({ noteId: note.id, x: note.x, y: note.y, tex: note.text ?? '', fontSize: note.fontSize ?? 18, color: note.color ?? '' }); else if (note.kind === 'text') setTextModal({ noteId: note.id, x: note.x, y: note.y, text: note.text ?? '', fontFamily: note.fontFamily ?? documentStyle.font, fontSize: note.fontSize ?? 16, bold: Boolean(note.bold), italic: Boolean(note.italic), underline: Boolean(note.underline), textAlign: note.textAlign ?? 'start', color: note.color ?? '' }); else setEditingNote(note); }} onClick={(e) => { e.stopPropagation(); if (tool === 'erase') commit({ ...drawing, notes: drawing.notes.filter((n) => n.id !== note.id) }); else setSelected([note.id]); }}>
                   <g transform={ang ? `rotate(${ang})` : undefined}>
                     {note.kind === 'arrow' && <><line x1={-half} y1="0" x2={half} y2="0" stroke="transparent" strokeWidth="14"/><line x1={-half} y1="0" x2={half} y2="0"/><path d={`M${half - 8} -5 L${half} 0 L${half - 8} 5`}/></>}
                     {note.kind === 'hv_arrow' && <><line x1={-half} y1="0" x2={half} y2="0" stroke="transparent" strokeWidth="14"/><line x1={-half} y1="0" x2={half} y2="0"/><path d={`M${half - 8} -5 L${half} 0 L${half - 8} 5`}/></>}
@@ -2494,7 +2496,19 @@ export default function App() {
                   {note.kind === 'energy_level' && note.text && <text x={half + 8} y="4" textAnchor="start" style={{ fill: strokeCol, fontSize: 13, fontWeight: 700, stroke: 'none' }}>{withChemicalSubscripts(note.text)}</text>}
                   {note.topText && <text x={ang === 90 ? 14 : ang === -90 ? -14 : 0} y={Math.abs(ang) === 90 ? 4 : -12} textAnchor={ang === 90 ? 'start' : ang === -90 ? 'end' : 'middle'} style={{ fill: strokeCol, fontSize: 12, fontWeight: 600, stroke: 'none' }}>{withChemicalSubscripts(note.topText)}</text>}
                   {note.bottomText && <text x="0" y="19" textAnchor="middle" style={{ fill: strokeCol, fontSize: 11, stroke: 'none' }}>{withChemicalSubscripts(note.bottomText)}</text>}
-                  {note.kind === 'text' && <text x="0" y="0" style={{ fill: strokeCol, fontSize: note.fontSize ?? 14, fontWeight: 600, stroke: 'none' }}>{withChemicalSubscripts(note.text ?? '')}</text>}
+                  {note.kind === 'text' && (() => {
+                    const fs = note.fontSize ?? 16;
+                    const lines = (note.text ?? '').split('\n');
+                    return (
+                      <text x="0" y="0" textAnchor={note.textAlign ?? 'start'} style={{ fill: strokeCol, fontFamily: note.fontFamily ?? documentStyle.font, fontSize: fs, fontWeight: note.bold ? 700 : 500, fontStyle: note.italic ? 'italic' : 'normal', textDecoration: note.underline ? 'underline' : 'none', stroke: 'none' }}>
+                        {lines.map((line, idx) => (
+                          <tspan key={idx} x="0" dy={idx === 0 ? 0 : fs * 1.35}>
+                            {renderRichTextSpans(line)}
+                          </tspan>
+                        ))}
+                      </text>
+                    );
+                  })()}
                   {note.kind === 'latex' && (() => {
                     const res = getCachedLatexSvg(note.text ?? '');
                     if (!res || !res.innerSvg) {
@@ -2624,6 +2638,18 @@ export default function App() {
       </aside>
     </div>
     {notice && <div className="toast"><span>✓</span> {notice}</div>}
+    {textModal && <TextModal initial={textModal} swatches={colorSwatches} isEdit={Boolean(textModal.noteId)} onClose={() => setTextModal(null)} onSave={(val) => {
+      if (textModal.noteId) {
+        commit({ ...drawing, notes: drawing.notes.map((n) => n.id === textModal.noteId ? { ...n, text: val.text, fontFamily: val.fontFamily, fontSize: val.fontSize, bold: val.bold, italic: val.italic, underline: val.underline, textAlign: val.textAlign, color: val.color || undefined } : n) });
+        setNotice('Texto actualizado');
+      } else {
+        const created: Note = { id: id(), x: textModal.x, y: textModal.y, kind: 'text', text: val.text, fontFamily: val.fontFamily, fontSize: val.fontSize, bold: val.bold, italic: val.italic, underline: val.underline, textAlign: val.textAlign, color: val.color || undefined };
+        commit({ ...drawing, notes: [...drawing.notes, created] });
+        setSelected([created.id]);
+        setTool('select');
+      }
+      setTextModal(null);
+    }} />}
     {latexModal && <LatexModal initialTex={latexModal.tex} initialSize={latexModal.fontSize} initialColor={latexModal.color} swatches={colorSwatches} isEdit={Boolean(latexModal.noteId)} onClose={() => setLatexModal(null)} onSave={(tex, fontSize, color) => {
       if (latexModal.noteId) {
         commit({ ...drawing, notes: drawing.notes.map((n) => n.id === latexModal.noteId ? { ...n, text: tex, fontSize, color: color || undefined } : n) });

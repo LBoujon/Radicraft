@@ -57,6 +57,11 @@ export type Note = {
   height?: number;
   color?: string;
   fontSize?: number;
+  fontFamily?: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  textAlign?: 'start' | 'middle' | 'end';
 };
 
 export type Drawing = {
