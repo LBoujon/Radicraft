@@ -563,6 +563,28 @@ export default function App() {
   const [notice, setNotice] = useState('');
   const [viewer3D, setViewer3D] = useState<{ atoms: Atom3D[]; xyzText: string; totalCharge: number } | null>(null);
   const [compChemData, setCompChemData] = useState<{ atoms: Atom3D[]; totalCharge: number } | null>(null);
+  const [calcBusy, setCalcBusy] = useState<{ label: string } | null>(null);
+  const conformerWorkerRef = useRef<Worker | null>(null);
+  const cancelConformerCalc = useCallback(() => {
+    if (conformerWorkerRef.current) {
+      conformerWorkerRef.current.terminate();
+      conformerWorkerRef.current = null;
+    }
+    setCalcBusy(null);
+    setNotice('Cálculo 3D cancelado');
+  }, []);
+  useEffect(() => {
+    if (!calcBusy) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey)) {
+        e.preventDefault();
+        e.stopPropagation();
+        cancelConformerCalc();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [calcBusy, cancelConformerCalc]);
   const [quickImportOpen, setQuickImportOpen] = useState(false);
   const [cheatsheetOpen, setCheatsheetOpen] = useState(false);
   const [rotationDialog, setRotationDialog] = useState<'ring' | 'selection' | null>(null);
@@ -2076,49 +2098,60 @@ export default function App() {
     }
   };
 
-  const generate3DConformer = async (): Promise<{ atoms: Atom3D[]; xyzText: string; totalCharge: number }> => {
-    if (!engineMolecule) throw new Error('Dibuja o importa una estructura primero.');
-    await ensureOclResources();
-    const withHydrogens = readCall(engineMolecule, 'getCompactCopy') ?? engineMolecule;
-    readCall(withHydrogens, 'addImplicitHydrogens');
-    const generator = readMember(OCL, 'ConformerGenerator');
-    if (!isGeneratorConstructor(generator)) throw new Error('ConformerGenerator no está disponible en esta versión de OpenChemLib.');
-    const instance = new generator(1);
-    readCall(instance, 'initializeConformers', [withHydrogens, { strategy: 4, maxTorsionSets: 100000, use60degreeSteps: false }]);
-    let molecule = readCall(instance, 'getNextConformerAsMolecule', [withHydrogens]) ?? readCall(instance, 'getOneConformerAsMolecule', [withHydrogens]) ?? withHydrogens;
-    molecule = readCall(molecule, 'toMolecule') ?? readCall(molecule, 'getMolecule') ?? molecule;
-    const ForceField = readMember(OCL, 'ForceFieldMMFF94');
-    if (isGeneratorConstructor(ForceField)) {
-      const forceField = new ForceField(molecule, 'MMFF94');
-      readCall(forceField, 'minimise');
+  const generate3DConformer = async (busyLabel = 'Generando geometría 3D (MMFF94)…'): Promise<{ atoms: Atom3D[]; xyzText: string; totalCharge: number } | null> => {
+    const selAtomIds = new Set(drawing.atoms.filter((a) => selected.includes(a.id)).map((a) => a.id));
+    const targetDrawing: Drawing = selAtomIds.size > 0
+      ? {
+          atoms: drawing.atoms.filter((a) => selAtomIds.has(a.id)),
+          bonds: drawing.bonds.filter((b) => selAtomIds.has(b.a) && selAtomIds.has(b.b)),
+          notes: [],
+        }
+      : drawing;
+    if (!targetDrawing.atoms.length) throw new Error('Dibuja o importa una estructura primero.');
+    if (conformerWorkerRef.current) {
+      conformerWorkerRef.current.terminate();
+      conformerWorkerRef.current = null;
     }
-    const count = readCall(molecule, 'getAllAtoms');
-    if (typeof count !== 'number' || count < 1) throw new Error('No se pudo generar un conformero 3D.');
-    const atoms3D: Atom3D[] = [];
-    const rows = Array.from({ length: count }, (_, i) => {
-      const el = readCall(molecule, 'getAtomLabel', [i]);
-      const x = readCall(molecule, 'getAtomX', [i]), y = readCall(molecule, 'getAtomY', [i]), z = readCall(molecule, 'getAtomZ', [i]);
-      if (typeof el !== 'string' || typeof x !== 'number' || typeof y !== 'number' || typeof z !== 'number' || ![x, y, z].every(Number.isFinite)) throw new Error('El conformero no contiene coordenadas 3D completas.');
-      atoms3D.push({ element: el, x, y, z });
-      return `${el} ${x.toFixed(6)} ${y.toFixed(6)} ${z.toFixed(6)}`;
+    const expanded = expandSuperatomsForEngine(targetDrawing);
+    const molfile = molfileOf(expanded);
+    const totalCharge = targetDrawing.atoms.reduce((sum, a) => sum + (a.charge ?? 0), 0);
+    setCalcBusy({ label: selAtomIds.size > 0 ? `${busyLabel} (selección)` : busyLabel });
+    return new Promise((resolve, reject) => {
+      let worker: Worker;
+      try {
+        worker = new Worker(new URL('./conformerWorker.ts', import.meta.url), { type: 'module' });
+      } catch (err) {
+        setCalcBusy(null);
+        reject(err instanceof Error ? err : new Error('No se pudo iniciar el hilo de cálculo 3D.'));
+        return;
+      }
+      conformerWorkerRef.current = worker;
+      worker.onmessage = (event: MessageEvent<{ ok: true; atoms: Atom3D[]; xyzText: string; totalCharge: number } | { ok: false; error: string }>) => {
+        if (conformerWorkerRef.current === worker) conformerWorkerRef.current = null;
+        worker.terminate();
+        setCalcBusy(null);
+        if (event.data.ok) resolve({ atoms: event.data.atoms, xyzText: event.data.xyzText, totalCharge: event.data.totalCharge });
+        else reject(new Error(event.data.error));
+      };
+      worker.onerror = (err) => {
+        if (conformerWorkerRef.current === worker) conformerWorkerRef.current = null;
+        worker.terminate();
+        setCalcBusy(null);
+        reject(new Error(err.message || 'Error en el cálculo 3D.'));
+      };
+      worker.postMessage({ molfile, totalCharge });
     });
-    const totalCharge = drawing.atoms.reduce((sum, a) => sum + (a.charge ?? 0), 0);
-    const xyzText = `${count}\nConformerGenerator + MMFF94 · OpenChemLib\n${rows.join('\n')}\n`;
-    return { atoms: atoms3D, xyzText, totalCharge };
   };
   const exportXyz = async () => {
     try {
-      setNotice('Generando conformero 3D (MMFF94)…');
-      setViewer3D(await generate3DConformer());
-      setNotice('');
+      const conf = await generate3DConformer('Generando conformero 3D (MMFF94)…');
+      if (conf) { setViewer3D(conf); setNotice(''); }
     } catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo generar el conformero 3D.'); }
   };
   const openCompChemBuilder = async () => {
     try {
-      setNotice('Generando geometría 3D (MMFF94)…');
-      const conf = await generate3DConformer();
-      setCompChemData({ atoms: conf.atoms, totalCharge: conf.totalCharge });
-      setNotice('');
+      const conf = await generate3DConformer('Calculando geometría 3D para input…');
+      if (conf) { setCompChemData({ atoms: conf.atoms, totalCharge: conf.totalCharge }); setNotice(''); }
     } catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo preparar la geometría 3D.'); }
   };
   const exportPdf = () => {
@@ -3186,6 +3219,13 @@ export default function App() {
         }}
         onClose={() => setSettingsOpen(false)}
       />
+    )}
+    {calcBusy && (
+      <div className="calc-busy-bar" role="status">
+        <span className="calc-spinner" />
+        <span>{calcBusy.label}</span>
+        <button type="button" onClick={cancelConformerCalc} title="Cancelar cálculo (Esc o Ctrl+Z)">Cancelar (Esc)</button>
+      </div>
     )}
     {viewer3D && <Viewer3DModal atoms={viewer3D.atoms} totalCharge={viewer3D.totalCharge} title={activeTab.name} onClose={() => setViewer3D(null)} onOpenCompChem={() => { setCompChemData({ atoms: viewer3D.atoms, totalCharge: viewer3D.totalCharge }); setViewer3D(null); }} onDownloadXyz={() => { download(`${activeTab.name.toLowerCase().replace(/\s+/g, '_')}.xyz`, viewer3D.xyzText, 'chemical/x-xyz'); setNotice('Archivo .xyz descargado'); }} onDownloadZmat={(zmatText) => { download(`${activeTab.name.toLowerCase().replace(/\s+/g, '_')}.zmat`, zmatText, 'text/plain'); setNotice('Archivo .zmat descargado'); }} onCopyZmat={(zmatText) => { navigator.clipboard?.writeText(zmatText); setNotice('Z-Matrix copiada al portapapeles'); }} onDownloadGaussian={(comText) => { download(`${activeTab.name.toLowerCase().replace(/\s+/g, '_')}.com`, comText, 'text/plain'); setNotice('Archivo Gaussian .com descargado'); }} />}
   </main>;
