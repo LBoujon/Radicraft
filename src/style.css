@@ -165,12 +165,6 @@
 .app.dark .ring-popover,
 .app.dark .style-menu,
 .app.dark .style-panel{box-shadow:0 12px 30px #00000070}
-.app.dark .paper-label{color:#525d70}
-.app.dark .style-selector>button:first-child{color:#475569}
-.app.dark .style-customize{color:#5264d8}
-.app.dark.dark-document-style .paper-label,
-.app.dark.dark-document-style .style-selector>button:first-child{color:#cbd5e1}
-.app.dark.dark-document-style .style-customize{color:#a5b4fc}
 
 /* Topbar responsive flow fix: keep document title cleanly between brand and actions with no overlap */
 .topbar{gap:16px}
@@ -394,3 +388,18 @@
 .settings-danger-btn{color:#dc2626!important;border-color:#fca5a5!important}
 .app.dark .settings-danger-btn{color:#f87171!important;border-color:#7f1d1d!important}
 .settings-footer-note{margin-right:auto;font-size:12px;color:var(--muted)}
+
+/* Elevated, legible canvas header card (Lienzo químico / Estilo) */
+.paper-label{top:14px;left:16px;padding:7px 14px;gap:9px;border:1px solid var(--line);border-radius:10px;background:var(--side);box-shadow:0 3px 12px #26314514;color:var(--ink);font-size:13.5px;font-weight:600;z-index:10}
+.paper-icon{font-size:15px;color:#5d6ee5}
+.app.dark .paper-icon{color:#818cf8}
+.paper-dot{width:4px;height:4px;border-radius:50%;background:var(--line)}
+.style-selector{display:flex;align-items:center;gap:6px}
+.style-selector>button:first-child{font-size:13.5px;font-weight:600;color:var(--ink);padding:4px 9px;border-radius:6px;transition:background .12s}
+.style-selector>button:first-child:hover{background:var(--soft)}
+.style-customize{font-size:13px;font-weight:600;padding:4px 10px;margin-left:2px;border-radius:6px;background:var(--indigo-soft);color:#4f60d6;transition:filter .12s}
+.style-customize:hover{filter:brightness(.96)}
+.app.dark .style-customize{background:#2c3356;color:#c7d2fe}
+.style-menu{top:42px;min-width:240px}
+.style-panel{top:44px}
+.app.dark .paper-label{box-shadow:0 4px 16px #00000050}
