@@ -395,7 +395,8 @@ export default function App() {
   const [inlineLabel, setInlineLabel] = useState<{ atomId: string; value: string } | null>(null);
   const [chainStart, setChainStart] = useState<{ x: number; y: number } | null>(null);
   const [chainEnd, setChainEnd] = useState<{ x: number; y: number } | null>(null);
-  const [chainCisLast, setChainCisLast] = useState(false);
+  const [chainCisIndices, setChainCisIndices] = useState<number[]>([]);
+  const [chainLockedBaseAngle, setChainLockedBaseAngle] = useState<number | null>(null);
   const [chainFlip, setChainFlip] = useState<1 | -1>(1);
   const [dialog, setDialog] = useState<'smiles' | 'text' | 'name' | null>(null);
   const [dialogText, setDialogText] = useState('');
@@ -1017,13 +1018,14 @@ export default function App() {
         const startPt = anchor ? { x: anchor.x, y: anchor.y } : (event.altKey ? p : snapToHexPoint(p, 'vertex', 24));
         setChainStart(startPt);
         setChainEnd(startPt);
-        setChainCisLast(false);
+        setChainCisIndices([]);
+        setChainLockedBaseAngle(null);
         return;
       }
       // Second click commits the chain
       const distance = Math.hypot(p.x - chainStart.x, p.y - chainStart.y);
       if (distance > 18) {
-        const pts = buildZigzagChainPoints(chainStart, p, chainCisLast, chainFlip);
+        const pts = buildZigzagChainPoints(chainStart, p, chainCisIndices, chainFlip, chainLockedBaseAngle);
         const startAnchor = nearestAtom(chainStart);
         const addedAtoms: Atom[] = [];
         const chainIds: string[] = pts.map((pt, i) => {
@@ -1051,7 +1053,8 @@ export default function App() {
       }
       setChainStart(null);
       setChainEnd(null);
-      setChainCisLast(false);
+      setChainCisIndices([]);
+      setChainLockedBaseAngle(null);
       return;
     }
     if (tool === 'lasso') {
@@ -1176,30 +1179,44 @@ export default function App() {
       setDrawing((d) => ({ ...d, atoms: d.atoms.map((a) => selected.includes(a.id) ? { ...a, x: a.x + dx, y: a.y + dy } : a), notes: d.notes.map((n) => selected.includes(n.id) ? { ...n, x: n.x + dx, y: n.y + dy } : n) })); setDrag({ ...drag, x: p.x, y: p.y });
     } else if (marquee) { if (Math.hypot(p.x - marquee.x, p.y - marquee.y) > 2) movedPointer.current = true; setMarquee({ ...marquee, ex: p.x, ey: p.y }); }
   };
-  const buildZigzagChainPoints = (start: { x: number; y: number }, end: { x: number; y: number }, cisLast = false, flip: 1 | -1 = 1) => {
+  const computeChainBaseAngle = (start: { x: number; y: number }, end: { x: number; y: number }) => {
+    const snapHex = gridMode === 'hex' && gridSnap;
+    const rawAngle = Math.atan2(end.y - start.y, end.x - start.x);
+    const gridRad = (gridAngle * Math.PI) / 180;
+    return snapHex
+      ? gridRad + Math.round((rawAngle - gridRad) / (Math.PI / 3)) * (Math.PI / 3)
+      : rawAngle;
+  };
+  const buildZigzagChainPoints = (
+    start: { x: number; y: number },
+    end: { x: number; y: number },
+    cisIndices: number[] = [],
+    flip: 1 | -1 = 1,
+    lockedBaseAngle: number | null = null,
+  ) => {
     const dx = end.x - start.x, dy = end.y - start.y;
     const dist = Math.hypot(dx, dy);
     const snapHex = gridMode === 'hex' && gridSnap;
     const segLen = snapHex ? BOND_LENGTH * (gridScale / 100) : BOND_LENGTH;
     const stepForward = segLen * Math.cos(Math.PI / 6);
-    const count = Math.max(1, Math.min(20, Math.round(dist / stepForward)));
-    const rawAngle = Math.atan2(dy, dx);
-    const gridRad = (gridAngle * Math.PI) / 180;
-    const baseAngle = snapHex
-      ? gridRad + Math.round((rawAngle - gridRad) / (Math.PI / 3)) * (Math.PI / 3)
-      : rawAngle;
+    const count = Math.max(1, Math.min(24, Math.round(dist / stepForward)));
+    const baseAngle = lockedBaseAngle ?? computeChainBaseAngle(start, end);
+    const cisSet = new Set(cisIndices);
     const pts: Array<{ x: number; y: number }> = [{ x: start.x, y: start.y }];
     let cx = start.x, cy = start.y;
-    let prevAng = baseAngle;
+    let prevAng = baseAngle - flip * (Math.PI / 6);
+    let lastTurn: 1 | -1 = flip === 1 ? -1 : 1;
     for (let i = 0; i < count; i += 1) {
       let ang: number;
-      if (cisLast && i === count - 1 && count >= 2) {
-        // Turn 60° in the same direction as the previous bond for a true 120° cis bend (exact on hex grid)
-        const prevSign = (i - 1) % 2 === 0 ? -flip : flip;
-        ang = prevAng + prevSign * (Math.PI / 3);
+      if (i === 0) {
+        ang = prevAng;
+      } else if (cisSet.has(i)) {
+        // Cis bend: turn 60° in the SAME direction as previous turn (exact hex edge)
+        ang = prevAng + lastTurn * (Math.PI / 3);
       } else {
-        const sign = i % 2 === 0 ? -flip : flip;
-        ang = baseAngle + sign * (Math.PI / 6);
+        // Trans continuation (default): alternate 60° opposite to previous turn
+        lastTurn = lastTurn === 1 ? -1 : 1;
+        ang = prevAng + lastTurn * (Math.PI / 3);
       }
       prevAng = ang;
       cx += Math.cos(ang) * segLen;
@@ -2198,7 +2215,7 @@ export default function App() {
     if ((event.ctrlKey || event.metaKey) && event.key === '0') {
       event.preventDefault(); setPan({ x: 0, y: 0 }); setZoom(100); return;
     }
-    if (event.key === 'Escape') { setSelected([]); setTool('select'); setRingMenuOpen(false); setInlineLabel(null); setEditingNote(null); setQuickImportOpen(false); setCheatsheetOpen(false); setRotationDialog(null); setScaleDialogOpen(false); setLatexModal(null); setTextModal(null); setChainStart(null); setChainEnd(null); setChainCisLast(false); return; }
+    if (event.key === 'Escape') { setSelected([]); setTool('select'); setRingMenuOpen(false); setInlineLabel(null); setEditingNote(null); setQuickImportOpen(false); setCheatsheetOpen(false); setRotationDialog(null); setScaleDialogOpen(false); setLatexModal(null); setTextModal(null); setChainStart(null); setChainEnd(null); setChainCisIndices([]); setChainLockedBaseAngle(null); return; }
     if (event.key === 'Enter' && hovered) {
       const atom = atomMap.get(hovered);
       if (atom) { setInlineLabel({ atomId: atom.id, value: atom.element === 'C' ? '' : atom.element }); return; }
@@ -2233,11 +2250,27 @@ export default function App() {
       }
     }
 
-    // Live cis/trans toggle while placing a 2-click aliphatic chain (R or F flips last bond cis/trans; Tab flips zigzag side)
-    if (tool === 'chain' && chainStart) {
+    // Live cis/trans toggle on the CURRENT bond index while placing a 2-click aliphatic chain
+    if (tool === 'chain' && chainStart && chainEnd) {
       if (key === 'r' || key === 'f') {
         event.preventDefault();
-        setChainCisLast((v) => !v);
+        const snapHex = gridMode === 'hex' && gridSnap;
+        const segLen = snapHex ? BOND_LENGTH * (gridScale / 100) : BOND_LENGTH;
+        const stepForward = segLen * Math.cos(Math.PI / 6);
+        const curCount = Math.max(1, Math.min(24, Math.round(Math.hypot(chainEnd.x - chainStart.x, chainEnd.y - chainStart.y) / stepForward)));
+        const lastBondIdx = curCount - 1;
+        if (lastBondIdx >= 1) {
+          setChainCisIndices((prev) => {
+            const exists = prev.includes(lastBondIdx);
+            const next = exists ? prev.filter((idx) => idx !== lastBondIdx) : [...prev.filter((idx) => idx < curCount), lastBondIdx];
+            if (next.length > 0 && chainLockedBaseAngle === null) {
+              setChainLockedBaseAngle(computeChainBaseAngle(chainStart, chainEnd));
+            } else if (next.length === 0) {
+              setChainLockedBaseAngle(null);
+            }
+            return next;
+          });
+        }
         return;
       }
       if (event.key === 'Tab') {
@@ -2639,9 +2672,10 @@ export default function App() {
             {ringPreviewGeometry && <g className="ring-ghost" pointerEvents="none" opacity=".48">{ringPreviewGeometry.bonds.map((bond) => { const a = ringPreviewGeometry.atoms.find((atom) => atom.id === bond.a), b = ringPreviewGeometry.atoms.find((atom) => atom.id === bond.b); return a && b ? <line key={bond.id} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#5d72e8" strokeWidth="2" strokeDasharray="5 3"/> : null; })}{ringPreviewGeometry.atoms.filter((atom) => atom.element !== 'C').map((atom) => <text key={atom.id} x={atom.x} y={atom.y} textAnchor="middle" dominantBaseline="central" fill="#5368d8" fontSize="14" fontWeight="600">{atom.element === 'NH' ? 'N' : atom.element}</text>)}</g>}
             {bondPreview && <g className="bond-preview"><line x1={bondPreview.x1} y1={bondPreview.y1} x2={bondPreview.x2} y2={bondPreview.y2} stroke="#6678e8" strokeWidth="2.2" strokeLinecap="round"/><circle cx={bondPreview.x2} cy={bondPreview.y2} r="6" fill="#fff" fillOpacity=".9" stroke="#6678e8" strokeWidth="1.5"/></g>}
             {chainStart && chainEnd && (() => {
-              const pts = buildZigzagChainPoints(chainStart, chainEnd, chainCisLast, chainFlip);
+              const pts = buildZigzagChainPoints(chainStart, chainEnd, chainCisIndices, chainFlip, chainLockedBaseAngle);
               const last = pts[pts.length - 1];
-              return <g className="chain-preview" pointerEvents="none"><polyline points={pts.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" stroke="#6d7ae8" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/><circle cx={chainStart.x} cy={chainStart.y} r="4.5" fill="#fff" stroke="#6d7ae8" strokeWidth="1.6"/><rect x={last.x - 28} y={last.y - 32} width="56" height="19" rx="9" fill={chainCisLast ? '#f43f5e' : '#5f70df'}/><text x={last.x} y={last.y - 19} textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#fff">{pts.length} C{chainCisLast ? ' · cis' : ''}</text></g>;
+              const lastBondIsCis = chainCisIndices.includes(pts.length - 2);
+              return <g className="chain-preview" pointerEvents="none"><polyline points={pts.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" stroke="#6d7ae8" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/><circle cx={chainStart.x} cy={chainStart.y} r="4.5" fill="#fff" stroke="#6d7ae8" strokeWidth="1.6"/><rect x={last.x - 28} y={last.y - 32} width="56" height="19" rx="9" fill={lastBondIsCis ? '#f43f5e' : '#5f70df'}/><text x={last.x} y={last.y - 19} textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#fff">{pts.length} C{lastBondIsCis ? ' · cis' : ''}</text></g>;
             })()}
             {marquee && <rect x={Math.min(marquee.x, marquee.ex)} y={Math.min(marquee.y, marquee.ey)} width={Math.abs(marquee.ex - marquee.x)} height={Math.abs(marquee.ey - marquee.y)} fill="#6678e8" fillOpacity=".08" stroke="#6678e8" strokeDasharray="4 3"/>}
             {lassoPoints && lassoPoints.length > 1 && <polygon className="lasso-preview" points={lassoPoints.map((pt) => `${pt.x},${pt.y}`).join(' ')} fill="#6678e8" fillOpacity=".10" stroke="#5d6ee5" strokeWidth="1.5" strokeDasharray="4 3" pointerEvents="none"/>}
@@ -2671,7 +2705,7 @@ export default function App() {
             <input type="range" min={0} max={180} step={1} value={gridAngle} onChange={(e) => setGridAngle(Number(e.target.value))}/>
             <div className="gp-chips">{[{ l: '0°', v: 0 }, { l: '30° Base', v: 30 }, { l: '45°', v: 45 }, { l: '60°', v: 60 }, { l: '90° Base', v: 90 }].map((a) => <button key={a.l} className={gridAngle === a.v ? 'active' : ''} onClick={() => setGridAngle(a.v)}>{a.l}</button>)}</div>
           </label>
-        </div>}{tool === 'ring' && <button onClick={() => { setRotationInput(String(ringAngle)); setRotationDialog('ring'); }} className={ringAngle !== 0 ? 'active' : ''} title={`Ángulo de anillo: ${ringAngle}° (R para +30° · Tab o clic para ángulo personalizado)`} style={{ width: 'auto', padding: '0 6px', fontSize: 10, fontWeight: 700 }}>↻ {ringAngle}°</button>}<button onClick={fitToContent} title="Encuadrar molécula en pantalla">⊞</button><span className="qb-sep"/><button onClick={newProject} disabled={!drawing.atoms.length && !drawing.notes.length} title="Vaciar lienzo (se puede deshacer con Ctrl+Z)">⌫</button></div><div className="canvas-hint">{tool === 'select' ? 'Arrastra para seleccionar · Doble clic en átomo/flecha para editar · Ctrl+K importar' : tool === 'lasso' ? 'Arrastra a mano alzada para rodear átomos/notas · Shift para sumar' : tool === 'erase' ? 'Haz clic o mantén pulsado y arrastra para borrar continuamente' : tool === 'chain' ? (chainStart ? `2º clic para fijar cadena · Pulsa R / F para último enlace ${chainCisLast ? 'trans' : 'cis'} · Tab invertir · Esc cancelar` : 'Haz 1er clic para iniciar la cadena alifática (sin mantener pulsado)') : tool === 'ring' ? `Clic para colocar ${ringTemplate.name} (${ringAngle}°) · Pulsa R / Tab o [ ] para rotar` : 'Haz clic o arrastra en el lienzo para dibujar'}</div><div className="zoom-controls"><button onClick={() => setZoom((z) => Math.max(25, z - 10))}><Icon name="zoomOut" size={16}/></button><span><EditableNumber value={zoom} min={25} max={300} suffix="%" onChange={setZoom} /></span><button onClick={() => setZoom((z) => Math.min(300, z + 10))}><Icon name="zoomIn" size={16}/></button><button className="fit-btn" title="Encuadrar molécula en pantalla" onClick={fitToContent}>↗</button></div></div>
+        </div>}{tool === 'ring' && <button onClick={() => { setRotationInput(String(ringAngle)); setRotationDialog('ring'); }} className={ringAngle !== 0 ? 'active' : ''} title={`Ángulo de anillo: ${ringAngle}° (R para +30° · Tab o clic para ángulo personalizado)`} style={{ width: 'auto', padding: '0 6px', fontSize: 10, fontWeight: 700 }}>↻ {ringAngle}°</button>}<button onClick={fitToContent} title="Encuadrar molécula en pantalla">⊞</button><span className="qb-sep"/><button onClick={newProject} disabled={!drawing.atoms.length && !drawing.notes.length} title="Vaciar lienzo (se puede deshacer con Ctrl+Z)">⌫</button></div><div className="canvas-hint">{tool === 'select' ? 'Arrastra para seleccionar · Doble clic en átomo/flecha para editar · Ctrl+K importar' : tool === 'lasso' ? 'Arrastra a mano alzada para rodear átomos/notas · Shift para sumar' : tool === 'erase' ? 'Haz clic o mantén pulsado y arrastra para borrar continuamente' : tool === 'chain' ? (chainStart ? `2º clic para fijar cadena · Pulsa F / R para alternar cis/trans en el enlace actual · Tab invertir · Esc cancelar` : 'Haz 1er clic para iniciar la cadena alifática (sin mantener pulsado)') : tool === 'ring' ? `Clic para colocar ${ringTemplate.name} (${ringAngle}°) · Pulsa R / Tab o [ ] para rotar` : 'Haz clic o arrastra en el lienzo para dibujar'}</div><div className="zoom-controls"><button onClick={() => setZoom((z) => Math.max(25, z - 10))}><Icon name="zoomOut" size={16}/></button><span><EditableNumber value={zoom} min={25} max={300} suffix="%" onChange={setZoom} /></span><button onClick={() => setZoom((z) => Math.min(300, z + 10))}><Icon name="zoomIn" size={16}/></button><button className="fit-btn" title="Encuadrar molécula en pantalla" onClick={fitToContent}>↗</button></div></div>
         <div className="bottom-strip"><div className="bottom-status"><span className="status-dot"/> Todos los cambios están guardados <span className="status-sep">·</span> {drawing.atoms.length} átomos <span className="status-sep">·</span> {drawing.bonds.length} enlaces</div><div className="bottom-keys"><kbd>V</kbd> Selección <kbd>Q</kbd> Lazo <kbd>E</kbd> Borrar <kbd>Ctrl+K</kbd> Importar <button className="cheatsheet-trigger" onClick={() => setCheatsheetOpen(true)} title="Abrir guía rápida de atajos (? o F1)">? Atajos</button></div></div>
       </section>
       <aside className={`rightbar ${panelOpen ? '' : 'panel-collapsed'}`}><div className="panel-heading"><div><span className="eyebrow">ANÁLISIS MOLECULAR</span><h2>Propiedades</h2></div><button className="dots-btn" aria-label={panelOpen ? 'Contraer propiedades' : 'Expandir propiedades'} title={panelOpen ? 'Contraer panel' : 'Expandir panel'} onClick={() => setPanelOpen((open) => !open)}>{panelOpen ? '›' : '‹'}</button></div>
