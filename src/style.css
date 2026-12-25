@@ -301,3 +301,10 @@
 .gp-angle-row input[type=number]{width:56px;height:26px;border:1px solid var(--line);border-radius:5px;background:var(--soft);color:var(--ink);padding:0 6px;font-size:11.5px;text-align:center}
 .gp-chips{display:flex;flex-wrap:wrap;gap:4px}
 .gp-chips button{height:23px;font-size:10.5px}
+
+/* Expandable Ring & Scaffold Library */
+.ring-library-box{margin-top:8px;padding-top:6px;border-top:1px dashed var(--line);display:grid;gap:7px}
+.ring-search-input{width:100%;height:28px;border:1px solid var(--line);border-radius:6px;background:var(--soft);color:var(--ink);padding:0 8px;font-size:11.5px}
+.ring-cat-title{font-size:9.5px;font-weight:700;letter-spacing:.7px;text-transform:uppercase;color:var(--muted);margin-bottom:3px}
+.custom-labels button.active-chip{background:var(--indigo-soft);border-color:#5d6ee5;color:#4f60d6;font-weight:700}
+.app.dark .custom-labels button.active-chip{background:#2c3356;border-color:#818cf8;color:#c7d2fe}

@@ -321,6 +321,153 @@ export const GROUP_DEFINITIONS: Record<string, {
   'Bpin': { label: 'Bpin', leftLabel: 'Bpin', formulaDelta: { B: 1, C: 6, H: 12, O: 2 }, smiles: 'B1OC(C)(C)C(C)(C)O1' },
 };
 
+export type RingLibraryItem = {
+  name: string;
+  category: 'Aromáticos / PAH' | 'Heterociclos' | 'Fusionados' | 'Azúcares y Ciclos';
+  smiles: string;
+};
+
+export const RING_LIBRARY: RingLibraryItem[] = [
+  // Aromáticos / PAH / Fotoquímica
+  { name: 'Naftaleno', category: 'Aromáticos / PAH', smiles: 'c1ccc2ccccc2c1' },
+  { name: 'Antraceno', category: 'Aromáticos / PAH', smiles: 'c1ccc2cc3ccccc3cc2c1' },
+  { name: 'Fenantreno', category: 'Aromáticos / PAH', smiles: 'c1ccc2c(c1)ccc3ccccc23' },
+  { name: 'Pireno', category: 'Aromáticos / PAH', smiles: 'c1cc2ccc3cccc4ccc(c1)c2c34' },
+  { name: 'Bifenilo', category: 'Aromáticos / PAH', smiles: 'c1ccc(cc1)c2ccccc2' },
+  { name: 'Fluoreno', category: 'Aromáticos / PAH', smiles: 'c1ccc2c(c1)Cc3ccccc23' },
+  { name: 'Carbazol', category: 'Aromáticos / PAH', smiles: 'c1ccc2c(c1)[nH]c3ccccc23' },
+  { name: 'BODIPY', category: 'Aromáticos / PAH', smiles: 'F[B-]1(F)n2cccc2c(c3ccc[n+]13)' },
+  // Heterociclos 5/6
+  { name: 'Piridina', category: 'Heterociclos', smiles: 'c1ccncc1' },
+  { name: 'Pirimidina', category: 'Heterociclos', smiles: 'c1cncnc1' },
+  { name: 'Pirazina', category: 'Heterociclos', smiles: 'c1cnccn1' },
+  { name: 'Pirrol', category: 'Heterociclos', smiles: 'c1cc[nH]c1' },
+  { name: 'Furano', category: 'Heterociclos', smiles: 'c1ccoc1' },
+  { name: 'Tiofeno', category: 'Heterociclos', smiles: 'c1ccsc1' },
+  { name: 'Imidazol', category: 'Heterociclos', smiles: 'c1c[nH]cn1' },
+  { name: 'Oxazol', category: 'Heterociclos', smiles: 'c1cocn1' },
+  { name: 'Tiazol', category: 'Heterociclos', smiles: 'c1cscn1' },
+  { name: '1,2,3-Triazol', category: 'Heterociclos', smiles: 'c1cn[nH]n1' },
+  { name: '4H-Pirano', category: 'Heterociclos', smiles: 'C1C=COC=C1' },
+  { name: '2H-Pirano', category: 'Heterociclos', smiles: 'C1=CC=COC1' },
+  { name: 'THF', category: 'Heterociclos', smiles: 'C1CCOC1' },
+  { name: 'Piperidina', category: 'Heterociclos', smiles: 'C1CCNCC1' },
+  { name: 'Morfolina', category: 'Heterociclos', smiles: 'C1COCCN1' },
+  // Fusionados / Fotoquímica
+  { name: 'Indol', category: 'Fusionados', smiles: 'c1ccc2[nH]ccc2c1' },
+  { name: 'Benzofurano', category: 'Fusionados', smiles: 'c1ccc2occc2c1' },
+  { name: 'Benzotiofeno', category: 'Fusionados', smiles: 'c1ccc2sccc2c1' },
+  { name: 'Benzimidazol', category: 'Fusionados', smiles: 'c1ccc2[nH]cnc2c1' },
+  { name: 'Quinolina', category: 'Fusionados', smiles: 'c1ccc2ncccc2c1' },
+  { name: 'Isoquinolina', category: 'Fusionados', smiles: 'c1ccc2cnccc2c1' },
+  { name: 'Purina', category: 'Fusionados', smiles: 'c1ncc2[nH]cnc2n1' },
+  { name: 'Cumarina', category: 'Fusionados', smiles: 'O=c1ccc2ccccc2o1' },
+  { name: 'Cromona', category: 'Fusionados', smiles: 'O=c1ccoc2ccccc12' },
+  { name: 'Flavona', category: 'Fusionados', smiles: 'O=c1cc(oc2ccccc12)c3ccccc3' },
+  { name: 'Xantona', category: 'Fusionados', smiles: 'O=c1c2ccccc2oc3ccccc13' },
+  { name: 'Acridina', category: 'Fusionados', smiles: 'c1ccc2nc3ccccc3cc2c1' },
+  // Azúcares y Ciclos saturados
+  { name: 'Cicloheptano', category: 'Azúcares y Ciclos', smiles: 'C1CCCCCC1' },
+  { name: 'Ciclooctano', category: 'Azúcares y Ciclos', smiles: 'C1CCCCCCC1' },
+  { name: 'Decalina', category: 'Azúcares y Ciclos', smiles: 'C1CCC2CCCCC2C1' },
+  { name: 'Norbornano', category: 'Azúcares y Ciclos', smiles: 'C1CC2CCC1C2' },
+  { name: 'Adamantano', category: 'Azúcares y Ciclos', smiles: 'C1C2CC3CC1CC(C2)C3' },
+  { name: 'D-Glucopiranosa', category: 'Azúcares y Ciclos', smiles: 'OC[C@H]1O[C@@H](O)[C@H](O)[C@@H](O)[C@@H]1O' },
+  { name: 'D-Ribofuranosa', category: 'Azúcares y Ciclos', smiles: 'OC[C@H]1O[C@@H](O)[C@H](O)[C@@H]1O' },
+  { name: 'Núcleo Esteroide', category: 'Azúcares y Ciclos', smiles: 'C1CCC2C(C1)CCC3C2CCC4CCCC34' },
+];
+
+const smilesTemplateCache = new Map<string, {
+  atoms: Array<{ dx: number; dy: number; element: string; charge?: number }>;
+  bonds: Array<[number, number, string]>;
+}>();
+
+/**
+ * Generates oriented, bond-length-normalized 2D atoms & bonds for any SMILES
+ * ring/scaffold template, centered at `center` and rotated by `angleDeg`.
+ */
+export function buildTemplateFromSmiles(
+  smiles: string,
+  center: { x: number; y: number },
+  bondLength = 54,
+  angleDeg = 0,
+): { atoms: Atom[]; bonds: Bond[] } | null {
+  try {
+    let cached = smilesTemplateCache.get(smiles);
+    if (!cached) {
+      const mol = OCL.Molecule.fromSmiles(smiles) as unknown as OclMolLike;
+      mol.inventCoordinates({ keepHydrogens: false, seed: 1 });
+      const count = mol.getAllAtoms();
+      const bCount = mol.getAllBonds();
+      if (count < 1) return null;
+
+      const rawPts = Array.from({ length: count }, (_, i) => ({
+        x: mol.getAtomX(i),
+        y: -mol.getAtomY(i),
+      }));
+      const rawBonds: Array<[number, number, number]> = [];
+      const lens: number[] = [];
+      for (let i = 0; i < bCount; i += 1) {
+        const a = mol.getBondAtom(0, i);
+        const b = mol.getBondAtom(1, i);
+        const order = mol.getBondOrder(i);
+        rawBonds.push([a, b, order]);
+        const d = Math.hypot(rawPts[b].x - rawPts[a].x, rawPts[b].y - rawPts[a].y);
+        if (d > 1e-4) lens.push(d);
+      }
+      const meanLen = lens.length ? lens.reduce((s, l) => s + l, 0) / lens.length : 1;
+      const cx = rawPts.reduce((s, p) => s + p.x, 0) / count;
+      const cy = rawPts.reduce((s, p) => s + p.y, 0) / count;
+      const kinds: Record<number, string> = { 1: 'single', 2: 'double', 3: 'triple', 4: 'aromatic' };
+      const used = new Set<number>();
+      const normBonds: Array<[number, number, string]> = rawBonds.map(([a, b, order]) => {
+        let kind = kinds[order] ?? 'single';
+        if (kind === 'aromatic') {
+          if (!used.has(a) && !used.has(b)) { kind = 'double'; used.add(a); used.add(b); }
+          else kind = 'single';
+        }
+        return [a, b, kind];
+      });
+      cached = {
+        atoms: rawPts.map((pt, i) => {
+          const charge = mol.getAtomCharge(i);
+          return {
+            dx: (pt.x - cx) / meanLen,
+            dy: (pt.y - cy) / meanLen,
+            element: mol.getAtomLabel(i) || 'C',
+            ...(charge ? { charge } : {}),
+          };
+        }),
+        bonds: normBonds,
+      };
+      smilesTemplateCache.set(smiles, cached);
+    }
+
+    const rad = (angleDeg * Math.PI) / 180;
+    const cos = Math.cos(rad), sin = Math.sin(rad);
+    const atoms: Atom[] = cached.atoms.map((a, i) => {
+      const sx = a.dx * bondLength;
+      const sy = a.dy * bondLength;
+      return {
+        id: `tpl_${i}_${Math.random().toString(36).slice(2, 6)}`,
+        x: center.x + sx * cos - sy * sin,
+        y: center.y + sx * sin + sy * cos,
+        element: a.element,
+        ...(a.charge ? { charge: a.charge } : {}),
+      };
+    });
+    const bonds: Bond[] = cached.bonds.map(([a, b, kind], i) => ({
+      id: `tplb_${i}_${Math.random().toString(36).slice(2, 6)}`,
+      a: atoms[a].id,
+      b: atoms[b].id,
+      kind,
+    }));
+    return { atoms, bonds };
+  } catch {
+    return null;
+  }
+}
+
 export function normalizeGroupKey(raw: string): string {
   const subToAscii: Record<string, string> = {
     '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4',

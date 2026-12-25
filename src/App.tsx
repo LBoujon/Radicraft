@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent as Re
 import * as OCL from 'openchemlib';
 import {
   type Atom, type Atom3D, type Bond, type DocumentStyle, type Drawing, type Note, type NoteKind,
-  GROUP_DEFINITIONS, buildExpandedGroupSubstructure, calcElementalAnalysis, calcPhysChemProperties,
+  GROUP_DEFINITIONS, RING_LIBRARY, buildExpandedGroupSubstructure, buildTemplateFromSmiles, calcElementalAnalysis, calcPhysChemProperties,
   coords3DToMolfile, detectImportKind, expandSuperatomsForEngine, exportCdxml, findBondRingCentroid,
   generateVectorPdf, getAtomDisplayInfo, getDecoratorOffset, normalizeGroupKey, parseCdxml, parseCifToMolfile,
   parseCompChemOutputTo3D, parsePdbToMolfile, parseSdfMulti, parseXyzToMolfile,
@@ -16,7 +16,7 @@ type Tool =
   | 'ring' | 'atom' | 'chain' | 'text' | 'arrow' | 'equilibrium' | 'retro'
   | 'hv_arrow' | 'nonrad_arrow' | 'dashed_arrow' | 'energy_level' | 'highlight_box'
   | 'curved' | 'fishhook' | 'plus' | 'bracket' | 'polymer' | 'erase' | 'cip';
-type RingTemplate = { name: string; n: number; el: string; aromatic?: boolean; fused?: boolean; special?: 'chair' | 'indole' | 'biphenyl' | 'anthracene' | 'quinoline' | 'coumarin' };
+type RingTemplate = { name: string; n: number; el: string; aromatic?: boolean; fused?: boolean; special?: 'chair' | 'indole' | 'biphenyl' | 'anthracene' | 'quinoline' | 'coumarin'; smiles?: string };
 type DocTab = { id: string; name: string; drawing: Drawing };
 
 const initialDrawing: Drawing = {
@@ -409,12 +409,14 @@ export default function App() {
     bonds: true,
     bondsMore: false,
     rings: true,
+    ringsMore: false,
     tools: true,
     atoms: true,
     groupsMore: false,
     reaction: false,
     excited: false,
   });
+  const [ringSearch, setRingSearch] = useState('');
   const toggleSection = (key: keyof typeof openSections) => setOpenSections((s) => ({ ...s, [key]: !s[key] }));
   const [editingNote, setEditingNote] = useState<Note | null>(null);
   const [renamingTab, setRenamingTab] = useState<{ id: string; value: string } | null>(null);
@@ -699,6 +701,12 @@ export default function App() {
     });
   };
   const makeRingGeometry = (template: RingTemplate, p: { x: number; y: number }, freePlace = false) => {
+    if (template.smiles) {
+      const centerPt = (!freePlace && gridMode === 'hex') ? snapToHexPoint(p, 'center', 30) : p;
+      const effLen = (!freePlace && gridMode === 'hex') ? BOND_LENGTH * (gridScale / 100) : BOND_LENGTH;
+      const totalAngle = ringAngle + (gridMode === 'hex' && !freePlace ? gridAngle : 0);
+      return buildTemplateFromSmiles(template.smiles, centerPt, effLen, totalAngle) ?? { atoms: [], bonds: [] };
+    }
     if (template.special === 'chair') {
       const chairPts = [
         { x: p.x - 58, y: p.y + 8 },
@@ -2356,7 +2364,37 @@ export default function App() {
           </div>
           <div className="tool-group ring-group">
             <button className="group-toggle" onClick={() => toggleSection('rings')}><span>ANILLOS</span><span className="chev">{openSections.rings ? '▾' : '▸'}</span></button>
-            {openSections.rings && <><div className="ring-grid"><button className={`ring-tool ${tool === 'ring' && ringTemplate.name === 'Benceno' ? 'active' : ''}`} title="Benceno y plantillas (A)" onClick={() => { setRingTemplate(ringTemplates[0]); setTool('ring'); setRingMenuOpen((open) => !open); }}><Icon name="ring"/><span>⌄</span></button><button className={`ring-tool ${tool === 'ring' && ringTemplate.name === 'Ciclohexano' ? 'active' : ''}`} title="Ciclohexano (6)" onClick={() => { setRingTemplate(ringTemplates[1]); setTool('ring'); setRingMenuOpen(false); }}><svg viewBox="0 0 30 30">{polygon(15, 15, 6, 11).map((p, i, arr) => <line key={i} x1={p.x} y1={p.y} x2={arr[(i + 1) % arr.length].x} y2={arr[(i + 1) % arr.length].y} stroke="currentColor" strokeWidth="1.5"/>)}</svg><span>6</span></button>{[5, 4, 3].map((n) => <button className={`ring-tool ${tool === 'ring' && ringTemplate.n === n && !ringTemplate.aromatic && !ringTemplate.fused ? 'active' : ''}`} key={n} title={`Cicloalcano de ${n} miembros`} onClick={() => { setRingTemplate({ name: `Ciclo ${n}`, n, el: 'cyclo', aromatic: false }); setTool('ring'); setRingMenuOpen(false); }}><svg viewBox="0 0 30 30">{polygon(15, 15, n, 11).map((p, i, arr) => <line key={i} x1={p.x} y1={p.y} x2={arr[(i + 1) % arr.length].x} y2={arr[(i + 1) % arr.length].y} stroke="currentColor" strokeWidth="1.5"/>)}</svg><span>{n}</span></button>)}</div>{ringMenuOpen && <div className="ring-popover">{templates.map((item) => <button className={tool === 'ring' && ringTemplate.name === item.name ? 'active' : ''} key={item.name} onClick={() => { setRingTemplate(item); setTool('ring'); setRingMenuOpen(false); }}>{item.name}</button>)}</div>}</>}
+            {openSections.rings && <>
+              <div className="ring-grid"><button className={`ring-tool ${tool === 'ring' && ringTemplate.name === 'Benceno' ? 'active' : ''}`} title="Benceno y plantillas (A)" onClick={() => { setRingTemplate(ringTemplates[0]); setTool('ring'); setRingMenuOpen((open) => !open); }}><Icon name="ring"/><span>⌄</span></button><button className={`ring-tool ${tool === 'ring' && ringTemplate.name === 'Ciclohexano' ? 'active' : ''}`} title="Ciclohexano (6)" onClick={() => { setRingTemplate(ringTemplates[1]); setTool('ring'); setRingMenuOpen(false); }}><svg viewBox="0 0 30 30">{polygon(15, 15, 6, 11).map((p, i, arr) => <line key={i} x1={p.x} y1={p.y} x2={arr[(i + 1) % arr.length].x} y2={arr[(i + 1) % arr.length].y} stroke="currentColor" strokeWidth="1.5"/>)}</svg><span>6</span></button>{[5, 4, 3].map((n) => <button className={`ring-tool ${tool === 'ring' && ringTemplate.n === n && !ringTemplate.aromatic && !ringTemplate.fused && !ringTemplate.smiles ? 'active' : ''}`} key={n} title={`Cicloalcano de ${n} miembros`} onClick={() => { setRingTemplate({ name: `Ciclo ${n}`, n, el: 'cyclo', aromatic: false }); setTool('ring'); setRingMenuOpen(false); }}><svg viewBox="0 0 30 30">{polygon(15, 15, n, 11).map((p, i, arr) => <line key={i} x1={p.x} y1={p.y} x2={arr[(i + 1) % arr.length].x} y2={arr[(i + 1) % arr.length].y} stroke="currentColor" strokeWidth="1.5"/>)}</svg><span>{n}</span></button>)}</div>
+              {ringMenuOpen && <div className="ring-popover">{templates.map((item) => <button className={tool === 'ring' && ringTemplate.name === item.name ? 'active' : ''} key={item.name} onClick={() => { setRingTemplate(item); setTool('ring'); setRingMenuOpen(false); }}>{item.name}</button>)}</div>}
+              {openSections.ringsMore && <div className="ring-library-box">
+                <input className="ring-search-input" value={ringSearch} onChange={(e) => setRingSearch(e.target.value)} placeholder="Filtrar: antraceno, pirano, azúcar…"/>
+                {(['Aromáticos / PAH', 'Heterociclos', 'Fusionados', 'Azúcares y Ciclos'] as const).map((cat) => {
+                  const q = ringSearch.trim().toLowerCase();
+                  const items = [
+                    ...(cat === 'Azúcares y Ciclos' ? [{ name: 'Ciclohexano (silla)', category: cat, smiles: '' }] : []),
+                    ...RING_LIBRARY.filter((r) => r.category === cat),
+                  ].filter((r) => !q || r.name.toLowerCase().includes(q));
+                  if (!items.length) return null;
+                  return (
+                    <div key={cat} className="ring-cat">
+                      <div className="ring-cat-title">{cat}</div>
+                      <div className="custom-labels">
+                        {items.map((item) => (
+                          <button key={item.name} className={tool === 'ring' && ringTemplate.name === item.name ? 'active-chip' : ''} onClick={() => {
+                            if (item.name === 'Ciclohexano (silla)') setRingTemplate(ringTemplates[2]);
+                            else setRingTemplate({ name: item.name, n: 6, el: '', smiles: item.smiles });
+                            setTool('ring');
+                            setRingMenuOpen(false);
+                          }}>{item.name}</button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>}
+              <button className="section-more-btn" onClick={() => toggleSection('ringsMore')}>{openSections.ringsMore ? '− Menos anillos' : `+ Más anillos y azúcares (${RING_LIBRARY.length + 1})`}</button>
+            </>}
           </div>
           <div className="tool-group">
             <button className="group-toggle" onClick={() => toggleSection('tools')}><span>HERRAMIENTAS</span><span className="chev">{openSections.tools ? '▾' : '▸'}</span></button>
