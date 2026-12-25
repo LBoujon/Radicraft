@@ -13,7 +13,7 @@
   <a href="./README.es.md">Leer en Español</a> · <a href="https://lboujon.github.io/radicraft/">Open Web App</a>
 </p>
 
-**Radicraft** is a fast, open-source chemical drawing and computational chemistry desktop and web app built to feel lightweight, intuitive, and publication-ready — without paywalls, accounts, or bloated toolbars.
+**Radicraft** is a 2D chemical editor and computational chemistry workspace that runs 100% locally—in your browser or as a native app on Linux and Windows. No accounts, no subscriptions, no cloud lock-in.
 
 ---
 
