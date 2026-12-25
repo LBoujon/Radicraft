@@ -27,6 +27,18 @@ function createWindow() {
     shell.openExternal(url);
     return { action: 'deny' };
   });
+
+  // Allow Ctrl+/Ctrl-/Ctrl+0 UI zoom in desktop app (especially useful on HiDPI Linux screens)
+  win.webContents.on('before-input-event', (event, input) => {
+    if (!input.control && !input.meta) return;
+    if (input.key === '+' || input.key === '=') {
+      win.webContents.setZoomFactor(Math.min(2, +(win.webContents.getZoomFactor() + 0.1).toFixed(2)));
+      event.preventDefault();
+    } else if (input.key === '-') {
+      win.webContents.setZoomFactor(Math.max(0.7, +(win.webContents.getZoomFactor() - 0.1).toFixed(2)));
+      event.preventDefault();
+    }
+  });
 }
 
 app.whenReady().then(() => {

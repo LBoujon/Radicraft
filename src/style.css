@@ -222,3 +222,66 @@
 .app.dark .canvas-quickbar button{color:var(--ink-2)}
 .app.dark .canvas-quickbar button:hover:not(:disabled){color:#fff}
 .app.dark .canvas-quickbar button.active{color:#a5b4fc;background:#2c3356}
+
+/* Comfortable, legible native-desktop UI typography across Linux/Windows & web */
+:root{font-size:15px}
+.leftbar{width:252px}
+.rightbar{width:328px}
+.topbar{height:70px;min-height:70px;padding:0 20px}
+.brand strong{font-size:20px}
+.brand small{font-size:9.5px}
+.doc-title{font-size:14px}
+.saved{font-size:12.5px}
+.top-command{font-size:13px;height:35px;padding:0 10px}
+.outline-btn,.primary-btn{font-size:13px;height:36px}
+.export-menu{min-width:190px}
+.export-menu button{font-size:13px;height:35px}
+.group-title,.group-toggle,.eyebrow,.field-label{font-size:11.5px}
+.element-button{font-size:13.5px;height:35px}
+.custom-labels button{font-size:12.5px;padding:5px 8px}
+.section-more-btn{font-size:11.5px;padding:5px 4px}
+.jablonski-btn{font-size:12.5px;height:33px}
+.doc-tab{font-size:12.5px;height:30px;padding:0 11px}
+.subtle-btn{font-size:12.5px;height:32px}
+.canvas-hint{font-size:12px}
+.zoom-controls span{font-size:12.5px}
+.bottom-strip{font-size:12px;height:36px;min-height:36px}
+.kbd-tip,.online,.engine-note{font-size:11.5px}
+.kbd-tip kbd,.bottom-keys kbd,.cheatsheet-trigger{font-size:11.5px;height:24px}
+.molecule-card-top strong{font-size:14.5px}
+.molecule-card-top span{font-size:12px}
+.formula{font-size:25px}
+.formula-caption{font-size:11px}
+.stat-card>span{font-size:12px}
+.stat-card strong{font-size:16px}
+.stat-card small{font-size:11.5px}
+.copy{font-size:12px}
+.code-box{font-size:12.5px;line-height:1.5}
+.physchem-pill span{font-size:11px}
+.physchem-pill strong{font-size:14px}
+.export-grid button{font-size:12px;height:33px}
+.quick-buttons button,.delete-selected,.expand-btn{font-size:12px;height:32px}
+.swatch-row{font-size:12px}
+.analysis-empty strong{font-size:14px}
+.analysis-empty p{font-size:12.5px}
+.dialog-label,.file-drop,.style-panel label,.style-panel select{font-size:12.5px}
+.dialog textarea,.text-input{font-size:13.5px}
+.ring-popover{width:195px}
+.ring-popover button{font-size:13px;height:33px}
+.style-selector>button:first-child,.style-customize,.paper-label{font-size:12px}
+.style-menu strong{font-size:13px}
+.style-menu small{font-size:11px}
+.cs-section h3{font-size:12.5px}
+.cs-row{font-size:12.5px;padding:6px 0}
+.cs-row kbd{font-size:11.5px}
+.cc-grid label,.note-edit-grid label{font-size:12.5px}
+.cc-grid select,.cc-grid input[type=number],.note-edit-grid input[type=number]{font-size:13px;height:34px}
+.cc-tabs button,.import-mode-row button{font-size:13px;height:35px}
+.toast{font-size:13.5px}
+
+/* Configurable UI Scale (persisted in localStorage, leaves SVG canvas coordinates untouched) */
+.topbar,.leftbar,.rightbar,.canvas-toolbar,.bottom-strip,.dialog,.toast{zoom:var(--ui-scale, 1)}
+.ui-scale-btn{font-size:12px;font-weight:700;letter-spacing:-.3px}
+.ui-scale-menu{min-width:150px}
+.ui-scale-menu button.active-scale{background:var(--indigo-soft);color:#4f60d6;font-weight:700}
+.app.dark .ui-scale-menu button.active-scale{background:#2c3356;color:#c7d2fe}
