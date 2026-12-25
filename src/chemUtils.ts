@@ -79,6 +79,7 @@ export type DocumentStyle = {
   doubleGap: number;
   cpk: boolean;
   darkCanvas: boolean;
+  canvasBg?: string;
   transparent: boolean;
   pngResolution: 1 | 300 | 600;
   showMethyl: boolean;
@@ -1329,8 +1330,9 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
   const ty = (y: number) => (H - (y - minY) * scale).toFixed(2);
 
   const ops: string[] = [];
-  if (style.darkCanvas && !style.transparent) {
-    ops.push(`${hexToRgbPdf('#20222c')} rg 0 0 ${W.toFixed(2)} ${H.toFixed(2)} re f`);
+  if (!style.transparent && (style.canvasBg || style.darkCanvas)) {
+    const bgHex = style.canvasBg || '#20222c';
+    ops.push(`${hexToRgbPdf(bgHex)} rg 0 0 ${W.toFixed(2)} ${H.toFixed(2)} re f`);
   }
   const strokeHex = style.darkCanvas ? '#e8edf5' : '#000000';
   const defaultWidth = (style.bondWidth * scale).toFixed(2);

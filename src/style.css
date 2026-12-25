@@ -345,3 +345,19 @@
 .ring-cat-toggle:hover{background:var(--soft);color:#4f60d6}
 .app.dark .ring-cat-toggle:hover{color:#c7d2fe}
 .ring-cat-toggle small{font-size:11px;font-weight:500;color:var(--muted);opacity:.85}
+
+/* Enlarged Personalizar estilo panel */
+.style-panel{top:28px;left:0;width:350px;max-height:calc(100vh - 165px);overflow-y:auto;padding:16px 18px;border-radius:12px;gap:11px;box-shadow:0 16px 40px #171e3030}
+.style-panel label{gap:6px;font-size:12.5px;color:var(--ink)}
+.style-panel select{height:32px;padding:0 9px;border-radius:6px;font-size:12.5px}
+.style-panel .check-row{gap:8px;font-size:12.5px;cursor:pointer}
+.style-panel .check-row input[type=checkbox]{width:15px;height:15px;accent-color:#5d6ee5}
+.sp-head{display:flex;align-items:center;justify-content:space-between;padding-bottom:6px;border-bottom:1px solid var(--line);font-size:12px;font-weight:700;letter-spacing:.8px;color:var(--muted)}
+.sp-head button{width:26px;height:26px;border:0;border-radius:6px;background:var(--soft);color:var(--muted);font-size:16px;display:grid;place-items:center}
+.sp-head button:hover{color:var(--ink);background:var(--line)}
+.sp-section{padding:6px 0;border-top:1px dashed var(--line);border-bottom:1px dashed var(--line)}
+.sp-section .swatch-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--ink)}
+.sp-section .swatches{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
+.sp-section .swatch-dot{width:20px;height:20px;border-radius:50%;border:1px solid var(--line)}
+.sp-actions{display:flex;justify-content:flex-end;gap:8px;padding-top:8px;border-top:1px solid var(--line)}
+.sp-actions button{height:32px;padding:0 12px;font-size:12px}
