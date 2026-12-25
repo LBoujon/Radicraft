@@ -211,3 +211,14 @@
 .partial-charge{font:700 13px 'DM Sans',sans-serif;stroke-width:3.5px}
 .excited-star{font:800 18px 'DM Sans',sans-serif;stroke-width:3.5px}
 .iupac-actions{display:inline-flex;align-items:center;gap:8px}
+
+/* Floating canvas quickbar (Undo/Redo, Flip V, Grid toggle, Fit, Clear) */
+.canvas-quickbar{position:absolute;left:16px;bottom:13px;height:32px;border:1px solid var(--line);border-radius:7px;background:var(--side);box-shadow:0 2px 7px #2631450d;display:flex;align-items:center;padding:0 3px;gap:1px;z-index:6}
+.canvas-quickbar button{width:28px;height:26px;border:0;border-radius:5px;background:transparent;color:#687282;display:grid;place-items:center;font-size:13px}
+.canvas-quickbar button:hover:not(:disabled){background:var(--soft);color:var(--ink)}
+.canvas-quickbar button.active{color:#5869df;background:var(--indigo-soft)}
+.canvas-quickbar button:disabled,.icon-btn:disabled{opacity:.35;cursor:default}
+.canvas-quickbar .qb-sep{width:1px;height:16px;background:var(--line);margin:0 3px}
+.app.dark .canvas-quickbar button{color:var(--ink-2)}
+.app.dark .canvas-quickbar button:hover:not(:disabled){color:#fff}
+.app.dark .canvas-quickbar button.active{color:#a5b4fc;background:#2c3356}

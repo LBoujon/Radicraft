@@ -228,7 +228,7 @@ export function getAtomDisplayInfo(
     if (grp) {
       return { text: hOnLeft && grp.leftLabel ? grp.leftLabel : grp.label, hidden: false, implicitH: 0, hOnLeft };
     }
-    return { text: atom.element, hidden: false, implicitH: 0, hOnLeft: false };
+    return { text: atom.element, hidden: false, implicitH: 0, hOnLeft };
   }
 
   // Standard valence calculation
@@ -998,7 +998,7 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
   const labelPad = (atom: Atom) => {
     const info = displayCache.get(atom.id);
     if (!info || info.hidden) return 0;
-    return Math.max(9, Math.min(26, info.text.length * 5.8 + 4));
+    return Math.max(9, style.labelSize * 0.62);
   };
 
   // 1. Highlight halos behind atoms
@@ -1073,7 +1073,7 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
     .replace(/[()\\]/g, (c) => `\\${c}`)
     .replace(/[^\x20-\x7E]/g, '');
 
-  const pushFormattedText = (raw: string, cxPx: number, cyPx: number, sizePt: number, fillHex: string, align: 'center' | 'left' = 'center') => {
+  const pushFormattedText = (raw: string, cxPx: number, cyPx: number, sizePt: number, fillHex: string, align: 'center' | 'left' | 'right' = 'center') => {
     const subMap: Record<string, string> = { '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4', '₅': '5', '₆': '6', '₇': '7', '₈': '8', '₉': '9' };
     const segments: Array<{ txt: string; sub: boolean }> = [];
     let cur = '';
@@ -1091,7 +1091,8 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
     if (cur) segments.push({ txt: cur, sub: curSub });
 
     const totalW = segments.reduce((sum, s) => sum + pdfEscape(s.txt).length * (s.sub ? sizePt * 0.42 : sizePt * 0.56), 0);
-    let xPt = (cxPx - minX) * scale - (align === 'center' ? totalW / 2 : 0);
+    const anchorShift = sizePt * 0.32;
+    let xPt = (cxPx - minX) * scale - (align === 'center' ? totalW / 2 : align === 'right' ? totalW - anchorShift : anchorShift);
     const baseY = H - (cyPx - minY) * scale - sizePt * 0.34;
 
     for (const seg of segments) {
@@ -1109,7 +1110,8 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
     const info = displayCache.get(atom.id);
     if (info && !info.hidden) {
       const fillHex = atom.color ?? ((style.cpk || cpkMode) ? (CPK_COLORS[atom.element] ?? strokeHex) : strokeHex);
-      pushFormattedText(info.text, atom.x, atom.y, fontSize, fillHex, 'center');
+      const atomAlign = info.text.length <= 1 ? 'center' : info.hOnLeft ? 'right' : 'left';
+      pushFormattedText(info.text, atom.x, atom.y, fontSize, fillHex, atomAlign);
     }
     const dec = getDecoratorOffset(atom, drawing.bonds, atomMap, info?.text ?? '');
     if (atom.charge) {
