@@ -12,8 +12,8 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "desktop:dev": "RADICRAFT_DEV_URL=http://localhost:5173 electron .",
-    "desktop:build:linux": "npm run build && electron-builder --linux AppImage deb",
-    "desktop:build:win": "npm run build && electron-builder --win nsis portable"
+    "desktop:build:linux": "npm run build && electron-builder --linux AppImage deb --publish never",
+    "desktop:build:win": "npm run build && electron-builder --win nsis portable --publish never"
   },
   "build": {
     "appId": "org.radicraft.studio",
