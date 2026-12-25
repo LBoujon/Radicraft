@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getCachedLatexSvg, renderLatexToSvgAsync, type LatexSvgResult } from './latexSvg';
 import { ColorPickerRow } from './ColorPickerRow';
+import { EditableNumber } from './EditableNumber';
 
 type Swatch = { label: string; value: string };
 
@@ -147,8 +148,8 @@ export function LatexModal({ initialTex, initialSize, initialColor, swatches, is
 
         <div className="latex-controls">
           <label className="gp-field" style={{ marginTop: 10 }}>
-            <span>Tamaño: <strong>{fontSize} px</strong></span>
-            <input type="range" min={12} max={40} step={1} value={fontSize} onChange={(e) => setFontSize(Number(e.target.value))} />
+            <span>Tamaño: <EditableNumber value={fontSize} min={8} max={72} suffix=" px" onChange={setFontSize} /></span>
+            <input type="range" min={12} max={40} step={1} value={Math.min(40, Math.max(12, fontSize))} onChange={(e) => setFontSize(Number(e.target.value))} />
           </label>
           <ColorPickerRow label="Color" swatches={swatches} value={color} onChange={setColor} />
         </div>
