@@ -7,4 +7,14 @@ export default defineConfig({
   optimizeDeps: {
     exclude: ['openchemlib'],
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          openchemlib: ['openchemlib'],
+          react: ['react', 'react-dom'],
+        },
+      },
+    },
+  },
 });

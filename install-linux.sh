@@ -29,8 +29,7 @@ cp "$APP_DIR/public/favicon.svg" "$ICON_DIR/chemraw.svg"
 
 cat > "$BIN_DIR/chemraw" <<EOF
 #!/usr/bin/env bash
-cd "$APP_DIR"
-exec npx electron . "\$@"
+exec "$APP_DIR/node_modules/.bin/electron" "$APP_DIR" "\$@"
 EOF
 chmod +x "$BIN_DIR/chemraw"
 
