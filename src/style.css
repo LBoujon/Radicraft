@@ -417,3 +417,8 @@
 .app.dark .calc-busy-bar button:hover{color:#f87171}
 .calc-spinner{width:15px;height:15px;border:2.5px solid var(--line);border-top-color:#5d6ee5;border-radius:50%;animation:chemraw-spin .75s linear infinite;flex:none}
 @keyframes chemraw-spin{to{transform:rotate(360deg)}}
+
+/* Stereochemical Isomer Detector Card in right panel */
+.isomer-card{padding:11px 13px;border:1.5px solid #6366f1;border-radius:10px;background:var(--soft);display:grid;gap:4px;margin-bottom:12px}
+.isomer-card strong{font-size:15px;font-weight:800}
+.isomer-card p{margin:0;font-size:12px;line-height:1.4;color:var(--muted)}

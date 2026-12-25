@@ -38,7 +38,12 @@ export type NoteKind =
   | 'curved'
   | 'fishhook'
   | 'highlight_box'
-  | 'energy_level';
+  | 'energy_level'
+  | 'lone_pair'
+  | 'radical'
+  | 'orbital_p'
+  | 'orbital_sp3'
+  | 'orbital_s';
 
 export type Note = {
   id: string;
@@ -53,6 +58,7 @@ export type Note = {
   cy?: number;
   length?: number;
   angle?: number; // degrees
+  size?: number; // orbital / lone pair size in px
   width?: number;
   height?: number;
   color?: string;

@@ -16,12 +16,14 @@ import { TextModal, renderRichTextSpans } from './TextModal';
 import { EditableNumber } from './EditableNumber';
 import { SettingsModal, type ThemeMode } from './SettingsModal';
 import { getCachedLatexSvg, renderLatexToSvgAsync } from './latexSvg';
+import { detectIsomerRelation } from './isomerDetector';
 
 type Tool =
   | 'select' | 'lasso' | 'pan' | 'bond' | 'double' | 'triple' | 'wedge' | 'hash' | 'wavy' | 'aromatic'
   | 'ring' | 'atom' | 'chain' | 'text' | 'latex' | 'arrow' | 'equilibrium' | 'retro'
   | 'hv_arrow' | 'nonrad_arrow' | 'dashed_arrow' | 'energy_level' | 'highlight_box'
-  | 'curved' | 'fishhook' | 'plus' | 'bracket' | 'polymer' | 'erase' | 'cip';
+  | 'curved' | 'fishhook' | 'plus' | 'bracket' | 'polymer' | 'erase' | 'cip'
+  | 'mirror' | 'lone_pair' | 'radical' | 'orbital_p' | 'orbital_sp3' | 'orbital_s';
 type RingTemplate = { name: string; n: number; el: string; aromatic?: boolean; fused?: boolean; special?: 'chair' | 'indole' | 'biphenyl' | 'anthracene' | 'quinoline' | 'coumarin'; smiles?: string };
 type DocTab = { id: string; name: string; drawing: Drawing };
 
@@ -169,6 +171,12 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
     dashed_arrow: <><path d="M3 12h16" strokeDasharray="3 3"/><path d="m16 7 5 5-5 5"/></>,
     energy_level: <><path d="M4 16h16M4 8h16" strokeWidth="2.2"/><path d="M12 16V9m-2 2 2-2 2 2" strokeWidth="1.4"/></>,
     highlight_box: <><rect x="4" y="6" width="16" height="12" rx="3" strokeDasharray="3 2"/></>,
+    mirror: <><line x1="12" y1="3" x2="12" y2="21" strokeDasharray="3 2.5"/><path d="M9 8 4 12l5 4z"/><path d="M15 8l5 4-5 4z" opacity=".55"/></>,
+    lone_pair: <><circle cx="8" cy="12" r="2.2" fill="currentColor" stroke="none"/><circle cx="16" cy="12" r="2.2" fill="currentColor" stroke="none"/></>,
+    radical: <circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none"/>,
+    orbital_p: <><path d="M12 12c-4.5-3.5-4.5-9 0-9s4.5 5.5 0 9z" fill="currentColor" fillOpacity=".3"/><path d="M12 12c-4.5 3.5-4.5 9 0 9s4.5-5.5 0-9z" fill="none"/></>,
+    orbital_sp3: <><path d="M12 16c-5-4-5-11 0-11s5 7 0 11z" fill="currentColor" fillOpacity=".2"/><path d="M12 16c-2 2-2 4 0 4s2-2 0-4z" fill="none"/></>,
+    orbital_s: <circle cx="12" cy="12" r="7" fill="currentColor" fillOpacity=".15"/>,
     equilibrium: <><path d="M3 8h18l-5-4M21 16H3l5 4"/><path d="m16 12 5 4-5 4M8 12 3 8l5-4"/></>,
     retro: <><path d="M21 12H3m6-6-6 6 6 6"/><path d="M13 7h7M13 17h7"/></>,
     resonance: <><path d="M3 12h18M16 7l5 5-5 5M8 17l-5-5 5-5"/></>,
@@ -370,6 +378,8 @@ const DEFAULT_OPEN_SECTIONS = {
   groupsMore: false,
   reaction: false,
   excited: false,
+  stereo: false,
+  orbitals: false,
 };
 
 type StoredUserPrefs = {
@@ -560,6 +570,8 @@ export default function App() {
   const [inlineLabel, setInlineLabel] = useState<{ atomId: string; value: string } | null>(null);
   const [chainStart, setChainStart] = useState<{ x: number; y: number } | null>(null);
   const [chainEnd, setChainEnd] = useState<{ x: number; y: number } | null>(null);
+  const [mirrorStart, setMirrorStart] = useState<{ x: number; y: number } | null>(null);
+  const [mirrorEnd, setMirrorEnd] = useState<{ x: number; y: number } | null>(null);
   const [chainCisIndices, setChainCisIndices] = useState<number[]>([]);
   const [chainLockedBaseAngle, setChainLockedBaseAngle] = useState<number | null>(null);
   const [chainFlip, setChainFlip] = useState<1 | -1>(1);
@@ -733,6 +745,41 @@ export default function App() {
     return count;
   }, [drawing.atoms, drawing.bonds]);
   const showMolecularAnalysis = selectionAtoms.length > 0 || moleculeComponentCount === 1;
+
+  // Automatic stereochemical isomer detector when 2 molecules are selected (or 2 exist on canvas)
+  const isomerRelation = useMemo(() => {
+    const scopeAtoms = selectionAtoms.length > 0 ? selectionAtoms : drawing.atoms;
+    if (scopeAtoms.length < 2) return null;
+    const scopeIds = new Set(scopeAtoms.map((a) => a.id));
+    const scopeBonds = drawing.bonds.filter((b) => scopeIds.has(b.a) && scopeIds.has(b.b));
+    const adj = new Map<string, string[]>();
+    scopeAtoms.forEach((a) => adj.set(a.id, []));
+    scopeBonds.forEach((b) => {
+      adj.get(b.a)?.push(b.b);
+      adj.get(b.b)?.push(b.a);
+    });
+    const visited = new Set<string>();
+    const comps: Drawing[] = [];
+    for (const a of scopeAtoms) {
+      if (visited.has(a.id)) continue;
+      const queue = [a.id];
+      visited.add(a.id);
+      const compIds = new Set<string>([a.id]);
+      while (queue.length) {
+        const cur = queue.pop()!;
+        for (const nb of adj.get(cur) ?? []) {
+          if (!visited.has(nb)) { visited.add(nb); compIds.add(nb); queue.push(nb); }
+        }
+      }
+      comps.push({
+        atoms: scopeAtoms.filter((at) => compIds.has(at.id)),
+        bonds: scopeBonds.filter((bn) => compIds.has(bn.a) && compIds.has(bn.b)),
+        notes: [],
+      });
+    }
+    if (comps.length !== 2) return null;
+    return detectIsomerRelation(comps[0], comps[1]);
+  }, [selectionAtoms, drawing.atoms, drawing.bonds]);
 
   // Automatic IUPAC name lookup (PubChem -> NCI Cactus fallback) with debounce & in-memory cache
   useEffect(() => {
@@ -1157,11 +1204,63 @@ export default function App() {
     commit({ ...drawing, atoms: target ? drawing.atoms : [...drawing.atoms, atom], bonds: [...drawing.bonds, { id: id(), a: a.id, b: atom.id, kind }] });
     setSelected([atom.id]); setBondStart(null);
   };
+  const reflectPointAcrossLine = (pt: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }) => {
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq < 1e-6) return { x: 2 * a.x - pt.x, y: pt.y };
+    const t = ((pt.x - a.x) * dx + (pt.y - a.y) * dy) / lenSq;
+    const px = a.x + t * dx, py = a.y + t * dy;
+    return { x: 2 * px - pt.x, y: 2 * py - pt.y };
+  };
   const onCanvasClick = (event: ReactMouseEvent<SVGSVGElement>) => {
     if (movedPointer.current) { movedPointer.current = false; return; }
     if (drag || marquee) return;
     const p = point(event); const hit = nearestAtom(p);
     if (tool === 'select' || tool === 'lasso') { if (!hit) setSelected([]); return; }
+    if (tool === 'mirror') {
+      if (!mirrorStart) {
+        setMirrorStart(p);
+        setMirrorEnd({ x: p.x, y: p.y + 80 });
+        setNotice('Mueve el cursor para orientar el plano espejo y haz 2º clic para reflejar (Shift: eje recto)');
+        return;
+      }
+      const rawEnd = mirrorEnd ?? p;
+      const srcAtoms = selected.some((sid) => atomMap.has(sid))
+        ? drawing.atoms.filter((a) => selected.includes(a.id))
+        : drawing.atoms;
+      if (!srcAtoms.length) { setMirrorStart(null); setMirrorEnd(null); return; }
+      const srcIds = new Set(srcAtoms.map((a) => a.id));
+      const srcBonds = drawing.bonds.filter((b) => srcIds.has(b.a) && srcIds.has(b.b));
+      const idMap = new Map<string, string>();
+      // Reflect (x, y) across the mirror plane perpendicular to screen; KEEP wedge/hash => true 3D enantiomer!
+      const newAtoms: Atom[] = srcAtoms.map((a) => {
+        const nid = id();
+        idMap.set(a.id, nid);
+        const rp = reflectPointAcrossLine(a, mirrorStart, rawEnd);
+        return { ...a, id: nid, x: rp.x, y: rp.y };
+      });
+      const newBonds: Bond[] = srcBonds.map((b) => ({ ...b, id: id(), a: idMap.get(b.a)!, b: idMap.get(b.b)! }));
+      commit({ ...drawing, atoms: [...drawing.atoms, ...newAtoms], bonds: [...drawing.bonds, ...newBonds] });
+      setSelected(newAtoms.map((a) => a.id));
+      setMirrorStart(null);
+      setMirrorEnd(null);
+      setNotice('Imagen especular creada (wedge/hash preservados para invertir R/S)');
+      return;
+    }
+    if (['lone_pair', 'radical', 'orbital_p', 'orbital_sp3', 'orbital_s'].includes(tool)) {
+      const kind = tool as NoteKind;
+      const newNote: Note = {
+        id: id(),
+        x: p.x,
+        y: p.y,
+        kind,
+        angle: 0,
+        size: kind === 'lone_pair' ? 10 : kind === 'radical' ? 4 : 26,
+      };
+      commit({ ...drawing, notes: [...drawing.notes, newNote] });
+      setSelected([newNote.id]);
+      return;
+    }
     if (tool === 'chain') return;
     if (tool === 'erase') return;
     if (tool === 'ring') return;
@@ -1370,6 +1469,18 @@ export default function App() {
       return;
     }
     const p = point(event);
+    if (tool === 'mirror' && mirrorStart) {
+      if (event.shiftKey) {
+        const dx = p.x - mirrorStart.x, dy = p.y - mirrorStart.y;
+        const step = Math.PI / 4;
+        const ang = Math.round(Math.atan2(dy, dx) / step) * step;
+        const len = Math.hypot(dx, dy) || 80;
+        setMirrorEnd({ x: mirrorStart.x + Math.cos(ang) * len, y: mirrorStart.y + Math.sin(ang) * len });
+      } else {
+        setMirrorEnd(p);
+      }
+      return;
+    }
     if (scaleDragRef.current) {
       const sd = scaleDragRef.current;
       const curDist = Math.max(8, Math.hypot(p.x - sd.cx, p.y - sd.cy));
@@ -2590,7 +2701,7 @@ export default function App() {
     if ((event.ctrlKey || event.metaKey) && event.key === '0') {
       event.preventDefault(); setPan({ x: 0, y: 0 }); setZoom(100); return;
     }
-    if (event.key === 'Escape') { setSelected([]); setTool('select'); setRingMenuOpen(false); setInlineLabel(null); setEditingNote(null); setQuickImportOpen(false); setCheatsheetOpen(false); setRotationDialog(null); setScaleDialogOpen(false); setLatexModal(null); setTextModal(null); setChainStart(null); setChainEnd(null); setChainCisIndices([]); setChainLockedBaseAngle(null); return; }
+    if (event.key === 'Escape') { setSelected([]); setTool('select'); setRingMenuOpen(false); setInlineLabel(null); setEditingNote(null); setQuickImportOpen(false); setCheatsheetOpen(false); setRotationDialog(null); setScaleDialogOpen(false); setLatexModal(null); setTextModal(null); setChainStart(null); setChainEnd(null); setChainCisIndices([]); setChainLockedBaseAngle(null); setMirrorStart(null); setMirrorEnd(null); return; }
     if (event.key === 'Enter' && hovered) {
       const atom = atomMap.get(hovered);
       if (atom) { setInlineLabel({ atomId: atom.id, value: atom.element === 'C' ? '' : atom.element }); return; }
@@ -2907,6 +3018,27 @@ export default function App() {
             <button className="group-toggle" onClick={() => toggleSection('excited')}><span>ESTADOS EXCITADOS</span><span className="chev">{openSections.excited ? '▾' : '▸'}</span></button>
             {openSections.excited && <><div className="tool-grid">{(['hv_arrow', 'nonrad_arrow', 'dashed_arrow', 'energy_level', 'highlight_box'] as Tool[]).map((t) => <button key={t} title={({ hv_arrow: 'Fotoexcitación (hν)', nonrad_arrow: 'Decaimiento no radiativo (IC / ISC)', dashed_arrow: 'Transferencia de carga (CT / FRET)', energy_level: 'Nivel de energía (S₀ / S₁ / T₁)', highlight_box: 'Recuadro de resaltado (Donador/Aceptor)' } as Partial<Record<Tool, string>>)[t] ?? t} className={`tool-button ${tool === t ? 'active' : ''}`} onClick={() => setTool(t)}><Icon name={t}/></button>)}</div><button className="jablonski-btn" onClick={insertJablonskiDiagram} title="Insertar diagrama de Jablonski editable (S₀, S₁, T₁)">✦ Diagrama Jablonski</button><div className="custom-labels">{photochemChips.map((chip) => <button key={chip} title={`Insertar etiqueta ${chip}`} onClick={() => { const baseX = drawing.atoms.length ? Math.max(...drawing.atoms.map((a) => a.x)) + 28 : 440; const baseY = drawing.atoms.length ? Math.min(...drawing.atoms.map((a) => a.y)) - 10 : 240; const note: Note = { id: id(), x: baseX, y: baseY, kind: 'text', text: chip }; commit({ ...drawing, notes: [...drawing.notes, note] }); setSelected([note.id]); setTool('select'); }}>{chip}</button>)}</div></>}
           </div>
+          <div className="tool-group">
+            <button className="group-toggle" onClick={() => toggleSection('stereo')}><span>ESTEREOQUÍMICA</span><span className="chev">{openSections.stereo ? '▾' : '▸'}</span></button>
+            {openSections.stereo && (
+              <div className="tool-grid">
+                <button className={`tool-button ${tool === 'mirror' ? 'active' : ''}`} title="Espejo (2 clics para definir plano y crear enantiómero)" onClick={() => { setMirrorStart(null); setMirrorEnd(null); setTool('mirror'); }}><Icon name="mirror"/></button>
+                <button className={`tool-button ${cipEnabled ? 'active' : ''}`} title="Mostrar/ocultar descriptores CIP (R/S, E/Z)" onClick={() => setCipEnabled((v) => !v)} style={{ fontSize: 11, fontWeight: 700 }}>R/S</button>
+              </div>
+            )}
+          </div>
+          <div className="tool-group">
+            <button className="group-toggle" onClick={() => toggleSection('orbitals')}><span>ORBITALES Y PARES</span><span className="chev">{openSections.orbitals ? '▾' : '▸'}</span></button>
+            {openSections.orbitals && (
+              <div className="tool-grid">
+                <button className={`tool-button ${tool === 'lone_pair' ? 'active' : ''}`} title="Par solitario (:)" onClick={() => setTool('lone_pair')}><Icon name="lone_pair"/></button>
+                <button className={`tool-button ${tool === 'radical' ? 'active' : ''}`} title="Radical libre (•)" onClick={() => setTool('radical')}><Icon name="radical"/></button>
+                <button className={`tool-button ${tool === 'orbital_p' ? 'active' : ''}`} title="Orbital p (2 lóbulos, doble clic para rotar)" onClick={() => setTool('orbital_p')}><Icon name="orbital_p"/></button>
+                <button className={`tool-button ${tool === 'orbital_sp3' ? 'active' : ''}`} title="Orbital híbrido sp³ / sp²" onClick={() => setTool('orbital_sp3')}><Icon name="orbital_sp3"/></button>
+                <button className={`tool-button ${tool === 'orbital_s' ? 'active' : ''}`} title="Orbital s" onClick={() => setTool('orbital_s')}><Icon name="orbital_s"/></button>
+              </div>
+            )}
+          </div>
         </div><div className="toolbar-foot"><span className="kbd-tip"><kbd>Ctrl</kbd><kbd>K</kbd> Importar · <kbd>?</kbd> Atajos</span><div className="online"><span/> Open-source · local y privado</div></div>
       </aside>
       <section className="center-column">
@@ -2960,6 +3092,11 @@ export default function App() {
                     {note.kind === 'polymer' && <><rect x="-30" y="-30" width="60" height="60" fill="transparent" stroke="none"/><path d="M-18-28h-9v56h9m36-56h9v56h-9"/><text x="32" y="26" textAnchor="start" className="polymer-subscript" style={{ fill: strokeCol }}>{note.subscript ?? 'n'}</text></>}
                     {note.kind === 'curved' && <><path d={`M-42 18 Q${note.cx ?? 8} ${note.cy ?? -22} 42 -18`}/><path d="m34-24 8 6-10 4"/></>}
                     {note.kind === 'fishhook' && <><path d={`M-42 18 Q${note.cx ?? 8} ${note.cy ?? -22} 42 -18`}/><path d="m34-24 8 6-10 4"/><circle cx="42" cy="-18" r="1.7" fill="currentColor"/></>}
+                    {note.kind === 'lone_pair' && (() => { const sp = (note.size ?? 10) * 0.5; return <><rect x={-sp - 6} y="-8" width={sp * 2 + 12} height="16" fill="transparent" stroke="none"/><circle cx={-sp} cy="0" r="2.6" fill={strokeCol} stroke="none"/><circle cx={sp} cy="0" r="2.6" fill={strokeCol} stroke="none"/></>; })()}
+                    {note.kind === 'radical' && <><circle r="10" fill="transparent" stroke="none"/><circle cx="0" cy="0" r={note.size ?? 4} fill={strokeCol} stroke="none"/></>}
+                    {note.kind === 'orbital_p' && (() => { const r = note.size ?? 26; return <><path d={`M0 0 C${-r * 0.6} ${-r * 0.45} ${-r * 0.6} ${-r} 0 ${-r} C${r * 0.6} ${-r} ${r * 0.6} ${-r * 0.45} 0 0 Z`} fill={strokeCol} fillOpacity="0.28" stroke={strokeCol} strokeWidth="1.5"/><path d={`M0 0 C${-r * 0.6} ${r * 0.45} ${-r * 0.6} ${r} 0 ${r} C${r * 0.6} ${r} ${r * 0.6} ${r * 0.45} 0 0 Z`} fill="var(--canvas, #fff)" fillOpacity="0.65" stroke={strokeCol} strokeWidth="1.5"/></>; })()}
+                    {note.kind === 'orbital_sp3' && (() => { const r = note.size ?? 26; return <><path d={`M0 0 C${-r * 0.62} ${-r * 0.45} ${-r * 0.62} ${-r} 0 ${-r} C${r * 0.62} ${-r} ${r * 0.62} ${-r * 0.45} 0 0 Z`} fill={strokeCol} fillOpacity="0.22" stroke={strokeCol} strokeWidth="1.5"/><path d={`M0 0 C${-r * 0.25} ${r * 0.2} ${-r * 0.25} ${r * 0.42} 0 ${r * 0.42} C${r * 0.25} ${r * 0.42} ${r * 0.25} ${r * 0.2} 0 0 Z`} fill="none" stroke={strokeCol} strokeWidth="1.3"/></>; })()}
+                    {note.kind === 'orbital_s' && (() => { const r = (note.size ?? 26) * 0.65; return <circle cx="0" cy="0" r={r} fill={strokeCol} fillOpacity="0.16" stroke={strokeCol} strokeWidth="1.5"/>; })()}
                   </g>
                   {note.kind === 'energy_level' && note.text && <text x={half + 8} y="4" textAnchor="start" style={{ fill: strokeCol, fontSize: 13, fontWeight: 700, stroke: 'none' }}>{withChemicalSubscripts(note.text)}</text>}
                   {note.topText && <text x={ang === 90 ? 14 : ang === -90 ? -14 : 0} y={Math.abs(ang) === 90 ? 4 : -12} textAnchor={ang === 90 ? 'start' : ang === -90 ? 'end' : 'middle'} style={{ fill: strokeCol, fontSize: 12, fontWeight: 600, stroke: 'none' }}>{withChemicalSubscripts(note.topText)}</text>}
@@ -3050,6 +3187,26 @@ export default function App() {
                 ))}
               </g>
             )}
+            {tool === 'mirror' && mirrorStart && mirrorEnd && (() => {
+              const srcAtoms = selected.some((sid) => atomMap.has(sid))
+                ? drawing.atoms.filter((a) => selected.includes(a.id))
+                : drawing.atoms;
+              const srcIds = new Set(srcAtoms.map((a) => a.id));
+              const reflMap = new Map(srcAtoms.map((a) => [a.id, reflectPointAcrossLine(a, mirrorStart, mirrorEnd)]));
+              const dx = mirrorEnd.x - mirrorStart.x, dy = mirrorEnd.y - mirrorStart.y;
+              const len = Math.hypot(dx, dy) || 1;
+              const ux = (dx / len) * 600, uy = (dy / len) * 600;
+              return (
+                <g pointerEvents="none">
+                  <line x1={mirrorStart.x - ux} y1={mirrorStart.y - uy} x2={mirrorStart.x + ux} y2={mirrorStart.y + uy} stroke="#6366f1" strokeWidth="1.8" strokeDasharray="7 5" opacity="0.85"/>
+                  <circle cx={mirrorStart.x} cy={mirrorStart.y} r="4" fill="#6366f1"/>
+                  {drawing.bonds.filter((b) => srcIds.has(b.a) && srcIds.has(b.b)).map((b) => {
+                    const ra = reflMap.get(b.a), rb = reflMap.get(b.b);
+                    return ra && rb ? <line key={b.id} x1={ra.x} y1={ra.y} x2={rb.x} y2={rb.y} stroke="#6366f1" strokeWidth="2" strokeDasharray="4 3" opacity="0.55"/> : null;
+                  })}
+                </g>
+              );
+            })()}
             {ringPreviewGeometry && <g className="ring-ghost" pointerEvents="none" opacity=".48">{ringPreviewGeometry.bonds.map((bond) => { const a = ringPreviewGeometry.atoms.find((atom) => atom.id === bond.a), b = ringPreviewGeometry.atoms.find((atom) => atom.id === bond.b); return a && b ? <line key={bond.id} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#5d72e8" strokeWidth="2" strokeDasharray="5 3"/> : null; })}{ringPreviewGeometry.atoms.filter((atom) => atom.element !== 'C').map((atom) => <text key={atom.id} x={atom.x} y={atom.y} textAnchor="middle" dominantBaseline="central" fill="#5368d8" fontSize="14" fontWeight="600">{atom.element === 'NH' ? 'N' : atom.element}</text>)}</g>}
             {bondPreview && <g className="bond-preview"><line x1={bondPreview.x1} y1={bondPreview.y1} x2={bondPreview.x2} y2={bondPreview.y2} stroke="#6678e8" strokeWidth="2.2" strokeLinecap="round"/><circle cx={bondPreview.x2} cy={bondPreview.y2} r="6" fill="#fff" fillOpacity=".9" stroke="#6678e8" strokeWidth="1.5"/></g>}
             {chainStart && chainEnd && (() => {
@@ -3092,6 +3249,13 @@ export default function App() {
         <div className="bottom-strip"><div className="bottom-status"><span className="status-dot"/> Todos los cambios están guardados <span className="status-sep">·</span> {drawing.atoms.length} átomos <span className="status-sep">·</span> {drawing.bonds.length} enlaces</div><div className="bottom-keys"><kbd>V</kbd> Selección <kbd>Q</kbd> Lazo <kbd>E</kbd> Borrar <kbd>Ctrl+K</kbd> Importar <button className="cheatsheet-trigger" onClick={() => setCheatsheetOpen(true)} title="Abrir guía rápida de atajos (? o F1)">? Atajos</button></div></div>
       </section>
       <aside className={`rightbar ${panelOpen ? '' : 'panel-collapsed'}`}><div className="panel-heading"><div><span className="eyebrow">ANÁLISIS MOLECULAR</span><h2>Propiedades</h2></div><button className="dots-btn" aria-label={panelOpen ? 'Contraer propiedades' : 'Expandir propiedades'} title={panelOpen ? 'Contraer panel' : 'Expandir panel'} onClick={() => setPanelOpen((open) => !open)}>{panelOpen ? '›' : '‹'}</button></div>
+        {isomerRelation && (
+          <div className="isomer-card" style={{ borderColor: isomerRelation.badgeColor }}>
+            <span className="eyebrow">RELACIÓN ESTEREOQUÍMICA</span>
+            <strong style={{ color: isomerRelation.badgeColor }}>{isomerRelation.label}</strong>
+            <p>{isomerRelation.detail}</p>
+          </div>
+        )}
         {showMolecularAnalysis ? <>
           <div className="molecule-card"><div className="molecule-card-top"><div className="molecule-glyph"><svg viewBox="0 0 40 40" fill="none"><path d="M21.9 20.5 L23.5 20.7 M21.9 17.4 L24.5 17.8 M21.9 14.3 L25.5 14.9 M21.9 11.3 L26.5 12.1" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" opacity=".45"/><path d="M22 25 L30.8 13.2 L35 16.8 Z" fill="currentColor"/><path d="M32.3 10.9 L36.4 14.4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" opacity=".75"/><path d="M34 8.2 L38.2 11.8" stroke="#f43f5e" strokeWidth="2.4" strokeLinecap="round"/><path d="M4.5 33 L11 25 L22 25 L28.5 33" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"/><path d="M8 34.4 L13.1 28.1" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg></div><div><strong>{activeTab.name}</strong><span>{selectionAtoms.length ? 'Selección activa' : 'Compuesto único'}</span></div><button className="card-menu" title="Insertar análisis en el lienzo" onClick={insertAnalysisBox}>+T</button></div><div className="formula">{activeFormula}</div><div className="formula-caption">{propertyScope.toUpperCase()} · FÓRMULA MOLECULAR{fallbackProperties.invalid.length > 0 && <span className="valence-warning"> · {fallbackProperties.invalid.length} valencia(s) por revisar</span>}</div></div>
           <div className="stats-grid"><div className="stat-card"><span>Masa exacta</span><strong>{activeExactMass.toFixed(4)} <small>Da</small></strong></div><div className="stat-card"><span>Peso molecular</span><strong>{activeMolecularWeight.toFixed(2)} <small>g/mol</small></strong></div></div>
@@ -3205,6 +3369,13 @@ export default function App() {
           <label>Texto inferior (disolvente / T / rendimiento)<input className="text-input" value={editingNote.bottomText ?? ''} onChange={(e) => setEditingNote({ ...editingNote, bottomText: e.target.value })} placeholder="Ej. THF/H2O, 80 °C, 12 h (92%)"/></label>
           <div className="cc-inline-pair">
             <label>Longitud (px)<input type="number" min={36} max={320} value={editingNote.length ?? 92} onChange={(e) => setEditingNote({ ...editingNote, length: Number(e.target.value) || 92 })}/></label>
+            <label>Ángulo (°)<input type="number" min={-180} max={180} step={15} value={editingNote.angle ?? 0} onChange={(e) => setEditingNote({ ...editingNote, angle: Number(e.target.value) || 0 })}/></label>
+          </div>
+        </div>
+      ) : ['lone_pair', 'radical', 'orbital_p', 'orbital_sp3', 'orbital_s'].includes(editingNote.kind) ? (
+        <div className="note-edit-grid">
+          <div className="cc-inline-pair">
+            <label>Tamaño (px)<input type="number" min={3} max={80} value={editingNote.size ?? 26} onChange={(e) => setEditingNote({ ...editingNote, size: Number(e.target.value) || 26 })}/></label>
             <label>Ángulo (°)<input type="number" min={-180} max={180} step={15} value={editingNote.angle ?? 0} onChange={(e) => setEditingNote({ ...editingNote, angle: Number(e.target.value) || 0 })}/></label>
           </div>
         </div>
