@@ -34,6 +34,7 @@ export type NoteKind =
   | 'bracket'
   | 'polymer'
   | 'text'
+  | 'latex'
   | 'curved'
   | 'fishhook'
   | 'highlight_box'

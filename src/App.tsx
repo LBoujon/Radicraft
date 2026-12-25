@@ -11,10 +11,12 @@ import { Viewer3DModal } from './Viewer3DModal';
 import { CompChemModal } from './CompChemModal';
 import { QuickImportModal } from './QuickImportModal';
 import { ColorPickerRow } from './ColorPickerRow';
+import { LatexModal } from './LatexModal';
+import { renderLatexToSvg } from './latexSvg';
 
 type Tool =
   | 'select' | 'lasso' | 'pan' | 'bond' | 'double' | 'triple' | 'wedge' | 'hash' | 'wavy' | 'aromatic'
-  | 'ring' | 'atom' | 'chain' | 'text' | 'arrow' | 'equilibrium' | 'retro'
+  | 'ring' | 'atom' | 'chain' | 'text' | 'latex' | 'arrow' | 'equilibrium' | 'retro'
   | 'hv_arrow' | 'nonrad_arrow' | 'dashed_arrow' | 'energy_level' | 'highlight_box'
   | 'curved' | 'fishhook' | 'plus' | 'bracket' | 'polymer' | 'erase' | 'cip';
 type RingTemplate = { name: string; n: number; el: string; aromatic?: boolean; fused?: boolean; special?: 'chair' | 'indole' | 'biphenyl' | 'anthracene' | 'quinoline' | 'coumarin'; smiles?: string };
@@ -422,6 +424,7 @@ export default function App() {
   const [ringSearch, setRingSearch] = useState('');
   const toggleSection = (key: keyof typeof openSections) => setOpenSections((s) => ({ ...s, [key]: !s[key] }));
   const [editingNote, setEditingNote] = useState<Note | null>(null);
+  const [latexModal, setLatexModal] = useState<{ noteId?: string; x: number; y: number; tex: string; fontSize: number; color: string } | null>(null);
   const [renamingTab, setRenamingTab] = useState<{ id: string; value: string } | null>(null);
   const [tracingImage, setTracingImage] = useState<{ url: string; opacity: number } | null>(null);
   const [internalClipboard, setInternalClipboard] = useState<{ atoms: Atom[]; bonds: Bond[]; notes: Note[] } | null>(null);
@@ -872,6 +875,7 @@ export default function App() {
     if (tool === 'ring') return;
     if (tool === 'atom') { const targetPt = snapToHexPoint(p, 'vertex', 18); if (hit) commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === hit.id ? { ...a, element } : a) }); else commit({ ...drawing, atoms: [...drawing.atoms, { id: id(), ...targetPt, element }] }); return; }
     if (tool === 'text') { setTextPosition(p); setDialogText(''); setDialog('text'); return; }
+    if (tool === 'latex') { setLatexModal({ x: p.x, y: p.y, tex: '', fontSize: 18, color: '' }); return; }
     if (['arrow', 'equilibrium', 'retro', 'hv_arrow', 'nonrad_arrow', 'dashed_arrow', 'energy_level', 'highlight_box', 'curved', 'fishhook', 'plus', 'bracket', 'polymer'].includes(tool)) {
       const kind = tool as NoteKind;
       const newNote: Note = {
@@ -2141,7 +2145,7 @@ export default function App() {
     if ((event.ctrlKey || event.metaKey) && event.key === '0') {
       event.preventDefault(); setPan({ x: 0, y: 0 }); setZoom(100); return;
     }
-    if (event.key === 'Escape') { setSelected([]); setTool('select'); setRingMenuOpen(false); setInlineLabel(null); setEditingNote(null); setQuickImportOpen(false); setCheatsheetOpen(false); setRotationDialog(null); setScaleDialogOpen(false); return; }
+    if (event.key === 'Escape') { setSelected([]); setTool('select'); setRingMenuOpen(false); setInlineLabel(null); setEditingNote(null); setQuickImportOpen(false); setCheatsheetOpen(false); setRotationDialog(null); setScaleDialogOpen(false); setLatexModal(null); return; }
     if (event.key === 'Enter' && hovered) {
       const atom = atomMap.get(hovered);
       if (atom) { setInlineLabel({ atomId: atom.id, value: atom.element === 'C' ? '' : atom.element }); return; }
@@ -2401,7 +2405,7 @@ export default function App() {
           </div>
           <div className="tool-group">
             <button className="group-toggle" onClick={() => toggleSection('tools')}><span>HERRAMIENTAS</span><span className="chev">{openSections.tools ? '▾' : '▸'}</span></button>
-            {openSections.tools && <div className="tool-grid"><button className={`tool-button ${tool === 'chain' ? 'active' : ''}`} title="Cadena acíclica (G)" onClick={() => setTool('chain')}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M3 17 8 7l5 10 8-10"/><circle cx="3" cy="17" r="1"/><circle cx="8" cy="7" r="1"/><circle cx="13" cy="17" r="1"/><circle cx="21" cy="7" r="1"/></svg></button><button className={`tool-button ${tool === 'text' ? 'active' : ''}`} title="Texto químico (T)" onClick={() => { setTextPosition({ x: 460, y: 330 }); setDialog('text'); setTool('text'); }}>T₂</button><button className={`tool-button ${tool === 'polymer' ? 'active' : ''}`} title="Corchete de polímero" onClick={() => setTool('polymer')}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M8 4H5v16h3m8-16h3v16h-3"/><text x="12" y="15" textAnchor="middle" fontSize="9" fill="currentColor" stroke="none">n</text></svg></button></div>}
+            {openSections.tools && <div className="tool-grid"><button className={`tool-button ${tool === 'chain' ? 'active' : ''}`} title="Cadena acíclica (G)" onClick={() => setTool('chain')}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M3 17 8 7l5 10 8-10"/><circle cx="3" cy="17" r="1"/><circle cx="8" cy="7" r="1"/><circle cx="13" cy="17" r="1"/><circle cx="21" cy="7" r="1"/></svg></button><button className={`tool-button ${tool === 'text' ? 'active' : ''}`} title="Texto químico (T)" onClick={() => { setTextPosition({ x: 460, y: 330 }); setDialog('text'); setTool('text'); }}>T₂</button><button className={`tool-button ${tool === 'latex' ? 'active' : ''}`} title="Ecuación LaTeX vectorial (soporta \ce{})" onClick={() => { setTool('latex'); setLatexModal({ x: 460, y: 330, tex: '', fontSize: 18, color: '' }); }} style={{ fontWeight: 700, fontSize: 15 }}>Σ</button><button className={`tool-button ${tool === 'polymer' ? 'active' : ''}`} title="Corchete de polímero" onClick={() => setTool('polymer')}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M8 4H5v16h3m8-16h3v16h-3"/><text x="12" y="15" textAnchor="middle" fontSize="9" fill="currentColor" stroke="none">n</text></svg></button></div>}
           </div>
           <div className="tool-group">
             <button className="group-toggle" onClick={() => toggleSection('atoms')}><span>ÁTOMOS</span><span className="chev">{openSections.atoms ? '▾' : '▸'}</span></button>
@@ -2461,7 +2465,7 @@ export default function App() {
                 return d;
               };
               return (
-                <g key={note.id} transform={`translate(${note.x} ${note.y})`} className={`note-mark ${sel ? 'selected-note' : ''}`} style={{ stroke: strokeCol, cursor: tool === 'select' ? 'grab' : undefined }} onPointerDown={(e) => handlePointerDown(e, undefined, note)} onDoubleClick={(e) => { e.stopPropagation(); setEditingNote(note); }} onClick={(e) => { e.stopPropagation(); if (tool === 'erase') commit({ ...drawing, notes: drawing.notes.filter((n) => n.id !== note.id) }); else setSelected([note.id]); }}>
+                <g key={note.id} transform={`translate(${note.x} ${note.y})`} className={`note-mark ${sel ? 'selected-note' : ''}`} style={{ stroke: strokeCol, color: strokeCol, cursor: tool === 'select' ? 'grab' : undefined }} onPointerDown={(e) => handlePointerDown(e, undefined, note)} onDoubleClick={(e) => { e.stopPropagation(); if (note.kind === 'latex') setLatexModal({ noteId: note.id, x: note.x, y: note.y, tex: note.text ?? '', fontSize: note.fontSize ?? 18, color: note.color ?? '' }); else setEditingNote(note); }} onClick={(e) => { e.stopPropagation(); if (tool === 'erase') commit({ ...drawing, notes: drawing.notes.filter((n) => n.id !== note.id) }); else setSelected([note.id]); }}>
                   <g transform={ang ? `rotate(${ang})` : undefined}>
                     {note.kind === 'arrow' && <><line x1={-half} y1="0" x2={half} y2="0" stroke="transparent" strokeWidth="14"/><line x1={-half} y1="0" x2={half} y2="0"/><path d={`M${half - 8} -5 L${half} 0 L${half - 8} 5`}/></>}
                     {note.kind === 'hv_arrow' && <><line x1={-half} y1="0" x2={half} y2="0" stroke="transparent" strokeWidth="14"/><line x1={-half} y1="0" x2={half} y2="0"/><path d={`M${half - 8} -5 L${half} 0 L${half - 8} 5`}/></>}
@@ -2480,6 +2484,18 @@ export default function App() {
                   {note.topText && <text x={ang === 90 ? 14 : ang === -90 ? -14 : 0} y={Math.abs(ang) === 90 ? 4 : -12} textAnchor={ang === 90 ? 'start' : ang === -90 ? 'end' : 'middle'} style={{ fill: strokeCol, fontSize: 12, fontWeight: 600, stroke: 'none' }}>{withChemicalSubscripts(note.topText)}</text>}
                   {note.bottomText && <text x="0" y="19" textAnchor="middle" style={{ fill: strokeCol, fontSize: 11, stroke: 'none' }}>{withChemicalSubscripts(note.bottomText)}</text>}
                   {note.kind === 'text' && <text x="0" y="0" style={{ fill: strokeCol, fontSize: note.fontSize ?? 14, fontWeight: 600, stroke: 'none' }}>{withChemicalSubscripts(note.text ?? '')}</text>}
+                  {note.kind === 'latex' && (() => {
+                    const res = renderLatexToSvg(note.text ?? '');
+                    const exPx = (note.fontSize ?? 18) * 0.52;
+                    const w = Math.max(20, res.widthEx * exPx);
+                    const h = Math.max(14, res.heightEx * exPx);
+                    return (
+                      <g stroke="none">
+                        <rect x={-w / 2 - 4} y={-h / 2 - 4} width={w + 8} height={h + 8} rx="4" fill="transparent" stroke={sel ? '#5d6ee5' : 'none'} strokeWidth="1.1" strokeDasharray="4 3"/>
+                        <svg x={-w / 2} y={-h / 2} width={w} height={h} viewBox={res.viewBox} style={{ color: strokeCol, overflow: 'visible' }} dangerouslySetInnerHTML={{ __html: res.innerSvg }}/>
+                      </g>
+                    );
+                  })()}
                 </g>
               );
             })}
@@ -2597,6 +2613,19 @@ export default function App() {
       </aside>
     </div>
     {notice && <div className="toast"><span>✓</span> {notice}</div>}
+    {latexModal && <LatexModal initialTex={latexModal.tex} initialSize={latexModal.fontSize} initialColor={latexModal.color} swatches={colorSwatches} isEdit={Boolean(latexModal.noteId)} onClose={() => setLatexModal(null)} onSave={(tex, fontSize, color) => {
+      if (latexModal.noteId) {
+        commit({ ...drawing, notes: drawing.notes.map((n) => n.id === latexModal.noteId ? { ...n, text: tex, fontSize, color: color || undefined } : n) });
+        setNotice('Ecuación LaTeX actualizada');
+      } else {
+        const created: Note = { id: id(), x: latexModal.x, y: latexModal.y, kind: 'latex', text: tex, fontSize, color: color || undefined };
+        commit({ ...drawing, notes: [...drawing.notes, created] });
+        setSelected([created.id]);
+        setTool('select');
+        setNotice('Ecuación LaTeX insertada (doble clic para editar)');
+      }
+      setLatexModal(null);
+    }} />}
     {scaleDialogOpen && <div className="modal-backdrop" onClick={() => setScaleDialogOpen(false)}><div className="dialog" style={{ width: 'min(360px, 94vw)' }} onClick={(e) => e.stopPropagation()}><div className="dialog-head"><div><span className="eyebrow">ESCALAR SELECCIÓN</span><h2>Escala personalizada (%)</h2></div><button onClick={() => setScaleDialogOpen(false)}>×</button></div>
       <label className="dialog-label">Porcentaje de escala (ej. 50, 75, 125, 150, 200)</label>
       <input className="text-input" type="number" min={10} max={500} step={5} value={scaleInput} onChange={(e) => setScaleInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { scaleSelectionByPercent(Number(scaleInput)); setScaleDialogOpen(false); } }} autoFocus/>
