@@ -31,7 +31,7 @@ export function ColorPickerRow({ label, swatches, value, isHalo, onChange }: Pro
               key={sw.label}
               type="button"
               title={sw.label}
-              className={`swatch-dot ${isHalo ? 'halo-dot' : ''}`}
+              className={`swatch-dot ${isHalo ? 'halo-dot' : ''} ${!sw.value ? 'empty-swatch' : ''}`}
               style={{
                 background: sw.value || 'transparent',
                 outline: value === sw.value && sw.value ? '2px solid #5d6ee5' : 'none',

@@ -14,6 +14,7 @@ import { ColorPickerRow } from './ColorPickerRow';
 import { LatexModal } from './LatexModal';
 import { TextModal, renderRichTextSpans } from './TextModal';
 import { EditableNumber } from './EditableNumber';
+import { SettingsModal, type ThemeMode } from './SettingsModal';
 import { getCachedLatexSvg, renderLatexToSvgAsync } from './latexSvg';
 
 type Tool =
@@ -176,6 +177,8 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
     plus: <><path d="M12 5v14M5 12h14"/></>, bracket: <><path d="M9 4H5v16h4m6-16h4v16h-4"/></>,
     undo: <><path d="M9 14 4 9l5-5"/><path d="M4 9h9a6 6 0 0 1 0 12h-2"/></>, redo: <><path d="m15 14 5-5-5-5"/><path d="M20 9h-9a6 6 0 0 0 0 12h2"/></>,
     download: <><path d="M12 3v12m-5-5 5 5 5-5M4 19v2h16v-2"/></>, moon: <path d="M20 15.5A8 8 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5z"/>,
+    sun: <><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></>,
+    settings: <><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></>,
     save: <><path d="M5 3h12l4 4v14H3V3z"/><path d="M7 3v6h10V3M7 21v-8h10v8"/></>,
     zoomIn: <><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5M10.5 7v7m-3.5-3.5h7"/></>,
     zoomOut: <><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5M7 10.5h7"/></>,
@@ -354,19 +357,101 @@ function ensureOclResources(): Promise<void> {
 }
 
 const STORAGE_KEY = 'molecula-studio-tabs-v1';
-function loadInitialTabs(): DocTab[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as DocTab[];
-      if (Array.isArray(parsed) && parsed.length > 0 && parsed[0].drawing?.atoms) return parsed;
+const USER_PREFS_KEY = 'chemraw-user-prefs-v1';
+
+const DEFAULT_OPEN_SECTIONS = {
+  select: true,
+  bonds: true,
+  bondsMore: false,
+  rings: true,
+  ringsMore: false,
+  tools: true,
+  atoms: true,
+  groupsMore: false,
+  reaction: false,
+  excited: false,
+};
+
+type StoredUserPrefs = {
+  themeMode: ThemeMode;
+  uiScale: number;
+  panelOpen: boolean;
+  cipEnabled: boolean;
+  documentStyle: DocumentStyle;
+  openSections: typeof DEFAULT_OPEN_SECTIONS;
+  gridMode: 'dots' | 'hex' | 'none';
+  gridSnap: boolean;
+  gridScale: number;
+  gridAngle: number;
+  smartGuidesEnabled: boolean;
+  restoreSession: boolean;
+  autoLookupIupac: boolean;
+};
+
+function loadUserPrefs(): StoredUserPrefs {
+  const legacyScale = (() => {
+    try {
+      const v = Number(localStorage.getItem('chemraw-ui-scale-v2'));
+      return Number.isFinite(v) && v >= 80 && v <= 150 ? v : 100;
+    } catch {
+      return 100;
     }
-  } catch { /* ignore */ }
+  })();
+  const defaults: StoredUserPrefs = {
+    themeMode: 'system',
+    uiScale: legacyScale,
+    panelOpen: true,
+    cipEnabled: false,
+    documentStyle: documentPresets[0],
+    openSections: DEFAULT_OPEN_SECTIONS,
+    gridMode: 'dots',
+    gridSnap: true,
+    gridScale: 100,
+    gridAngle: 0,
+    smartGuidesEnabled: true,
+    restoreSession: true,
+    autoLookupIupac: true,
+  };
+  try {
+    const raw = localStorage.getItem(USER_PREFS_KEY);
+    if (!raw) return defaults;
+    const p = JSON.parse(raw) as Partial<StoredUserPrefs>;
+    return {
+      themeMode: p.themeMode === 'dark' || p.themeMode === 'light' || p.themeMode === 'system' ? p.themeMode : defaults.themeMode,
+      uiScale: typeof p.uiScale === 'number' && p.uiScale >= 80 && p.uiScale <= 150 ? p.uiScale : defaults.uiScale,
+      panelOpen: typeof p.panelOpen === 'boolean' ? p.panelOpen : defaults.panelOpen,
+      cipEnabled: typeof p.cipEnabled === 'boolean' ? p.cipEnabled : defaults.cipEnabled,
+      documentStyle: p.documentStyle && typeof p.documentStyle === 'object' ? { ...defaults.documentStyle, ...p.documentStyle } : defaults.documentStyle,
+      openSections: p.openSections && typeof p.openSections === 'object' ? { ...DEFAULT_OPEN_SECTIONS, ...p.openSections } : DEFAULT_OPEN_SECTIONS,
+      gridMode: p.gridMode === 'dots' || p.gridMode === 'hex' || p.gridMode === 'none' ? p.gridMode : defaults.gridMode,
+      gridSnap: typeof p.gridSnap === 'boolean' ? p.gridSnap : defaults.gridSnap,
+      gridScale: typeof p.gridScale === 'number' && p.gridScale >= 25 && p.gridScale <= 400 ? p.gridScale : defaults.gridScale,
+      gridAngle: typeof p.gridAngle === 'number' ? p.gridAngle : defaults.gridAngle,
+      smartGuidesEnabled: typeof p.smartGuidesEnabled === 'boolean' ? p.smartGuidesEnabled : defaults.smartGuidesEnabled,
+      restoreSession: typeof p.restoreSession === 'boolean' ? p.restoreSession : defaults.restoreSession,
+      autoLookupIupac: typeof p.autoLookupIupac === 'boolean' ? p.autoLookupIupac : defaults.autoLookupIupac,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function loadInitialTabs(restore = true): DocTab[] {
+  if (restore) {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as DocTab[];
+        if (Array.isArray(parsed) && parsed.length > 0 && parsed[0].drawing?.atoms) return parsed;
+      }
+    } catch { /* ignore */ }
+  }
   return [{ id: 'tab-1', name: 'Molécula 1', drawing: initialDrawing }];
 }
 
 export default function App() {
-  const [tabs, setTabs] = useState<DocTab[]>(loadInitialTabs);
+  const initialPrefs = useMemo(loadUserPrefs, []);
+  const [tabs, setTabs] = useState<DocTab[]>(() => loadInitialTabs(initialPrefs.restoreSession));
   const [activeTabId, setActiveTabId] = useState<string>(() => tabs[0]?.id ?? 'tab-1');
   const activeTab = useMemo(() => tabs.find((t) => t.id === activeTabId) ?? tabs[0], [tabs, activeTabId]);
   const drawing = activeTab.drawing;
@@ -377,24 +462,34 @@ export default function App() {
       return { ...t, drawing: nextDrawing };
     }));
   }, [activeTabId]);
+  const [restoreSession, setRestoreSession] = useState(initialPrefs.restoreSession);
+  const [autoLookupIupac, setAutoLookupIupac] = useState(initialPrefs.autoLookupIupac);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   useEffect(() => {
+    if (!restoreSession) return;
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(tabs)); } catch { /* ignore */ }
-  }, [tabs]);
+  }, [tabs, restoreSession]);
   const [tool, setTool] = useState<Tool>('select');
   const [selected, setSelected] = useState<string[]>([]);
   const [hovered, setHovered] = useState<string | null>(null);
   const [element, setElement] = useState('C');
   const [zoom, setZoom] = useState(100);
   const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [dark, setDark] = useState(false);
-  const [uiScale, setUiScale] = useState<number>(() => {
-    try { const v = Number(localStorage.getItem('chemraw-ui-scale-v2')); return Number.isFinite(v) && v >= 80 && v <= 140 ? v : 100; } catch { return 100; }
-  });
-  const [uiScaleOpen, setUiScaleOpen] = useState(false);
+  const [themeMode, setThemeMode] = useState<ThemeMode>(initialPrefs.themeMode);
+  const [systemDark, setSystemDark] = useState<boolean>(() =>
+    typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches),
+  );
   useEffect(() => {
-    try { localStorage.setItem('chemraw-ui-scale-v2', String(uiScale)); } catch { /* ignore */ }
-  }, [uiScale]);
-  const [panelOpen, setPanelOpen] = useState(true);
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
+    if (!mq) return;
+    const handler = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    mq.addEventListener('change', handler);
+    return () => mq.removeEventListener('change', handler);
+  }, []);
+  const dark = themeMode === 'dark' || (themeMode === 'system' && systemDark);
+  const [uiScale, setUiScale] = useState<number>(initialPrefs.uiScale);
+  const [uiScaleOpen, setUiScaleOpen] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(initialPrefs.panelOpen);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [ringMenuOpen, setRingMenuOpen] = useState(false);
   const [ringTemplate, setRingTemplate] = useState<RingTemplate>(ringTemplates[0]);
@@ -402,8 +497,8 @@ export default function App() {
   const [ringCursor, setRingCursor] = useState<{ x: number; y: number } | null>(null);
   const [ringFreeDrag, setRingFreeDrag] = useState(false);
   const ringPressRef = useRef<{ x: number; y: number } | null>(null);
-  const [cipEnabled, setCipEnabled] = useState(false);
-  const [documentStyle, setDocumentStyle] = useState<DocumentStyle>(documentPresets[0]);
+  const [cipEnabled, setCipEnabled] = useState(initialPrefs.cipEnabled);
+  const [documentStyle, setDocumentStyle] = useState<DocumentStyle>(initialPrefs.documentStyle);
   const cpkMode = documentStyle.cpk;
   const setCpkMode = useCallback((updater: boolean | ((prev: boolean) => boolean)) => {
     setDocumentStyle((prev) => ({ ...prev, cpk: typeof updater === 'function' ? updater(prev.cpk) : updater }));
@@ -478,18 +573,7 @@ export default function App() {
   const [activeHalo, setActiveHalo] = useState('');
   const [iupacName, setIupacName] = useState<{ smiles: string; value: string; loading: boolean }>({ smiles: '', value: '', loading: false });
   const iupacCacheRef = useRef<Map<string, string>>(new Map());
-  const [openSections, setOpenSections] = useState({
-    select: true,
-    bonds: true,
-    bondsMore: false,
-    rings: true,
-    ringsMore: false,
-    tools: true,
-    atoms: true,
-    groupsMore: false,
-    reaction: false,
-    excited: false,
-  });
+  const [openSections, setOpenSections] = useState(initialPrefs.openSections);
   const [ringSearch, setRingSearch] = useState('');
   const [openRingCats, setOpenRingCats] = useState<Record<string, boolean>>({});
   const toggleRingCat = (cat: string) => setOpenRingCats((prev) => ({ ...prev, [cat]: !prev[cat] }));
@@ -515,12 +599,33 @@ export default function App() {
   const rotDragRef = useRef<{ cx: number; cy: number; startAngle: number; origAtoms: Map<string, { x: number; y: number }> } | null>(null);
   const scaleDragRef = useRef<{ cx: number; cy: number; startDist: number; origAtoms: Map<string, { x: number; y: number }>; origNotes: Map<string, { x: number; y: number }> } | null>(null);
   const [draggingFile, setDraggingFile] = useState(false);
-  const [gridMode, setGridMode] = useState<'dots' | 'hex' | 'none'>('dots');
-  const [gridSnap, setGridSnap] = useState(true);
-  const [gridScale, setGridScale] = useState(100);
-  const [gridAngle, setGridAngle] = useState(0);
+  const [gridMode, setGridMode] = useState<'dots' | 'hex' | 'none'>(initialPrefs.gridMode);
+  const [gridSnap, setGridSnap] = useState(initialPrefs.gridSnap);
+  const [gridScale, setGridScale] = useState(initialPrefs.gridScale);
+  const [gridAngle, setGridAngle] = useState(initialPrefs.gridAngle);
   const [gridPopoverOpen, setGridPopoverOpen] = useState(false);
-  const [smartGuidesEnabled, setSmartGuidesEnabled] = useState(true);
+  const [smartGuidesEnabled, setSmartGuidesEnabled] = useState(initialPrefs.smartGuidesEnabled);
+  useEffect(() => {
+    const prefs: StoredUserPrefs = {
+      themeMode,
+      uiScale,
+      panelOpen,
+      cipEnabled,
+      documentStyle,
+      openSections,
+      gridMode,
+      gridSnap,
+      gridScale,
+      gridAngle,
+      smartGuidesEnabled,
+      restoreSession,
+      autoLookupIupac,
+    };
+    try {
+      localStorage.setItem(USER_PREFS_KEY, JSON.stringify(prefs));
+      localStorage.setItem('chemraw-ui-scale-v2', String(uiScale));
+    } catch { /* ignore */ }
+  }, [themeMode, uiScale, panelOpen, cipEnabled, documentStyle, openSections, gridMode, gridSnap, gridScale, gridAngle, smartGuidesEnabled, restoreSession, autoLookupIupac]);
   const [activeGuides, setActiveGuides] = useState<{ x?: number; y?: number }>({});
   const [history, setHistory] = useState<Drawing[]>([]);
   const [future, setFuture] = useState<Drawing[]>([]);
@@ -603,7 +708,7 @@ export default function App() {
 
   // Automatic IUPAC name lookup (PubChem -> NCI Cactus fallback) with debounce & in-memory cache
   useEffect(() => {
-    const smi = showMolecularAnalysis ? activeCanonicalSmiles.trim() : '';
+    const smi = autoLookupIupac && showMolecularAnalysis ? activeCanonicalSmiles.trim() : '';
     if (!smi) {
       setIupacName({ smiles: '', value: '', loading: false });
       return;
@@ -2363,6 +2468,9 @@ export default function App() {
       setHovered(null);
       return;
     }
+    if ((event.ctrlKey || event.metaKey) && event.key === ',') {
+      event.preventDefault(); setSettingsOpen((o) => !o); return;
+    }
     if (event.key === 'F1' || (event.key === '?' && !event.ctrlKey && !event.metaKey)) {
       event.preventDefault(); setCheatsheetOpen((o) => !o); return;
     }
@@ -2606,7 +2714,7 @@ export default function App() {
     <header className="topbar">
       <div className="brand"><div className="brand-mark"><svg viewBox="0 0 40 40" fill="none"><path d="M21.9 20.5 L23.5 20.7 M21.9 17.4 L24.5 17.8 M21.9 14.3 L25.5 14.9 M21.9 11.3 L26.5 12.1" stroke={dark ? '#94a3b8' : '#64748b'} strokeWidth="1.3" strokeLinecap="round" opacity=".46"/><path d="M22 25 L30.8 13.2 L35 16.8 Z" fill={dark ? '#818cf8' : '#4f46e5'}/><path d="M32.3 10.9 L36.4 14.4" stroke={dark ? '#818cf8' : '#4f46e5'} strokeWidth="2" strokeLinecap="round" opacity=".78"/><path d="M34 8.2 L38.2 11.8" stroke={dark ? '#fb7185' : '#f43f5e'} strokeWidth="2.4" strokeLinecap="round"/><path d="M4.5 33 L11 25 L22 25 L28.5 33" stroke={dark ? '#e2e8f0' : '#1e293b'} strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"/><path d="M8 34.4 L13.1 28.1" stroke={dark ? '#e2e8f0' : '#1e293b'} strokeWidth="2" strokeLinecap="round"/></svg></div><div><strong>ChemRaw</strong><small>LIBRE COMO UN RADICAL</small></div></div>
       <div className="doc-title"><span className="live-dot"/> <span>{activeTab.name}</span><span className="saved">Guardado localmente</span></div>
-      <div className="top-actions"><button className="top-command" onClick={newProject}>Nuevo</button><label className="top-command file-command">Abrir<input type="file" accept=".json,.mol,.sdf,.cdxml,.xyz,.cif,.pdb,.log,.out,.com,.gjf,.inp" onChange={(e) => openMolFile(e.target.files?.[0], drawing.atoms.length ? 'append' : 'replace')}/></label><button className="top-command" onClick={() => setQuickImportOpen(true)} title="Buscar por nombre, CAS, SMILES, InChI o archivo (Ctrl+K)">Importar ⌘K</button><button className="top-command" onClick={openCompChemBuilder} title="Generar input para Gaussian 16 u ORCA 5/6">Gaussian / ORCA</button><div className="export-wrap"><button className="top-command export-trigger" onClick={() => setExportMenuOpen((open) => !open)}>Exportar <span>⌄</span></button>{exportMenuOpen && <div className="export-menu"><button onClick={() => { exportSvg(); setExportMenuOpen(false); }}>SVG (vectorial)</button><button onClick={() => { exportPdf(); setExportMenuOpen(false); }}>PDF (vectorial)</button><button onClick={() => { exportPng(); setExportMenuOpen(false); }}>PNG ({documentStyle.pngResolution} DPI)</button><button onClick={() => { exportCdxmlFile(); setExportMenuOpen(false); }}>CDXML (ChemDraw)</button><button onClick={() => { exportMol(); setExportMenuOpen(false); }}>MOL / SDF</button><button onClick={() => { exportXyz(); setExportMenuOpen(false); }}>Vista 3D / XYZ / Z-Matrix</button><button onClick={() => { copyPngToClipboard(); setExportMenuOpen(false); }}>Copiar PNG (Ctrl+⇧+C)</button><button onClick={() => { copySvgToClipboard(); setExportMenuOpen(false); }}>Copiar SVG</button></div>}</div><span className="separator"/><button className="icon-btn" title={`Deshacer (Ctrl+Z)${history.length ? ` · ${history.length}` : ''}`} onClick={undo} disabled={!history.length}><Icon name="undo"/></button><button className="icon-btn" title={`Rehacer (Ctrl+Y)${future.length ? ` · ${future.length}` : ''}`} onClick={redo} disabled={!future.length}><Icon name="redo"/></button><button className="outline-btn" onClick={saveProject}><Icon name="save"/> Guardar JSON</button><div className="export-wrap"><button className="icon-btn ui-scale-btn" title={`Tamaño de interfaz (${uiScale}%)`} onClick={() => setUiScaleOpen((o) => !o)}>Aa</button>{uiScaleOpen && <div className="export-menu ui-scale-menu">{[85, 100, 115, 130].map((pct) => <button key={pct} className={uiScale === pct ? 'active-scale' : ''} onClick={() => { setUiScale(pct); setUiScaleOpen(false); }}>Interfaz {pct}%</button>)}</div>}</div><button className="icon-btn" title="Tema claro / oscuro" onClick={() => setDark(!dark)}><Icon name="moon"/></button></div>
+      <div className="top-actions"><button className="top-command" onClick={newProject}>Nuevo</button><label className="top-command file-command">Abrir<input type="file" accept=".json,.mol,.sdf,.cdxml,.xyz,.cif,.pdb,.log,.out,.com,.gjf,.inp" onChange={(e) => openMolFile(e.target.files?.[0], drawing.atoms.length ? 'append' : 'replace')}/></label><button className="top-command" onClick={() => setQuickImportOpen(true)} title="Buscar por nombre, CAS, SMILES, InChI o archivo (Ctrl+K)">Importar ⌘K</button><button className="top-command" onClick={openCompChemBuilder} title="Generar input para Gaussian 16 u ORCA 5/6">Gaussian / ORCA</button><div className="export-wrap"><button className="top-command export-trigger" onClick={() => setExportMenuOpen((open) => !open)}>Exportar <span>⌄</span></button>{exportMenuOpen && <div className="export-menu"><button onClick={() => { exportSvg(); setExportMenuOpen(false); }}>SVG (vectorial)</button><button onClick={() => { exportPdf(); setExportMenuOpen(false); }}>PDF (vectorial)</button><button onClick={() => { exportPng(); setExportMenuOpen(false); }}>PNG ({documentStyle.pngResolution} DPI)</button><button onClick={() => { exportCdxmlFile(); setExportMenuOpen(false); }}>CDXML (ChemDraw)</button><button onClick={() => { exportMol(); setExportMenuOpen(false); }}>MOL / SDF</button><button onClick={() => { exportXyz(); setExportMenuOpen(false); }}>Vista 3D / XYZ / Z-Matrix</button><button onClick={() => { copyPngToClipboard(); setExportMenuOpen(false); }}>Copiar PNG (Ctrl+⇧+C)</button><button onClick={() => { copySvgToClipboard(); setExportMenuOpen(false); }}>Copiar SVG</button></div>}</div><span className="separator"/><button className="icon-btn" title={`Deshacer (Ctrl+Z)${history.length ? ` · ${history.length}` : ''}`} onClick={undo} disabled={!history.length}><Icon name="undo"/></button><button className="icon-btn" title={`Rehacer (Ctrl+Y)${future.length ? ` · ${future.length}` : ''}`} onClick={redo} disabled={!future.length}><Icon name="redo"/></button><button className="outline-btn" onClick={saveProject}><Icon name="save"/> Guardar JSON</button><div className="export-wrap"><button className="icon-btn ui-scale-btn" title={`Tamaño de interfaz (${uiScale}%)`} onClick={() => setUiScaleOpen((o) => !o)}>Aa</button>{uiScaleOpen && <div className="export-menu ui-scale-menu">{[85, 100, 115, 130].map((pct) => <button key={pct} className={uiScale === pct ? 'active-scale' : ''} onClick={() => { setUiScale(pct); setUiScaleOpen(false); }}>Interfaz {pct}%</button>)}</div>}</div><button className="icon-btn" title="Tema claro / oscuro" onClick={() => setThemeMode(dark ? 'light' : 'dark')}><Icon name={dark ? 'sun' : 'moon'}/></button><button className="icon-btn" title="Opciones y preferencias de usuario (Ctrl+,)" onClick={() => setSettingsOpen(true)}><Icon name="settings"/></button></div>
     </header>
     <div className="workspace">
       <aside className="leftbar">
@@ -3005,6 +3113,80 @@ export default function App() {
       <div className="dialog-actions"><button className="outline-btn" onClick={() => setEditingNote(null)}>Cancelar</button><button className="primary-btn" onClick={() => { commit({ ...drawing, notes: drawing.notes.map((n) => n.id === editingNote.id ? editingNote : n) }); setEditingNote(null); }}>Guardar cambios</button></div>
     </div></div>}
     {dialog && <div className="modal-backdrop" onClick={() => setDialog(null)}><div className="dialog" onClick={(e) => e.stopPropagation()}><div className="dialog-head"><div><span className="eyebrow">{dialog === 'name' ? 'PUBCHEM' : dialog === 'smiles' ? 'IMPORTAR ESTRUCTURA' : 'ANOTACIÓN'}</span><h2>{dialog === 'name' ? 'Estructura desde nombre' : dialog === 'smiles' ? 'Añadir una molécula' : 'Añadir texto'}</h2></div><button onClick={() => setDialog(null)}>×</button></div>{dialog === 'name' ? <><label className="dialog-label">Nombre químico, IUPAC, español o común</label><input className="text-input" value={dialogText} onChange={(e) => setDialogText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void importFromName(); }} placeholder="Ej. nifedipina, caffeine, aspirin, DMF, 2-methylphenol" autoFocus/></> : dialog === 'smiles' ? <><label className="dialog-label">Pega una cadena SMILES o elige un archivo (.mol, .sdf, .cdxml, .xyz, .cif)</label><textarea rows={4} value={dialogText} onChange={(e) => setDialogText(e.target.value)} placeholder="Ej. c1ccccc1" autoFocus/><label className="file-drop"><Icon name="import"/> Seleccionar archivo MOL / SDF / CDXML / XYZ / CIF<input type="file" accept=".mol,.sdf,.cdxml,.xyz,.cif,.json" onChange={(e) => openMolFile(e.target.files?.[0])}/></label></> : <><label className="dialog-label">Texto que aparecerá en el lienzo</label><input className="text-input" value={dialogText} onChange={(e) => setDialogText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addTextNote(); }} placeholder="p. ej. disolvente, temperatura, hν, S₁…" autoFocus/></>}<div className="dialog-actions"><button className="outline-btn" onClick={() => setDialog(null)}>Cancelar</button><button className="primary-btn" onClick={dialog === 'name' ? importFromName : dialog === 'smiles' ? parseSmiles : addTextNote}>{dialog === 'name' ? 'Buscar en PubChem' : dialog === 'smiles' ? 'Importar estructura' : 'Añadir texto'}</button></div></div></div>}
+    {settingsOpen && (
+      <SettingsModal
+        themeMode={themeMode}
+        onChangeThemeMode={setThemeMode}
+        uiScale={uiScale}
+        onChangeUiScale={setUiScale}
+        panelOpen={panelOpen}
+        onChangePanelOpen={setPanelOpen}
+        documentStyle={documentStyle}
+        documentPresets={documentPresets}
+        canvasBgSwatches={CANVAS_BG_SWATCHES}
+        isHexDark={isHexDark}
+        onChangeDocumentStyle={(s) => setDocumentStyle(s)}
+        gridMode={gridMode}
+        onChangeGridMode={setGridMode}
+        gridSnap={gridSnap}
+        onChangeGridSnap={setGridSnap}
+        gridScale={gridScale}
+        onChangeGridScale={setGridScale}
+        gridAngle={gridAngle}
+        onChangeGridAngle={setGridAngle}
+        smartGuidesEnabled={smartGuidesEnabled}
+        onChangeSmartGuides={setSmartGuidesEnabled}
+        cipEnabled={cipEnabled}
+        onChangeCipEnabled={setCipEnabled}
+        restoreSession={restoreSession}
+        onChangeRestoreSession={setRestoreSession}
+        autoLookupIupac={autoLookupIupac}
+        onChangeAutoLookupIupac={setAutoLookupIupac}
+        onExportSettings={() => {
+          const payload = localStorage.getItem(USER_PREFS_KEY) ?? '{}';
+          download('chemraw-opciones.json', payload, 'application/json');
+          setNotice('Opciones exportadas a chemraw-opciones.json');
+        }}
+        onImportSettings={async (file) => {
+          try {
+            const p = JSON.parse(await file.text()) as Partial<StoredUserPrefs>;
+            if (p.themeMode) setThemeMode(p.themeMode);
+            if (typeof p.uiScale === 'number') setUiScale(p.uiScale);
+            if (typeof p.panelOpen === 'boolean') setPanelOpen(p.panelOpen);
+            if (typeof p.cipEnabled === 'boolean') setCipEnabled(p.cipEnabled);
+            if (p.documentStyle) setDocumentStyle({ ...documentPresets[0], ...p.documentStyle });
+            if (p.openSections) setOpenSections({ ...DEFAULT_OPEN_SECTIONS, ...p.openSections });
+            if (p.gridMode) setGridMode(p.gridMode);
+            if (typeof p.gridSnap === 'boolean') setGridSnap(p.gridSnap);
+            if (typeof p.gridScale === 'number') setGridScale(p.gridScale);
+            if (typeof p.gridAngle === 'number') setGridAngle(p.gridAngle);
+            if (typeof p.smartGuidesEnabled === 'boolean') setSmartGuidesEnabled(p.smartGuidesEnabled);
+            if (typeof p.restoreSession === 'boolean') setRestoreSession(p.restoreSession);
+            if (typeof p.autoLookupIupac === 'boolean') setAutoLookupIupac(p.autoLookupIupac);
+            setNotice('Preferencias importadas correctamente');
+          } catch {
+            setNotice('Archivo de opciones no válido');
+          }
+        }}
+        onResetDefaults={() => {
+          setThemeMode('system');
+          setUiScale(100);
+          setPanelOpen(true);
+          setCipEnabled(false);
+          setDocumentStyle(documentPresets[0]);
+          setOpenSections(DEFAULT_OPEN_SECTIONS);
+          setGridMode('dots');
+          setGridSnap(true);
+          setGridScale(100);
+          setGridAngle(0);
+          setSmartGuidesEnabled(true);
+          setRestoreSession(true);
+          setAutoLookupIupac(true);
+          setNotice('Opciones restablecidas a valores de fábrica');
+        }}
+        onClose={() => setSettingsOpen(false)}
+      />
+    )}
     {viewer3D && <Viewer3DModal atoms={viewer3D.atoms} totalCharge={viewer3D.totalCharge} title={activeTab.name} onClose={() => setViewer3D(null)} onOpenCompChem={() => { setCompChemData({ atoms: viewer3D.atoms, totalCharge: viewer3D.totalCharge }); setViewer3D(null); }} onDownloadXyz={() => { download(`${activeTab.name.toLowerCase().replace(/\s+/g, '_')}.xyz`, viewer3D.xyzText, 'chemical/x-xyz'); setNotice('Archivo .xyz descargado'); }} onDownloadZmat={(zmatText) => { download(`${activeTab.name.toLowerCase().replace(/\s+/g, '_')}.zmat`, zmatText, 'text/plain'); setNotice('Archivo .zmat descargado'); }} onCopyZmat={(zmatText) => { navigator.clipboard?.writeText(zmatText); setNotice('Z-Matrix copiada al portapapeles'); }} onDownloadGaussian={(comText) => { download(`${activeTab.name.toLowerCase().replace(/\s+/g, '_')}.com`, comText, 'text/plain'); setNotice('Archivo Gaussian .com descargado'); }} />}
   </main>;
 }

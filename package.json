@@ -22,7 +22,7 @@
     },
     "files": [
       "dist/**/*",
-      "electron/main.cjs",
+      "electron/**/*",
       "build/icon.png",
       "package.json"
     ],
