@@ -1,6 +1,6 @@
 # ChemRaw — Libre como un radical
 
-> **Libre como un radical.** Editor de estructuras químicas 2D/3D open-source (React + TypeScript + Vite + OpenChemLib) listo para publicaciones, pósters, fotoquímica y química computacional.
+## Editor de estructuras químicas 2D/3D open-source (React + TypeScript + Vite + OpenChemLib) listo para publicaciones y pósters.
 
 ## Características
 - **Calidad editorial (ACS / RSC / Wiley / Pósters)**: hidrógenos implícitos automáticos orientados (`OH`/`HO`, `NH₂`/`H₂N`), cuñas discontinuas ACS graduadas, enlaces dobles centrados/interiores, escala de exportación (`100% ACS`, `150% Diapositiva`, `200% Póster`), colores selectivos y halos Donador/Aceptor.
