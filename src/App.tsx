@@ -447,6 +447,7 @@ export default function App() {
   const scaleDragRef = useRef<{ cx: number; cy: number; startDist: number; origAtoms: Map<string, { x: number; y: number }>; origNotes: Map<string, { x: number; y: number }> } | null>(null);
   const [draggingFile, setDraggingFile] = useState(false);
   const [gridMode, setGridMode] = useState<'dots' | 'hex' | 'none'>('dots');
+  const [gridSnap, setGridSnap] = useState(true);
   const [gridScale, setGridScale] = useState(100);
   const [gridAngle, setGridAngle] = useState(0);
   const [gridPopoverOpen, setGridPopoverOpen] = useState(false);
@@ -678,7 +679,7 @@ export default function App() {
   const HEX_W = BOND_LENGTH * Math.sqrt(3);
   const HEX_H = BOND_LENGTH * 3;
   const snapToHexPoint = (p: { x: number; y: number }, mode: 'vertex' | 'center', threshold = 22) => {
-    if (gridMode !== 'hex') return p;
+    if (gridMode !== 'hex' || !gridSnap) return p;
     const gScale = gridScale / 100;
     const sBond = BOND_LENGTH * gScale;
     const sW = sBond * Math.sqrt(3);
@@ -793,12 +794,12 @@ export default function App() {
       const center = { x: anchor.x + Math.cos(direction) * radius, y: anchor.y + Math.sin(direction) * radius };
       points = polygon(center.x, center.y, template.n, radius, direction + Math.PI);
     } else {
-      const centerPt = (!freePlace && gridMode === 'hex') ? snapToHexPoint(p, 'center', 30) : p;
-      const isFlatGrid = gridMode === 'hex' && (Math.abs((gridAngle % 60) - 30) < 2);
+      const centerPt = (!freePlace && gridMode === 'hex' && gridSnap) ? snapToHexPoint(p, 'center', 30) : p;
+      const isFlatGrid = gridMode === 'hex' && gridSnap && (Math.abs((gridAngle % 60) - 30) < 2);
       const baseOffset = isFlatGrid
         ? (template.n === 6 ? 0 : Math.PI / 2 - Math.PI / template.n)
-        : -Math.PI / 2 + (gridMode === 'hex' ? (gridAngle * Math.PI) / 180 : 0);
-      const effRadius = gridMode === 'hex' && !freePlace ? (BOND_LENGTH * (gridScale / 100)) / (2 * Math.sin(Math.PI / template.n)) : radius;
+        : -Math.PI / 2 + (gridMode === 'hex' && gridSnap ? (gridAngle * Math.PI) / 180 : 0);
+      const effRadius = gridMode === 'hex' && gridSnap && !freePlace ? (BOND_LENGTH * (gridScale / 100)) / (2 * Math.sin(Math.PI / template.n)) : radius;
       points = polygon(centerPt.x, centerPt.y, template.n, effRadius, baseOffset + (ringAngle * Math.PI) / 180);
     }
     const center = points.reduce((sum, pt) => ({ x: sum.x + pt.x / points.length, y: sum.y + pt.y / points.length }), { x: 0, y: 0 });
@@ -1138,15 +1139,21 @@ export default function App() {
   const buildZigzagChainPoints = (start: { x: number; y: number }, end: { x: number; y: number }) => {
     const dx = end.x - start.x, dy = end.y - start.y;
     const dist = Math.hypot(dx, dy);
-    const stepForward = BOND_LENGTH * Math.cos(Math.PI / 6); // 30° from axis => 120° bond angles
+    const snapHex = gridMode === 'hex' && gridSnap;
+    const segLen = snapHex ? BOND_LENGTH * (gridScale / 100) : BOND_LENGTH;
+    const stepForward = segLen * Math.cos(Math.PI / 6);
     const count = Math.max(1, Math.min(20, Math.round(dist / stepForward)));
-    const baseAngle = Math.atan2(dy, dx);
+    const rawAngle = Math.atan2(dy, dx);
+    const gridRad = (gridAngle * Math.PI) / 180;
+    const baseAngle = snapHex
+      ? gridRad + Math.round((rawAngle - gridRad) / (Math.PI / 3)) * (Math.PI / 3)
+      : rawAngle;
     const pts: Array<{ x: number; y: number }> = [{ x: start.x, y: start.y }];
     let cx = start.x, cy = start.y;
     for (let i = 0; i < count; i += 1) {
       const ang = baseAngle + (i % 2 === 0 ? -Math.PI / 6 : Math.PI / 6);
-      cx += Math.cos(ang) * BOND_LENGTH;
-      cy += Math.sin(ang) * BOND_LENGTH;
+      cx += Math.cos(ang) * segLen;
+      cy += Math.sin(ang) * segLen;
       pts.push({ x: cx, y: cy });
     }
     return pts;
@@ -2601,6 +2608,12 @@ export default function App() {
             <button className={gridMode === 'hex' ? 'active' : ''} onClick={() => setGridMode('hex')}>Hexagonal</button>
             <button className={gridMode === 'none' ? 'active' : ''} onClick={() => setGridMode('none')}>Oculta</button>
           </div>
+          {gridMode === 'hex' && (
+            <div className="gp-modes" style={{ gridTemplateColumns: '1fr 1fr' }}>
+              <button className={gridSnap ? 'active' : ''} onClick={() => setGridSnap(true)}>🧲 Ajustar al grid</button>
+              <button className={!gridSnap ? 'active' : ''} onClick={() => setGridSnap(false)}>✋ Modo libre</button>
+            </div>
+          )}
           <label className="gp-field">
             <span>Escala: <EditableNumber value={gridScale} min={25} max={400} suffix="%" onChange={setGridScale} /></span>
             <input type="range" min={50} max={250} step={5} value={Math.min(250, Math.max(50, gridScale))} onChange={(e) => setGridScale(Number(e.target.value))}/>
