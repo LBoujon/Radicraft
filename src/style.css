@@ -390,7 +390,7 @@
 .settings-footer-note{margin-right:auto;font-size:12px;color:var(--muted)}
 
 /* Elevated, legible canvas header card (Lienzo químico / Estilo) — docked flush top-left & collapsible */
-.paper-label{top:0;left:0;padding:7px 10px 7px 14px;gap:8px;border:1px solid var(--line);border-top:0;border-left:0;border-radius:0 0 10px 0;background:var(--side);box-shadow:0 3px 12px #26314514;color:var(--ink);font-size:13.5px;font-weight:600;z-index:10;display:flex;align-items:center}
+.paper-label{top:0;left:0;padding:7px 10px 7px 14px;gap:8px;border:1px solid var(--line);border-top:0;border-left:0;border-radius:0 0 10px 0;background:var(--side);box-shadow:0 3px 12px #26314514;color:var(--ink);font-size:13.5px;font-weight:600;z-index:10;display:flex;align-items:center;pointer-events:auto}
 .paper-label.collapsed{padding:0}
 .paper-expand-btn{display:flex;align-items:center;gap:6px;padding:6px 12px;border:0;background:transparent;color:var(--ink);font-size:13px;font-weight:600;border-radius:0 0 10px 0}
 .paper-expand-btn:hover{background:var(--soft)}

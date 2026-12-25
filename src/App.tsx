@@ -870,12 +870,13 @@ export default function App() {
   };
   const regularRingOnEdge = (a: Atom, b: Atom, size: number, toward: { x: number; y: number }) => {
     const dx = b.x - a.x, dy = b.y - a.y;
+    const edgeLen = Math.hypot(dx, dy) || BOND_LENGTH;
     const cross = dx * (toward.y - (a.y + b.y) / 2) - dy * (toward.x - (a.x + b.x) / 2);
     const turn = (cross >= 0 ? 1 : -1) * Math.PI * 2 / size;
     const points = [{ x: a.x, y: a.y }];
     let x = a.x, y = a.y, angle = Math.atan2(dy, dx);
     for (let i = 1; i < size; i += 1) {
-      x += BOND_LENGTH * Math.cos(angle); y += BOND_LENGTH * Math.sin(angle);
+      x += edgeLen * Math.cos(angle); y += edgeLen * Math.sin(angle);
       points.push({ x, y }); angle += turn;
     }
     return points;
@@ -924,12 +925,85 @@ export default function App() {
       return { ...a, x: cx + dx * cos - dy * sin, y: cy + dx * sin + dy * cos };
     });
   };
+  const findSnapBond = (p: { x: number; y: number }, maxDist = 28): Bond | null => {
+    let best: Bond | null = null;
+    let bestD = maxDist;
+    for (const bond of drawing.bonds) {
+      const a = atomMap.get(bond.a), b = atomMap.get(bond.b);
+      if (!a || !b) continue;
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      const dMid = Math.hypot(p.x - mx, p.y - my);
+      if (dMid < bestD) { bestD = dMid; best = bond; }
+    }
+    return best;
+  };
+  const snapGeomToExistingAtoms = (geom: { atoms: Atom[]; bonds: Bond[] }, threshold = 24) => {
+    if (!drawing.atoms.length || !geom.atoms.length) return geom;
+    let bestDx = 0, bestDy = 0, bestScore = -1, bestDist = threshold;
+    for (const ga of geom.atoms) {
+      for (const ea of drawing.atoms) {
+        const d = Math.hypot(ea.x - ga.x, ea.y - ga.y);
+        if (d > threshold) continue;
+        const dx = ea.x - ga.x, dy = ea.y - ga.y;
+        let matches = 0;
+        for (const ga2 of geom.atoms) {
+          const sx = ga2.x + dx, sy = ga2.y + dy;
+          if (drawing.atoms.some((ea2) => Math.hypot(ea2.x - sx, ea2.y - sy) <= 10)) matches += 1;
+        }
+        if (matches > bestScore || (matches === bestScore && d < bestDist)) {
+          bestScore = matches;
+          bestDist = d;
+          bestDx = dx;
+          bestDy = dy;
+        }
+      }
+    }
+    if (bestScore < 1) return geom;
+    return {
+      atoms: geom.atoms.map((a) => ({ ...a, x: a.x + bestDx, y: a.y + bestDy })),
+      bonds: geom.bonds,
+    };
+  };
   const makeRingGeometry = (template: RingTemplate, p: { x: number; y: number }, freePlace = false) => {
+    // Magnetic edge fusion for simple polygons when hovering near an existing bond
+    if (!freePlace && !template.smiles && !template.special && !template.fused && drawing.bonds.length > 0) {
+      const snapBond = findSnapBond(p, 30);
+      if (snapBond) {
+        const a = atomMap.get(snapBond.a), b = atomMap.get(snapBond.b);
+        if (a && b) {
+          const pts = regularRingOnEdge(a, b, template.n, p);
+          const ringAtoms: Atom[] = pts.map((pt, i) => {
+            let el = 'C';
+            if (i >= 2) {
+              if (template.el === 'N' || template.el === 'O' || template.el === 'S') el = i === 2 ? template.el : 'C';
+              if (template.el === 'NH') el = i === 2 ? 'N' : 'C';
+              if (template.el === 'imid' && (i === 2 || i === 4)) el = 'N';
+            }
+            return { id: id(), ...pt, element: el };
+          });
+          const sharedIsDouble = snapBond.kind === 'double';
+          const ringBonds: Bond[] = ringAtoms.map((atom, i) => {
+            const next = ringAtoms[(i + 1) % ringAtoms.length];
+            let kind = 'single';
+            if (template.aromatic && i > 0) {
+              if (template.n === 6) {
+                kind = sharedIsDouble ? (i === 2 || i === 4 ? 'double' : 'single') : (i === 1 || i === 3 || i === 5 ? 'double' : 'single');
+              } else if (template.n === 5) {
+                kind = (i === 2 || i === 4) ? 'double' : 'single';
+              }
+            }
+            return { id: id(), a: atom.id, b: next.id, kind };
+          });
+          return { atoms: ringAtoms, bonds: ringBonds };
+        }
+      }
+    }
     if (template.smiles) {
       const centerPt = (!freePlace && gridMode === 'hex') ? snapToHexPoint(p, 'center', 30) : p;
       const effLen = (!freePlace && gridMode === 'hex') ? BOND_LENGTH * (gridScale / 100) : BOND_LENGTH;
       const totalAngle = ringAngle + (gridMode === 'hex' && !freePlace ? gridAngle : 0);
-      return buildTemplateFromSmiles(template.smiles, centerPt, effLen, totalAngle) ?? { atoms: [], bonds: [] };
+      const built = buildTemplateFromSmiles(template.smiles, centerPt, effLen, totalAngle) ?? { atoms: [], bonds: [] };
+      return freePlace ? built : snapGeomToExistingAtoms(built, 24);
     }
     if (template.special === 'chair') {
       const chairPts = [
@@ -1052,14 +1126,14 @@ export default function App() {
         bonds.push({ id: id(), a: atom.id, b: next.id, kind });
       });
     });
-    return { atoms, bonds };
+    return freePlace ? { atoms, bonds } : snapGeomToExistingAtoms({ atoms, bonds }, 22);
   };
   const placeRing = (p: { x: number; y: number }, freePlace = false) => {
     const geometry = makeRingGeometry(ringTemplate, p, freePlace);
     const atomIds = new Map<string, string>();
     const addedAtoms: Atom[] = [];
     geometry.atoms.forEach((atom) => {
-      const existing = drawing.atoms.find((candidate) => Math.hypot(candidate.x - atom.x, candidate.y - atom.y) <= 9);
+      const existing = drawing.atoms.find((candidate) => Math.hypot(candidate.x - atom.x, candidate.y - atom.y) <= 12);
       if (existing) atomIds.set(atom.id, existing.id);
       else { const created = { ...atom, id: id() }; atomIds.set(atom.id, created.id); addedAtoms.push(created); }
     });
