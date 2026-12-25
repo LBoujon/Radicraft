@@ -19,9 +19,9 @@
 
 ## ¿Por qué Radicraft?
 
-En el día a día de investigación o docencia acabamos saltando entre tres programas distintos solo para pasar de una idea a una figura: un editor de pago para dibujar moléculas limpias, otra herramienta para preparar geometrías 3D e inputs de Gaussian/ORCA, y una tercera para montar esquemas de reacción o espectros.
+La mayoría de los editores químicos arrastran los mismos problemas: licencias caras, barras de herramientas recargadas ancladas en los años 2000 y nula conexión con la química computacional.
 
-Radicraft reúne todo ese flujo en un único espacio de trabajo limpio que funciona **100% en local** en Linux, Windows, iOS/iPadOS y navegador.
+Radicraft apuesta por otro enfoque. Es open-source, ligero y está diseñado para sentirse moderno e intuitivo desde el primer clic. En lugar de saturar la pantalla, mantiene una interfaz minimalista integrando las herramientas que de verdad aceleran un flujo computacional: pasa de un boceto 2D a archivos de entrada, análisis de resultados y figuras de publicación en un solo lugar.
 
 ---
 
