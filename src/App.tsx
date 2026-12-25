@@ -943,13 +943,7 @@ export default function App() {
     }
     return gapStart + largestGap / 2;
   };
-  const bondOrder = (kind: string) => kind === 'double' ? 2 : kind === 'triple' ? 3 : kind === 'aromatic' ? 1.5 : 1;
-  const canAddBond = (atom: Atom, kind: string) => {
-    const usedValence = drawing.bonds.filter((bond) => bond.a === atom.id || bond.b === atom.id).reduce((sum, bond) => sum + bondOrder(bond.kind), 0);
-    return usedValence + bondOrder(kind) <= (valence[atom.element] ?? 4) + (atom.charge ?? 0);
-  };
   const sproutFromAtom = (atom: Atom, kind: string, endpointElement = 'C') => {
-    if (!canAddBond(atom, kind)) return;
     const angle = smartSproutAngle(atom);
     let endpoint = { x: atom.x + Math.cos(angle) * BOND_LENGTH, y: atom.y + Math.sin(angle) * BOND_LENGTH };
     const target = nearestAtom(endpoint);
@@ -1935,8 +1929,7 @@ export default function App() {
         const startAtom = start ?? { id: id(), ...dragInfo.start, element: 'C' };
         const endAtom = target ?? { id: id(), ...endpoint, element: endpointElement };
         const alreadyConnected = drawing.bonds.some((bond) => (bond.a === startAtom.id && bond.b === endAtom.id) || (bond.b === startAtom.id && bond.a === endAtom.id));
-        const valenceAllowed = canAddBond(startAtom, bondKind) && (!target || canAddBond(target, bondKind));
-        if (endAtom.id !== startAtom.id && !alreadyConnected && valenceAllowed) {
+        if (endAtom.id !== startAtom.id && !alreadyConnected) {
           commit({
             ...drawing,
             atoms: [...drawing.atoms, ...(start ? [] : [startAtom]), ...(target ? [] : [endAtom])],
@@ -3775,10 +3768,13 @@ export default function App() {
           <div className="molecule-card"><div className="molecule-card-top"><div className="molecule-glyph"><svg viewBox="0 0 40 40" fill="none"><path d="M21.9 20.5 L23.5 20.7 M21.9 17.4 L24.5 17.8 M21.9 14.3 L25.5 14.9 M21.9 11.3 L26.5 12.1" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" opacity=".45"/><path d="M22 25 L30.8 13.2 L35 16.8 Z" fill="currentColor"/><path d="M32.3 10.9 L36.4 14.4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" opacity=".75"/><path d="M34 8.2 L38.2 11.8" stroke="#f43f5e" strokeWidth="2.4" strokeLinecap="round"/><path d="M4.5 33 L11 25 L22 25 L28.5 33" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"/><path d="M8 34.4 L13.1 28.1" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg></div><div><strong>{activeTab.name}</strong><span>{selectionAtoms.length ? 'Selección activa' : 'Compuesto único'}</span></div><button className="card-menu" title="Insertar análisis en el lienzo" onClick={insertAnalysisBox}>+T</button></div><div className="formula">{activeFormula}</div><div className="formula-caption">{propertyScope.toUpperCase()} · FÓRMULA MOLECULAR</div></div>
           <div className="stats-grid"><div className="stat-card"><span>Masa exacta</span><strong>{activeExactMass.toFixed(4)} <small>Da</small></strong></div><div className="stat-card"><span>Peso molecular</span><strong>{activeMolecularWeight.toFixed(2)} <small>g/mol</small></strong></div></div>
           {msAdducts && (
-            <div className="ms-adducts-row" title="Iones frecuentes en espectrometría de masas ESI (m/z)">
-              <span><b>[M+H]⁺</b> {msAdducts.mhPlus.toFixed(4)}</span>
-              <span><b>[M+Na]⁺</b> {msAdducts.mNaPlus.toFixed(4)}</span>
-              <span><b>[M−H]⁻</b> {msAdducts.mhMinus.toFixed(4)}</span>
+            <div className="identifier" style={{ marginTop: 8 }}>
+              <div className="field-label">ADUCTOS MS (ESI m/z)</div>
+              <div className="ms-adducts-row" title="Iones frecuentes en espectrometría de masas ESI (m/z)">
+                <span><b>[M+H]⁺</b> {msAdducts.mhPlus.toFixed(4)}</span>
+                <span><b>[M+Na]⁺</b> {msAdducts.mNaPlus.toFixed(4)}</span>
+                <span><b>[M−H]⁻</b> {msAdducts.mhMinus.toFixed(4)}</span>
+              </div>
             </div>
           )}
           <div className="identifier"><div className="field-label">NOMBRE IUPAC <span className="iupac-actions">{iupacName.value && <span className="copy" onClick={() => { const maxY = Math.max(...drawing.atoms.map((a) => a.y)); const cx = drawing.atoms.reduce((s, a) => s + a.x, 0) / (drawing.atoms.length || 1); commit({ ...drawing, notes: [...drawing.notes, { id: id(), x: cx - 70, y: maxY + 38, kind: 'text', text: iupacName.value }] }); setNotice('Nombre IUPAC insertado en el lienzo'); }}>+ Lienzo</span>}{iupacName.value && <span className="copy" onClick={() => { navigator.clipboard?.writeText(iupacName.value); setNotice('Nombre IUPAC copiado'); }}>Copiar</span>}</span></div><div className={`code-box ${!iupacName.value ? 'muted' : ''}`}>{iupacName.loading ? 'Calculando IUPAC…' : (iupacName.value || 'No disponible para esta estructura')}</div></div>
