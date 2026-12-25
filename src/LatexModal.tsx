@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
-import { renderLatexToSvg } from './latexSvg';
+import { useEffect, useRef, useState } from 'react';
+import { getCachedLatexSvg, renderLatexToSvgAsync, type LatexSvgResult } from './latexSvg';
 import { ColorPickerRow } from './ColorPickerRow';
 
 type Swatch = { label: string; value: string };
@@ -35,7 +35,33 @@ export function LatexModal({ initialTex, initialSize, initialColor, swatches, is
   const [color, setColor] = useState(initialColor);
   const taRef = useRef<HTMLTextAreaElement>(null);
 
-  const rendered = useMemo(() => renderLatexToSvg(tex), [tex]);
+  const [rendered, setRendered] = useState<LatexSvgResult>(() => getCachedLatexSvg(initialTex) ?? { viewBox: '0 0 100 40', widthEx: 4, heightEx: 1.5, innerSvg: '' });
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const trimmed = tex.trim();
+    if (!trimmed) {
+      setRendered({ viewBox: '0 0 100 40', widthEx: 2, heightEx: 1, innerSvg: '' });
+      setLoading(false);
+      return;
+    }
+    const cached = getCachedLatexSvg(trimmed);
+    if (cached) {
+      setRendered(cached);
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    void renderLatexToSvgAsync(trimmed).then((res) => {
+      if (!cancelled) {
+        setRendered(res);
+        setLoading(false);
+      }
+    });
+    return () => { cancelled = true; };
+  }, [tex]);
+
   const exPx = fontSize * 0.52;
   const previewW = Math.max(24, rendered.widthEx * exPx);
   const previewH = Math.max(18, rendered.heightEx * exPx);
@@ -76,7 +102,9 @@ export function LatexModal({ initialTex, initialSize, initialColor, swatches, is
 
         <div className="latex-preview-box" style={{ color: color || 'var(--ink)' }}>
           {tex.trim() ? (
-            rendered.error ? (
+            loading && !rendered.innerSvg ? (
+              <span className="latex-placeholder">Cargando motor LaTeX…</span>
+            ) : rendered.error ? (
               <span className="latex-error">{rendered.error}</span>
             ) : (
               <svg

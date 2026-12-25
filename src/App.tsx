@@ -12,7 +12,7 @@ import { CompChemModal } from './CompChemModal';
 import { QuickImportModal } from './QuickImportModal';
 import { ColorPickerRow } from './ColorPickerRow';
 import { LatexModal } from './LatexModal';
-import { renderLatexToSvg } from './latexSvg';
+import { getCachedLatexSvg, renderLatexToSvgAsync } from './latexSvg';
 
 type Tool =
   | 'select' | 'lasso' | 'pan' | 'bond' | 'double' | 'triple' | 'wedge' | 'hash' | 'wavy' | 'aromatic'
@@ -425,6 +425,16 @@ export default function App() {
   const toggleSection = (key: keyof typeof openSections) => setOpenSections((s) => ({ ...s, [key]: !s[key] }));
   const [editingNote, setEditingNote] = useState<Note | null>(null);
   const [latexModal, setLatexModal] = useState<{ noteId?: string; x: number; y: number; tex: string; fontSize: number; color: string } | null>(null);
+  const [, setLatexTick] = useState(0);
+  useEffect(() => {
+    const missing = drawing.notes.filter((n) => n.kind === 'latex' && n.text && !getCachedLatexSvg(n.text));
+    if (!missing.length) return;
+    let cancelled = false;
+    void Promise.all(missing.map((n) => renderLatexToSvgAsync(n.text ?? ''))).then(() => {
+      if (!cancelled) setLatexTick((t) => t + 1);
+    });
+    return () => { cancelled = true; };
+  }, [drawing.notes]);
   const [renamingTab, setRenamingTab] = useState<{ id: string; value: string } | null>(null);
   const [tracingImage, setTracingImage] = useState<{ url: string; opacity: number } | null>(null);
   const [internalClipboard, setInternalClipboard] = useState<{ atoms: Atom[]; bonds: Bond[]; notes: Note[] } | null>(null);
@@ -2485,7 +2495,10 @@ export default function App() {
                   {note.bottomText && <text x="0" y="19" textAnchor="middle" style={{ fill: strokeCol, fontSize: 11, stroke: 'none' }}>{withChemicalSubscripts(note.bottomText)}</text>}
                   {note.kind === 'text' && <text x="0" y="0" style={{ fill: strokeCol, fontSize: note.fontSize ?? 14, fontWeight: 600, stroke: 'none' }}>{withChemicalSubscripts(note.text ?? '')}</text>}
                   {note.kind === 'latex' && (() => {
-                    const res = renderLatexToSvg(note.text ?? '');
+                    const res = getCachedLatexSvg(note.text ?? '');
+                    if (!res || !res.innerSvg) {
+                      return <text x="0" y="0" textAnchor="middle" style={{ fill: strokeCol, fontSize: 12, stroke: 'none' }}>{note.text ?? 'LaTeX…'}</text>;
+                    }
                     const exPx = (note.fontSize ?? 18) * 0.52;
                     const w = Math.max(20, res.widthEx * exPx);
                     const h = Math.max(14, res.heightEx * exPx);
