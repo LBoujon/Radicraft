@@ -24,12 +24,16 @@ echo "2/3 Compilando Radicraft..."
 npm run build
 
 echo "3/3 Creando lanzador de escritorio e icono..."
-mkdir -p "$BIN_DIR" "$ICON_DIR" "$DESKTOP_DIR"
+PNG_ICON_DIR="$HOME/.local/share/icons/hicolor/512x512/apps"
+PIXMAPS_DIR="$HOME/.local/share/pixmaps"
+mkdir -p "$BIN_DIR" "$ICON_DIR" "$PNG_ICON_DIR" "$PIXMAPS_DIR" "$DESKTOP_DIR"
 cp "$APP_DIR/public/favicon.svg" "$ICON_DIR/radicraft.svg"
+cp "$APP_DIR/build/icon.png" "$PNG_ICON_DIR/radicraft.png"
+cp "$APP_DIR/build/icon.png" "$PIXMAPS_DIR/radicraft.png"
 
 cat > "$BIN_DIR/radicraft" <<EOF
 #!/usr/bin/env bash
-exec "$APP_DIR/node_modules/.bin/electron" "$APP_DIR" "\$@"
+exec "$APP_DIR/node_modules/.bin/electron" --class=radicraft "$APP_DIR" "\$@"
 EOF
 chmod +x "$BIN_DIR/radicraft"
 ln -sf "$BIN_DIR/radicraft" "$BIN_DIR/chemraw"
@@ -44,9 +48,10 @@ Icon=radicraft
 Terminal=false
 Type=Application
 Categories=Science;Chemistry;Education;
-StartupWMClass=Radicraft
+StartupWMClass=radicraft
 EOF
 
+command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$DESKTOP_DIR" 2>/dev/null || true
 
 echo ""

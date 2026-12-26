@@ -1,6 +1,31 @@
-const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, nativeImage, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
+
+// Associate running window with radicraft.desktop (Wayland app_id / Linux taskbar icon)
+app.setName('Radicraft');
+if (process.platform === 'linux' && typeof app.setDesktopName === 'function') {
+  app.setDesktopName('radicraft.desktop');
+}
+
+function getAppIcon() {
+  const candidates = process.platform === 'win32'
+    ? [
+        path.join(__dirname, '..', 'build', 'icon.ico'),
+        path.join(__dirname, '..', 'build', 'icon.png'),
+      ]
+    : [
+        path.join(__dirname, '..', 'build', 'icon.png'),
+        path.join(__dirname, '..', 'public', 'icon-512.png'),
+      ];
+  for (const p of candidates) {
+    if (fs.existsSync(p)) {
+      const img = nativeImage.createFromPath(p);
+      if (!img.isEmpty()) return img;
+    }
+  }
+  return undefined;
+}
 
 function getStateFilePath() {
   return path.join(app.getPath('userData'), 'window-state.json');
@@ -54,6 +79,7 @@ let mainWin = null;
 
 function createWindow() {
   const saved = loadWindowState();
+  const appIcon = getAppIcon();
   const win = new BrowserWindow({
     width: saved.width,
     height: saved.height,
@@ -61,7 +87,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 640,
     title: 'Radicraft — Libre como un radical',
-    icon: path.join(__dirname, '..', 'build', 'icon.png'),
+    ...(appIcon ? { icon: appIcon } : {}),
     autoHideMenuBar: true,
     backgroundColor: '#12151e',
     alwaysOnTop: saved.alwaysOnTop,
@@ -71,6 +97,9 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
     },
   });
+  if (appIcon && typeof win.setIcon === 'function') {
+    win.setIcon(appIcon);
+  }
 
   mainWin = win;
   win.__normalBounds = { width: saved.width, height: saved.height, x: saved.x, y: saved.y };
