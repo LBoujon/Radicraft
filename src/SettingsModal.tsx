@@ -3,6 +3,7 @@ import type { DocumentStyle } from './chemUtils';
 import { ColorPickerRow } from './ColorPickerRow';
 import { EditableNumber } from './EditableNumber';
 import { type AppLang, tr, bi, trPresetName } from './i18n';
+import { DEFAULT_SHORTCUTS, SHORTCUT_CATALOG, SHORTCUT_CATEGORIES, eventToShortcutCombo, formatShortcutCombo } from './shortcuts';
 
 export type ThemeMode = 'dark' | 'light' | 'system';
 
@@ -106,13 +107,15 @@ type Props = {
   onChangeRestoreSession: (enabled: boolean) => void;
   autoLookupIupac: boolean;
   onChangeAutoLookupIupac: (enabled: boolean) => void;
+  customShortcuts: Record<string, string>;
+  onChangeCustomShortcuts: (shortcuts: Record<string, string>) => void;
   onExportSettings: () => void;
   onImportSettings: (file: File) => void;
   onResetDefaults: () => void;
   onClose: () => void;
 };
 
-type SectionTab = 'appearance' | 'canvas' | 'window' | 'workflow';
+type SectionTab = 'appearance' | 'canvas' | 'shortcuts' | 'window' | 'workflow';
 
 const WINDOW_PRESETS = [
   { labelEs: 'Compacta (1280×800)', labelEn: 'Compact (1280×800)', w: 1280, h: 800 },
@@ -137,11 +140,29 @@ export function SettingsModal(props: Props) {
     cipEnabled, onChangeCipEnabled,
     restoreSession, onChangeRestoreSession,
     autoLookupIupac, onChangeAutoLookupIupac,
+    customShortcuts, onChangeCustomShortcuts,
     onExportSettings, onImportSettings, onResetDefaults,
     onClose,
   } = props;
 
   const [tab, setTab] = useState<SectionTab>('appearance');
+  const [recordingId, setRecordingId] = useState<string | null>(null);
+  const [shortcutFilter, setShortcutFilter] = useState('');
+  const resolvedShortcuts: Record<string, string> = { ...DEFAULT_SHORTCUTS, ...customShortcuts };
+  const assignShortcut = (actionId: string, combo: string) => {
+    const next: Record<string, string> = { ...customShortcuts };
+    if (combo) {
+      // Prevent duplicate bindings: unbind any other action using the same combo
+      for (const def of SHORTCUT_CATALOG) {
+        if (def.id === actionId) continue;
+        const cur = next[def.id] !== undefined ? next[def.id] : def.defaultKey;
+        if (cur === combo) next[def.id] = '';
+      }
+    }
+    if (combo === DEFAULT_SHORTCUTS[actionId]) delete next[actionId];
+    else next[actionId] = combo;
+    onChangeCustomShortcuts(next);
+  };
   const bridge = typeof window !== 'undefined' ? (window.radicraftDesktop ?? window.chemrawDesktop) : undefined;
   const [winState, setWinState] = useState<DesktopWindowState>({
     width: typeof window !== 'undefined' ? window.innerWidth : 1440,
@@ -166,6 +187,25 @@ export function SettingsModal(props: Props) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (recordingId) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.key === 'Escape') {
+          setRecordingId(null);
+          return;
+        }
+        if (e.key === 'Backspace' || e.key === 'Delete') {
+          assignShortcut(recordingId, '');
+          setRecordingId(null);
+          return;
+        }
+        const combo = eventToShortcutCombo(e);
+        if (combo) {
+          assignShortcut(recordingId, combo);
+          setRecordingId(null);
+        }
+        return;
+      }
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
@@ -180,7 +220,7 @@ export function SettingsModal(props: Props) {
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [onClose]);
+  }, [onClose, recordingId, customShortcuts]);
 
   const applyWinSize = async (w: number, h: number) => {
     setCustomW(w);
@@ -223,6 +263,7 @@ export function SettingsModal(props: Props) {
         <div className="settings-tabs">
           <button type="button" className={tab === 'appearance' ? 'active' : ''} onClick={() => setTab('appearance')}>{tr(lang, 'tabAppearance')}</button>
           <button type="button" className={tab === 'canvas' ? 'active' : ''} onClick={() => setTab('canvas')}>{tr(lang, 'tabCanvas')}</button>
+          <button type="button" className={tab === 'shortcuts' ? 'active' : ''} onClick={() => setTab('shortcuts')}>{bi(lang, '⌨ Atajos', '⌨ Shortcuts')}</button>
           <button type="button" className={tab === 'window' ? 'active' : ''} onClick={() => setTab('window')}>{tr(lang, 'tabWindow')}</button>
           <button type="button" className={tab === 'workflow' ? 'active' : ''} onClick={() => setTab('workflow')}>{tr(lang, 'tabWorkflow')}</button>
         </div>
@@ -464,6 +505,85 @@ export function SettingsModal(props: Props) {
                   <p className="settings-hint">{bi(lang, 'Los controles de tamaño de ventana nativa, maximizado y «siempre encima» están activos automáticamente al abrir Radicraft como aplicación de escritorio en Linux o Windows (radicraft). También puedes pulsar F11 en tu navegador para pantalla completa.', 'Native window sizing, maximize, and always-on-top controls are automatically enabled when running Radicraft as a Linux or Windows desktop app (radicraft). You can also press F11 in your browser for full screen.')}</p>
                 </div>
               )}
+            </div>
+          )}
+
+          {tab === 'shortcuts' && (
+            <div className="settings-grid">
+              <div className="settings-card">
+                <div className="settings-card-head">
+                  <div className="settings-card-title">{bi(lang, 'Comandos y atajos personalizados', 'Custom keyboard shortcuts')}</div>
+                  <button
+                    type="button"
+                    className="outline-btn"
+                    style={{ height: 26, padding: '0 9px', fontSize: 11 }}
+                    onClick={() => { setRecordingId(null); onChangeCustomShortcuts({}); }}
+                  >
+                    {bi(lang, 'Restaurar atajos', 'Reset shortcuts')}
+                  </button>
+                </div>
+                <p className="settings-hint" style={{ marginBottom: 8 }}>
+                  {bi(
+                    lang,
+                    'Haz clic en cualquier botón y pulsa la tecla o combinación que quieras (ej. K, Shift+S, Alt+C). Pulsa Supr/Borrar para quitarlo o Esc para cancelar.',
+                    'Click any button and press the key or combo you want (e.g. K, Shift+S, Alt+C). Press Delete/Backspace to unbind or Esc to cancel.',
+                  )}
+                </p>
+                <input
+                  className="text-input"
+                  style={{ height: 32, marginBottom: 10 }}
+                  value={shortcutFilter}
+                  onChange={(e) => setShortcutFilter(e.target.value)}
+                  placeholder={bi(lang, 'Filtrar: flecha, ciclo, Suzuki, benceno, átomo, orbital…', 'Filter: arrow, cycle, Suzuki, benzene, atom, orbital…')}
+                />
+                <div className="shortcut-list">
+                  {SHORTCUT_CATEGORIES.map((cat) => {
+                    const q = shortcutFilter.trim().toLowerCase();
+                    const items = SHORTCUT_CATALOG.filter((d) =>
+                      d.category === cat.id &&
+                      (!q || d.labelEs.toLowerCase().includes(q) || d.labelEn.toLowerCase().includes(q) || (resolvedShortcuts[d.id] ?? '').toLowerCase().includes(q)),
+                    );
+                    if (!items.length) return null;
+                    return (
+                      <div key={cat.id} className="shortcut-cat-block">
+                        <div className="shortcut-cat-title">{lang === 'en' ? cat.en : cat.es}</div>
+                        {items.map((def) => {
+                          const combo = resolvedShortcuts[def.id] ?? '';
+                          const isRec = recordingId === def.id;
+                          return (
+                            <div key={def.id} className="shortcut-row">
+                              <span>{lang === 'en' ? def.labelEn : def.labelEs}</span>
+                              <div className="shortcut-key-wrap">
+                                <button
+                                  type="button"
+                                  className={`shortcut-key-btn ${isRec ? 'recording' : ''} ${!combo ? 'empty' : ''}`}
+                                  onClick={() => setRecordingId(isRec ? null : def.id)}
+                                >
+                                  {isRec
+                                    ? bi(lang, 'Pulsa tecla…', 'Press key…')
+                                    : combo
+                                      ? formatShortcutCombo(combo)
+                                      : bi(lang, 'Sin asignar', 'Unassigned')}
+                                </button>
+                                {combo && !isRec && (
+                                  <button
+                                    type="button"
+                                    className="shortcut-clear-btn"
+                                    title={bi(lang, 'Quitar atajo', 'Clear shortcut')}
+                                    onClick={() => assignShortcut(def.id, '')}
+                                  >
+                                    ×
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           )}
 

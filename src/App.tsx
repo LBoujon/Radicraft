@@ -18,6 +18,7 @@ import { TextModal, renderRichTextSpans } from './TextModal';
 import { EditableNumber } from './EditableNumber';
 import { SettingsModal, type CustomThemes, type ThemeMode } from './SettingsModal';
 import { type AppLang, type I18nKey, bi, tr, trCategory, trOrbitalShort, trOrbitalTitle, trPresetName, trRingName, trSwatches } from './i18n';
+import { DEFAULT_SHORTCUTS, eventToShortcutCombo } from './shortcuts';
 import { getCachedLatexSvg, renderLatexToSvgAsync } from './latexSvg';
 import { detectIsomerRelation } from './isomerDetector';
 import { ORBITAL_KIND_SET, ORBITAL_TOOLS, renderOrbitalSvg, renderOrbitalToolIcon } from './orbitalRenderer';
@@ -454,6 +455,7 @@ type StoredUserPrefs = {
   smartGuidesEnabled: boolean;
   restoreSession: boolean;
   autoLookupIupac: boolean;
+  customShortcuts?: Record<string, string>;
 };
 
 function loadUserPrefs(): StoredUserPrefs {
@@ -481,6 +483,7 @@ function loadUserPrefs(): StoredUserPrefs {
     smartGuidesEnabled: true,
     restoreSession: true,
     autoLookupIupac: true,
+    customShortcuts: {},
   };
   try {
     const raw = localStorage.getItem(USER_PREFS_KEY) ?? localStorage.getItem('chemraw-user-prefs-v1');
@@ -504,6 +507,7 @@ function loadUserPrefs(): StoredUserPrefs {
       smartGuidesEnabled: typeof p.smartGuidesEnabled === 'boolean' ? p.smartGuidesEnabled : defaults.smartGuidesEnabled,
       restoreSession: typeof p.restoreSession === 'boolean' ? p.restoreSession : defaults.restoreSession,
       autoLookupIupac: typeof p.autoLookupIupac === 'boolean' ? p.autoLookupIupac : defaults.autoLookupIupac,
+      customShortcuts: p.customShortcuts && typeof p.customShortcuts === 'object' ? { ...p.customShortcuts } : {},
     };
   } catch {
     return defaults;
@@ -763,6 +767,15 @@ export default function App() {
   const [gridAngle, setGridAngle] = useState(initialPrefs.gridAngle);
   const [gridPopoverOpen, setGridPopoverOpen] = useState(false);
   const [smartGuidesEnabled, setSmartGuidesEnabled] = useState(initialPrefs.smartGuidesEnabled);
+  const [customShortcuts, setCustomShortcuts] = useState<Record<string, string>>(initialPrefs.customShortcuts ?? {});
+  const resolvedShortcuts = useMemo(() => ({ ...DEFAULT_SHORTCUTS, ...customShortcuts }), [customShortcuts]);
+  const shortcutByCombo = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const [actionId, combo] of Object.entries(resolvedShortcuts)) {
+      if (combo) map.set(combo, actionId);
+    }
+    return map;
+  }, [resolvedShortcuts]);
   useEffect(() => {
     const prefs: StoredUserPrefs = {
       lang,
@@ -780,12 +793,13 @@ export default function App() {
       smartGuidesEnabled,
       restoreSession,
       autoLookupIupac,
+      customShortcuts,
     };
     try {
       localStorage.setItem(USER_PREFS_KEY, JSON.stringify(prefs));
       localStorage.setItem('chemraw-ui-scale-v2', String(uiScale));
     } catch { /* ignore */ }
-  }, [lang, themeMode, customThemes, uiScale, panelOpen, cipEnabled, documentStyle, openSections, gridMode, gridSnap, gridScale, gridAngle, smartGuidesEnabled, restoreSession, autoLookupIupac]);
+  }, [lang, themeMode, customThemes, uiScale, panelOpen, cipEnabled, documentStyle, openSections, gridMode, gridSnap, gridScale, gridAngle, smartGuidesEnabled, restoreSession, autoLookupIupac, customShortcuts]);
   const [activeGuides, setActiveGuides] = useState<{ x?: number; y?: number }>({});
   const [history, setHistory] = useState<Drawing[]>([]);
   const [future, setFuture] = useState<Drawing[]>([]);
@@ -3675,6 +3689,7 @@ export default function App() {
   const addCharge = (delta: number) => { const target = selected[0]; if (!target) return; commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === target ? { ...a, charge: (a.charge ?? 0) + delta } : a) }); };
   const handleKey = useCallback((event: KeyboardEvent) => {
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+    if (settingsOpen) return;
     if (event.code === 'Space') { setSpacePanning(true); return; }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !event.shiftKey) {
       event.preventDefault(); setQuickImportOpen(true); return;
@@ -3880,27 +3895,45 @@ export default function App() {
       return;
     }
 
-    // Global ChemDraw-style tool hotkeys (no modifier)
-    if (!event.ctrlKey && !event.metaKey && !event.altKey) {
-      if (key === 'v') { setTool('select'); return; }
-      if (key === 'q') { setTool('lasso'); return; }
-      if (key === 'm') { setTool('pan'); return; }
-      if (key === 'e') { setTool('erase'); return; }
-      if (key === 'w') { setTool('wedge'); return; }
-      if (key === 'd') { setTool('hash'); return; }
-      if (key === 'u') { setTool('wavy'); return; }
-      if (key === 'g') { setTool('chain'); return; }
-      if (key === 't') { setTool('text'); return; }
-      if (key === '1' || event.key === '-') { setTool('bond'); return; }
-      if (key === '2' || event.key === '=') { setTool('double'); return; }
-      if (key === '3') { setTool('triple'); return; }
-      if (key === 'a') { setRingTemplate(ringTemplates[0]); setTool('ring'); return; }
-      if (key === '6') { setRingTemplate(ringTemplates[1]); setTool('ring'); return; }
-      if (key === '5') { setRingTemplate(ringTemplates[3]); setTool('ring'); return; }
-      if (key === '4') { setRingTemplate(ringTemplates[4]); setTool('ring'); return; }
-      if (chosenElement) { setElement(chosenElement); setTool('atom'); }
+    // Custom & default configurable shortcuts (tools, rings, arrows, cycles, atoms, orbitals & actions)
+    const combo = eventToShortcutCombo(event);
+    const matchedAction = combo ? shortcutByCombo.get(combo) : undefined;
+    if (matchedAction) {
+      if (matchedAction.startsWith('atom_')) {
+        const elName = matchedAction.slice(5);
+        const displayEl = elName === 'NH2' ? 'NH₂' : elName;
+        event.preventDefault();
+        if (atom) {
+          commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === atom.id ? { ...a, element: displayEl } : a) });
+        } else {
+          setElement(displayEl);
+          setTool('atom');
+        }
+        return;
+      }
+      if (matchedAction === 'ring_benzene') { event.preventDefault(); setRingTemplate(ringTemplates[0]); setTool('ring'); return; }
+      if (matchedAction === 'ring_cyclohexane') { event.preventDefault(); setRingTemplate(ringTemplates[1]); setTool('ring'); return; }
+      if (matchedAction === 'ring_chair') { event.preventDefault(); setRingTemplate(ringTemplates[2]); setTool('ring'); return; }
+      if (matchedAction === 'ring_5') { event.preventDefault(); setRingTemplate(ringTemplates[3]); setTool('ring'); return; }
+      if (matchedAction === 'ring_4') { event.preventDefault(); setRingTemplate(ringTemplates[4]); setTool('ring'); return; }
+      if (matchedAction === 'ring_3') { event.preventDefault(); setRingTemplate({ name: 'Ciclo 3', n: 3, el: 'cyclo', aromatic: false }); setTool('ring'); return; }
+      if (matchedAction === 'cycle_suzuki') { event.preventDefault(); activateCatalyticCycle(3, 'suzuki'); return; }
+      if (matchedAction === 'cycle_heck') { event.preventDefault(); activateCatalyticCycle(5, 'heck'); return; }
+      if (matchedAction === 'latex') { event.preventDefault(); setTool('latex'); setLatexModal({ x: 460, y: 330, tex: '', fontSize: 18, color: '' }); return; }
+      if (matchedAction === 'action_clean') { event.preventDefault(); clean(); return; }
+      if (matchedAction === 'action_import') { event.preventDefault(); setQuickImportOpen(true); return; }
+      if (matchedAction === 'action_new_tab') { event.preventDefault(); addTab(); return; }
+      event.preventDefault();
+      setTool(matchedAction as Tool);
+      return;
     }
-  }, [activeCanonicalSmiles, appendOrReplaceDrawing, arrowAngle, atomMap, commit, drawing, duplicateSelection, hovered, internalClipboard, mirrorAngle, orbitalAngle, redo, removeSelection, ringAngle, rotateSelectionByDegrees, selected, tool, undo]);
+
+    // Fallback punctuation aliases for single/double bond
+    if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (event.key === '-') { setTool('bond'); return; }
+      if (event.key === '=') { setTool('double'); return; }
+    }
+  }, [activeCanonicalSmiles, appendOrReplaceDrawing, arrowAngle, atomMap, commit, drawing, duplicateSelection, hovered, internalClipboard, mirrorAngle, orbitalAngle, redo, removeSelection, ringAngle, rotateSelectionByDegrees, selected, settingsOpen, shortcutByCombo, tool, undo]);
   useEffect(() => {
     const onKeyUp = (e: KeyboardEvent) => { if (e.code === 'Space') setSpacePanning(false); };
     window.addEventListener('keydown', handleKey);
@@ -5040,6 +5073,8 @@ export default function App() {
         onChangeRestoreSession={setRestoreSession}
         autoLookupIupac={autoLookupIupac}
         onChangeAutoLookupIupac={setAutoLookupIupac}
+        customShortcuts={customShortcuts}
+        onChangeCustomShortcuts={setCustomShortcuts}
         onExportSettings={() => {
           const payload = localStorage.getItem(USER_PREFS_KEY) ?? '{}';
           download('radicraft-opciones.json', payload, 'application/json');
@@ -5063,6 +5098,7 @@ export default function App() {
             if (typeof p.smartGuidesEnabled === 'boolean') setSmartGuidesEnabled(p.smartGuidesEnabled);
             if (typeof p.restoreSession === 'boolean') setRestoreSession(p.restoreSession);
             if (typeof p.autoLookupIupac === 'boolean') setAutoLookupIupac(p.autoLookupIupac);
+            if (p.customShortcuts && typeof p.customShortcuts === 'object') setCustomShortcuts({ ...p.customShortcuts });
             setNotice('Preferencias importadas correctamente');
           } catch {
             setNotice('Archivo de opciones no válido');
@@ -5084,6 +5120,7 @@ export default function App() {
           setSmartGuidesEnabled(true);
           setRestoreSession(true);
           setAutoLookupIupac(true);
+          setCustomShortcuts({});
           setNotice('Opciones restablecidas a valores de fábrica');
         }}
         onClose={() => setSettingsOpen(false)}
