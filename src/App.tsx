@@ -312,6 +312,7 @@ function engineMetrics(molecule: object) {
   };
 }
 function drawingFromMolecule(molecule: object): Drawing {
+  readCall(molecule, 'ensureHelperArrays', [7]);
   const count = readCall(molecule, 'getAllAtoms');
   if (typeof count !== 'number' || !Number.isInteger(count) || count < 1) throw new Error('La molécula no contiene átomos.');
   const raw = Array.from({ length: count }, (_, i) => ({
@@ -330,18 +331,29 @@ function drawingFromMolecule(molecule: object): Drawing {
   const atoms: Atom[] = raw.map((atom, i) => ({
     id: id(),
     x: hasCoordinates ? 450 + (usableX[i] - centerX) * atomScale : generated[i].x,
-    y: hasCoordinates ? 270 - (usableY[i] - centerY) * atomScale : generated[i].y,
+    y: hasCoordinates ? 270 + (usableY[i] - centerY) * atomScale : generated[i].y,
     element: typeof atom.element === 'string' && atom.element ? atom.element : 'C',
     ...(typeof atom.charge === 'number' && atom.charge !== 0 ? { charge: atom.charge } : {}),
   }));
   const bondCount = readCall(molecule, 'getAllBonds');
   if (typeof bondCount !== 'number' || !Number.isInteger(bondCount) || bondCount < 0) throw new Error('No se pudieron leer los enlaces.');
   const kinds: Record<number, string> = { 1: 'single', 2: 'double', 3: 'triple', 4: 'aromatic' };
+  const cUp = readMember(OCL.Molecule, 'cBondTypeUp');
+  const cDown = readMember(OCL.Molecule, 'cBondTypeDown');
+  const cCross = readMember(OCL.Molecule, 'cBondTypeCross');
   const bonds: Bond[] = Array.from({ length: bondCount }, (_, i) => {
     const a = readCall(molecule, 'getBondAtom', [0, i]), b = readCall(molecule, 'getBondAtom', [1, i]);
     if (typeof a !== 'number' || typeof b !== 'number' || !atoms[a] || !atoms[b]) throw new Error('Enlace inválido en la molécula.');
     const order = readCall(molecule, 'getBondOrder', [i]);
-    return { id: id(), a: atoms[a].id, b: atoms[b].id, kind: typeof order === 'number' ? kinds[order] ?? 'single' : 'single' };
+    const bType = readCall(molecule, 'getBondType', [i]);
+    const kind = bType === cUp
+      ? 'wedge'
+      : bType === cDown
+        ? 'hash'
+        : bType === cCross
+          ? 'wavy'
+          : (typeof order === 'number' ? kinds[order] ?? 'single' : 'single');
+    return { id: id(), a: atoms[a].id, b: atoms[b].id, kind };
   });
   const aromaticEdges = bonds.filter((bond) => bond.kind === 'aromatic');
   const used = new Set<string>();
@@ -383,14 +395,16 @@ function kekulizeAromatic(drawing: Drawing): Drawing {
 }
 function molfileOf(drawing: Drawing, includeAtomMap = false) {
   const atomIndex = new Map(drawing.atoms.map((atom, i) => [atom.id, i + 1]));
-  const lines = ['Radicraft', '  Radicraft Open-Source', '', `${drawing.atoms.length.toString().padStart(3)}${drawing.bonds.length.toString().padStart(3)}  0  0  0  0            999 V2000`];
+  const hasStereo = drawing.bonds.some((b) => b.kind === 'wedge' || b.kind === 'hash');
+  const lines = ['Radicraft', '  Radicraft Open-Source', '', `${drawing.atoms.length.toString().padStart(3)}${drawing.bonds.length.toString().padStart(3)}  0  0${hasStereo ? '  1' : '  0'}  0            999 V2000`];
   drawing.atoms.forEach((a, idx) => {
     const safeEl = includeAtomMap && !(a.element in atomicMass) ? 'C' : a.element.slice(0, 3);
     const mapCol = includeAtomMap ? String(idx + 1).padStart(3) : '  0';
     lines.push(`${(a.x / 40).toFixed(4).padStart(10)}${(-a.y / 40).toFixed(4).padStart(10)}${'0.0000'.padStart(10)} ${safeEl.padEnd(3)} 0  0  0  0  0  0  0  0  0${mapCol}  0  0`);
   });
   const orders: Record<string, number> = { single: 1, double: 2, triple: 3, aromatic: 4, wedge: 1, hash: 1, wavy: 1, dative: 1, hbond: 1 };
-  drawing.bonds.forEach((b) => lines.push(`${String(atomIndex.get(b.a) ?? 1).padStart(3)}${String(atomIndex.get(b.b) ?? 1).padStart(3)}${String(orders[b.kind] ?? 1).padStart(3)}  0  0  0  0`));
+  const stereoCodes: Record<string, number> = { wedge: 1, hash: 6, wavy: 4 };
+  drawing.bonds.forEach((b) => lines.push(`${String(atomIndex.get(b.a) ?? 1).padStart(3)}${String(atomIndex.get(b.b) ?? 1).padStart(3)}${String(orders[b.kind] ?? 1).padStart(3)}${String(stereoCodes[b.kind] ?? 0).padStart(3)}  0  0  0`));
   const charged = drawing.atoms.filter((a) => a.charge && a.charge !== 0);
   for (let i = 0; i < charged.length; i += 8) {
     const chunk = charged.slice(i, i + 8);
@@ -3770,7 +3784,11 @@ export default function App() {
               ? parseCdxml(value)
               : value.includes('V2000') || value.includes('M  END')
                 ? drawingFromMolecule(OCL.Molecule.fromMolfile(value))
-                : drawingFromMolecule(OCL.Molecule.fromSmiles(value));
+                : (() => {
+                    const mol = OCL.Molecule.fromSmiles(value);
+                    readCall(mol, 'inventCoordinates', [{ keepHydrogens: false, seed: 1 }]);
+                    return drawingFromMolecule(mol);
+                  })();
             appendOrReplaceDrawing(kekulizeAromatic(imported), drawing.atoms.length ? 'append' : 'replace');
             setNotice('Estructura añadida desde el portapapeles');
             return;
