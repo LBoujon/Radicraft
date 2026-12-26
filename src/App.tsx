@@ -2440,7 +2440,7 @@ export default function App() {
     setEnergyProfileOpen(false);
     setNotice(`Perfil de energía (${states.length} estados) insertado en el lienzo`);
   };
-  const buildCatalyticCycleNotes = (cx: number, cy: number, cfg = cycleConfig): Note[] => {
+  const buildCatalyticCycleNotes = (cx: number, cy: number, cfg = cycleConfig): { atoms: Atom[]; bonds: Bond[]; notes: Note[] } => {
     const { steps, radius: R, preset, angle: rotOffset } = cfg;
     const color = activeColor || '#4f46e5';
     const sideColor = '#0ea5e9';
@@ -2451,6 +2451,8 @@ export default function App() {
       : preset === 'heck'
         ? 'Mizoroki–Heck'
         : L(`Ciclo (${steps})`, `Cycle (${steps})`);
+    const newAtoms: Atom[] = [];
+    const newBonds: Bond[] = [];
     const newNotes: Note[] = [
       {
         id: id(),
@@ -2464,30 +2466,55 @@ export default function App() {
         color,
       },
     ];
+    const placeMiniStructure = (
+      smiles: string,
+      anchorX: number,
+      anchorY: number,
+      align: 'start' | 'middle' | 'end',
+      scale = 0.64,
+    ) => {
+      try {
+        const raw = kekulizeAromatic(drawingFromMolecule(OCL.Molecule.fromSmiles(smiles)));
+        if (!raw.atoms.length) return;
+        const cx0 = (Math.min(...raw.atoms.map((a) => a.x)) + Math.max(...raw.atoms.map((a) => a.x))) / 2;
+        const cy0 = (Math.min(...raw.atoms.map((a) => a.y)) + Math.max(...raw.atoms.map((a) => a.y))) / 2;
+        const scaled = raw.atoms.map((a) => ({ ...a, x: (a.x - cx0) * scale, y: (a.y - cy0) * scale }));
+        const minX = Math.min(...scaled.map((a) => a.x));
+        const maxX = Math.max(...scaled.map((a) => a.x));
+        const dx = align === 'start' ? anchorX - minX : align === 'end' ? anchorX - maxX : anchorX;
+        const dy = anchorY;
+        newAtoms.push(...scaled.map((a) => ({ ...a, x: a.x + dx, y: a.y + dy })));
+        newBonds.push(...raw.bonds);
+      } catch {
+        // fallback ignored
+      }
+    };
     const nodeLabels = preset === 'suzuki'
-      ? ['Pd(0)L₂', 'Ar–Pd(II)–X', 'Ar–Pd(II)–R']
+      ? ['Pd(0)L₂', 'Ph–Pd(II)–Br', 'Ph–Pd(II)–Ph']
       : preset === 'heck'
-        ? ['Pd(0)L₂', 'Ar–Pd(II)–X', 'ArCH₂–CH(R)PdX', 'H–Pd(II)–X']
+        ? ['Pd(0)L₂', 'Ph–Pd(II)–I', 'PhCH₂–CH(CO₂Me)PdI', 'H–Pd(II)–I']
         : Array.from({ length: steps }, (_, i) => (i === 0 ? 'Cat' : `Int ${i}`));
 
     type StepSpec = {
       name: string;
       arrowKind: 'converge' | 'inout' | 'diverge';
+      inSmiles?: string;
       inLabel?: string;
+      outSmiles?: string;
       outLabel?: string;
     };
     const stepSpecs: StepSpec[] = preset === 'suzuki'
       ? [
-          { name: L('Adición oxidativa', 'Oxidative addition'), arrowKind: 'converge', inLabel: 'Ar–X' },
-          { name: L('Transmetalación', 'Transmetallation'), arrowKind: 'inout', inLabel: 'R–B(OH)₂ + base', outLabel: '[X–B(OH)₂]' },
-          { name: L('Elim. reductora', 'Reductive elim.'), arrowKind: 'diverge', outLabel: 'Ar–R' },
+          { name: L('Adición oxidativa', 'Oxidative addition'), arrowKind: 'converge', inSmiles: 'Brc1ccccc1' },
+          { name: L('Transmetalación', 'Transmetallation'), arrowKind: 'inout', inSmiles: 'OB(O)c1ccccc1', inLabel: '+ base', outLabel: '[Br–B(OH)₂]' },
+          { name: L('Elim. reductora', 'Reductive elim.'), arrowKind: 'diverge', outSmiles: 'c1ccc(-c2ccccc2)cc1' },
         ]
       : preset === 'heck'
         ? [
-            { name: L('Adición oxidativa', 'Oxidative addition'), arrowKind: 'converge', inLabel: 'Ar–X' },
-            { name: L('Inserción migratoria', 'Migratory insertion'), arrowKind: 'converge', inLabel: 'R–CH=CH₂' },
-            { name: L('β-Eliminación', 'β-Elimination'), arrowKind: 'diverge', outLabel: '(E)-Ar–CH=CH–R' },
-            { name: L('Elim. reductora', 'Reductive elim.'), arrowKind: 'inout', inLabel: 'Base', outLabel: '[Base–H]⁺ X⁻' },
+            { name: L('Adición oxidativa', 'Oxidative addition'), arrowKind: 'converge', inSmiles: 'Ic1ccccc1' },
+            { name: L('Inserción migratoria', 'Migratory insertion'), arrowKind: 'converge', inSmiles: 'C=CC(=O)OC' },
+            { name: L('β-Eliminación', 'β-Elimination'), arrowKind: 'diverge', outSmiles: 'COC(=O)/C=C/c1ccccc1' },
+            { name: L('Elim. reductora', 'Reductive elim.'), arrowKind: 'inout', inLabel: 'Base', outLabel: '[Base–H]⁺ I⁻' },
           ]
         : [];
 
@@ -2562,11 +2589,14 @@ export default function App() {
             flip: false,
             color: sideColor,
           });
-          if (spec.inLabel) {
-            const tailX = mx - len * 0.82 * tx + len * 0.56 * ox;
-            const tailY = my - len * 0.82 * ty + len * 0.56 * oy;
-            const lx = tailX + ox * 14 - tx * 10;
-            const ly = tailY + oy * 14 - ty * 10;
+          const tailX = mx - len * 0.82 * tx + len * 0.56 * ox;
+          const tailY = my - len * 0.82 * ty + len * 0.56 * oy;
+          const lx = tailX + ox * 18 - tx * 10;
+          const ly = tailY + oy * 18 - ty * 10;
+          const align = alignForX(lx - cx);
+          if (spec.inSmiles) {
+            placeMiniStructure(spec.inSmiles, lx, ly, align, 0.62);
+          } else if (spec.inLabel) {
             newNotes.push({
               id: id(),
               x: lx,
@@ -2575,7 +2605,7 @@ export default function App() {
               text: spec.inLabel,
               fontSize: 12,
               bold: true,
-              textAlign: alignForX(lx - cx),
+              textAlign: align,
               color: sideColor,
             });
           }
@@ -2595,35 +2625,58 @@ export default function App() {
           });
           const outDist = Math.abs(g.y1);
           const span = Math.abs(g.x1);
-          if (spec.inLabel) {
-            const lx = mx - (span + 10) * tx + (outDist + 14) * ox;
-            const ly = my - (span + 10) * ty + (outDist + 14) * oy;
-            newNotes.push({
-              id: id(),
-              x: lx,
-              y: ly,
-              kind: 'text',
-              text: spec.inLabel,
-              fontSize: 11.5,
-              bold: true,
-              textAlign: smartAlign(lx, mx),
-              color: sideColor,
-            });
+          if (spec.inSmiles || spec.inLabel) {
+            const lx = mx - (span + 14) * tx + (outDist + 18) * ox;
+            const ly = my - (span + 14) * ty + (outDist + 18) * oy;
+            const align = smartAlign(lx, mx);
+            if (spec.inSmiles) {
+              placeMiniStructure(spec.inSmiles, lx, ly + 8, align, 0.60);
+              if (spec.inLabel) {
+                newNotes.push({
+                  id: id(),
+                  x: lx,
+                  y: ly + 46,
+                  kind: 'text',
+                  text: spec.inLabel,
+                  fontSize: 11,
+                  bold: true,
+                  textAlign: align,
+                  color: sideColor,
+                });
+              }
+            } else if (spec.inLabel) {
+              newNotes.push({
+                id: id(),
+                x: lx,
+                y: ly,
+                kind: 'text',
+                text: spec.inLabel,
+                fontSize: 11.5,
+                bold: true,
+                textAlign: align,
+                color: sideColor,
+              });
+            }
           }
-          if (spec.outLabel) {
-            const lx = mx + (span + 10) * tx + (outDist + 14) * ox;
-            const ly = my + (span + 10) * ty + (outDist + 14) * oy;
-            newNotes.push({
-              id: id(),
-              x: lx,
-              y: ly,
-              kind: 'text',
-              text: spec.outLabel,
-              fontSize: 11.5,
-              bold: true,
-              textAlign: smartAlign(lx, mx),
-              color: '#10b981',
-            });
+          if (spec.outSmiles || spec.outLabel) {
+            const lx = mx + (span + 14) * tx + (outDist + 18) * ox;
+            const ly = my + (span + 14) * ty + (outDist + 18) * oy;
+            const align = smartAlign(lx, mx);
+            if (spec.outSmiles) {
+              placeMiniStructure(spec.outSmiles, lx, ly, align, 0.60);
+            } else if (spec.outLabel) {
+              newNotes.push({
+                id: id(),
+                x: lx,
+                y: ly,
+                kind: 'text',
+                text: spec.outLabel,
+                fontSize: 11.5,
+                bold: true,
+                textAlign: align,
+                color: '#10b981',
+              });
+            }
           }
         } else if (spec.arrowKind === 'diverge') {
           const rDiv = 66;
@@ -2649,32 +2702,42 @@ export default function App() {
             flip: true,
             color: '#10b981',
           });
-          if (spec.outLabel) {
+          if (spec.outSmiles || spec.outLabel) {
             const tipX = px + (-x1 * Math.cos(rot) - y1 * Math.sin(rot));
             const tipY = py + (-x1 * Math.sin(rot) + y1 * Math.cos(rot));
-            const lx = tipX + ox * 14 + tx * 10;
-            const ly = tipY + oy * 14 + ty * 10;
-            newNotes.push({
-              id: id(),
-              x: lx,
-              y: ly,
-              kind: 'text',
-              text: spec.outLabel,
-              fontSize: 12,
-              bold: true,
-              textAlign: alignForX(lx - cx),
-              color: '#10b981',
-            });
+            const lx = tipX + ox * 18 + tx * 12;
+            const ly = tipY + oy * 18 + ty * 12;
+            const align = alignForX(lx - cx);
+            if (spec.outSmiles) {
+              placeMiniStructure(spec.outSmiles, lx, ly, align, 0.62);
+            } else if (spec.outLabel) {
+              newNotes.push({
+                id: id(),
+                x: lx,
+                y: ly,
+                kind: 'text',
+                text: spec.outLabel,
+                fontSize: 12,
+                bold: true,
+                textAlign: align,
+                color: '#10b981',
+              });
+            }
           }
         }
       }
     }
-    return newNotes;
+    return { atoms: newAtoms, bonds: newBonds, notes: newNotes };
   };
   const placeCatalyticCycleAt = (p: { x: number; y: number }) => {
-    const newNotes = buildCatalyticCycleNotes(p.x, p.y, cycleConfig);
-    commit({ ...drawing, notes: [...drawing.notes, ...newNotes] });
-    setSelected(newNotes.map((n) => n.id));
+    const { atoms: newAtoms, bonds: newBonds, notes: newNotes } = buildCatalyticCycleNotes(p.x, p.y, cycleConfig);
+    commit({
+      ...drawing,
+      atoms: [...drawing.atoms, ...newAtoms],
+      bonds: [...drawing.bonds, ...newBonds],
+      notes: [...drawing.notes, ...newNotes],
+    });
+    setSelected([...newAtoms.map((a) => a.id), ...newNotes.map((n) => n.id)]);
     setCycleCursor(null);
     setTool('select');
     setNotice(
