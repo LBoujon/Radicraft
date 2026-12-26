@@ -2549,55 +2549,81 @@ export default function App() {
         color,
       },
     ];
-    const placeMiniStructure = (
-      smiles: string,
+    type GenericStructKind = 'ar_x' | 'ar_r' | 'r_boh2' | 'alkene_r' | 'trans_alkene';
+    const placeGenericStructure = (
+      kind: GenericStructKind,
       anchorX: number,
       anchorY: number,
       align: 'start' | 'middle' | 'end',
-      scale = 0.64,
     ) => {
-      try {
-        const raw = kekulizeAromatic(drawingFromMolecule(OCL.Molecule.fromSmiles(smiles)));
-        if (!raw.atoms.length) return;
-        const cx0 = (Math.min(...raw.atoms.map((a) => a.x)) + Math.max(...raw.atoms.map((a) => a.x))) / 2;
-        const cy0 = (Math.min(...raw.atoms.map((a) => a.y)) + Math.max(...raw.atoms.map((a) => a.y))) / 2;
-        const scaled = raw.atoms.map((a) => ({ ...a, x: (a.x - cx0) * scale, y: (a.y - cy0) * scale }));
-        const minX = Math.min(...scaled.map((a) => a.x));
-        const maxX = Math.max(...scaled.map((a) => a.x));
-        const dx = align === 'start' ? anchorX - minX : align === 'end' ? anchorX - maxX : anchorX;
-        const dy = anchorY;
-        newAtoms.push(...scaled.map((a) => ({ ...a, x: a.x + dx, y: a.y + dy })));
-        newBonds.push(...raw.bonds);
-      } catch {
-        // fallback ignored
+      const pts: Array<{ element: string; x: number; y: number }> = [];
+      const edges: Array<[number, number, string]> = [];
+      if (kind === 'ar_x') {
+        pts.push({ element: 'Ar', x: -17, y: 0 }, { element: 'X', x: 17, y: 0 });
+        edges.push([0, 1, 'single']);
+      } else if (kind === 'ar_r') {
+        pts.push({ element: 'Ar', x: -17, y: 0 }, { element: 'R', x: 17, y: 0 });
+        edges.push([0, 1, 'single']);
+      } else if (kind === 'r_boh2') {
+        pts.push(
+          { element: 'R', x: -28, y: 0 },
+          { element: 'B', x: 0, y: 0 },
+          { element: 'OH', x: 16, y: -22 },
+          { element: 'OH', x: 16, y: 22 },
+        );
+        edges.push([0, 1, 'single'], [1, 2, 'single'], [1, 3, 'single']);
+      } else if (kind === 'alkene_r') {
+        pts.push(
+          { element: 'C', x: -22, y: 7 },
+          { element: 'C', x: 0, y: -6 },
+          { element: 'R', x: 24, y: 7 },
+        );
+        edges.push([0, 1, 'double'], [1, 2, 'single']);
+      } else if (kind === 'trans_alkene') {
+        pts.push(
+          { element: 'Ar', x: -34, y: -7 },
+          { element: 'C', x: -12, y: 6 },
+          { element: 'C', x: 12, y: -6 },
+          { element: 'R', x: 34, y: 7 },
+        );
+        edges.push([0, 1, 'single'], [1, 2, 'double'], [2, 3, 'single']);
+      }
+      const minX = Math.min(...pts.map((p) => p.x));
+      const maxX = Math.max(...pts.map((p) => p.x));
+      const dx = align === 'start' ? anchorX - minX : align === 'end' ? anchorX - maxX : anchorX;
+      const created: Atom[] = pts.map((p) => ({ id: id(), element: p.element, x: p.x + dx, y: p.y + anchorY }));
+      newAtoms.push(...created);
+      for (const [ia, ib, bKind] of edges) {
+        newBonds.push({ id: id(), a: created[ia].id, b: created[ib].id, kind: bKind });
       }
     };
     const nodeLabels = preset === 'suzuki'
-      ? ['Pd(0)L₂', 'Ph–Pd(II)–Br', 'Ph–Pd(II)–Ph']
+      ? ['Pd(0)L₂', 'Ar–Pd(II)–X', 'Ar–Pd(II)–R']
       : preset === 'heck'
-        ? ['Pd(0)L₂', 'Ph–Pd(II)–I', 'PhCH₂–CH(CO₂Me)PdI', 'H–Pd(II)–I']
+        ? ['Pd(0)', 'Ar–Pd(II)–X', 'Ar–Pd(II)–X', 'ArCH₂–CH(R)–Pd–X', 'H–Pd–X']
         : Array.from({ length: steps }, (_, i) => (i === 0 ? 'Cat' : `Int ${i}`));
 
     type StepSpec = {
       name: string;
-      arrowKind: 'converge' | 'inout' | 'diverge';
-      inSmiles?: string;
+      arrowKind: 'converge' | 'inout' | 'diverge' | 'none';
+      inStruct?: GenericStructKind;
       inLabel?: string;
-      outSmiles?: string;
+      outStruct?: GenericStructKind;
       outLabel?: string;
     };
     const stepSpecs: StepSpec[] = preset === 'suzuki'
       ? [
-          { name: L('Adición oxidativa', 'Oxidative addition'), arrowKind: 'converge', inSmiles: 'Brc1ccccc1' },
-          { name: L('Transmetalación', 'Transmetallation'), arrowKind: 'inout', inSmiles: 'OB(O)c1ccccc1', inLabel: '+ base', outLabel: '[Br–B(OH)₂]' },
-          { name: L('Elim. reductora', 'Reductive elim.'), arrowKind: 'diverge', outSmiles: 'c1ccc(-c2ccccc2)cc1' },
+          { name: L('Adición oxidativa', 'Oxidative addition'), arrowKind: 'converge', inStruct: 'ar_x' },
+          { name: L('Transmetalación', 'Transmetallation'), arrowKind: 'inout', inStruct: 'r_boh2', inLabel: '+ Base', outLabel: '[X–B(OH)₂]' },
+          { name: L('Elim. reductora', 'Reductive elim.'), arrowKind: 'diverge', outStruct: 'ar_r' },
         ]
       : preset === 'heck'
         ? [
-            { name: L('Adición oxidativa', 'Oxidative addition'), arrowKind: 'converge', inSmiles: 'Ic1ccccc1' },
-            { name: L('Inserción migratoria', 'Migratory insertion'), arrowKind: 'converge', inSmiles: 'C=CC(=O)OC' },
-            { name: L('β-Eliminación', 'β-Elimination'), arrowKind: 'diverge', outSmiles: 'COC(=O)/C=C/c1ccccc1' },
-            { name: L('Elim. reductora', 'Reductive elim.'), arrowKind: 'inout', inLabel: 'Base', outLabel: '[Base–H]⁺ I⁻' },
+            { name: L('Adición oxidativa', 'Oxidative addition'), arrowKind: 'converge', inStruct: 'ar_x' },
+            { name: L('Coordinación', 'Coordination'), arrowKind: 'converge', inStruct: 'alkene_r' },
+            { name: L('Inserción migratoria', 'Migratory insertion'), arrowKind: 'none' },
+            { name: L('β-Eliminación de H', 'β-Hydride elim.'), arrowKind: 'diverge', outStruct: 'trans_alkene' },
+            { name: L('Elim. reductora', 'Reductive elim.'), arrowKind: 'inout', inLabel: 'Base', outLabel: 'Base–HX' },
           ]
         : [];
 
@@ -2612,6 +2638,7 @@ export default function App() {
       const nodePad = preset ? (Math.abs(cosN) < 0.35 ? (sinN > 0 ? 22 : 18) : 14) : 6;
       const nx = cx + cosN * (R + nodePad);
       const ny = cy + sinN * (R + nodePad) + (Math.abs(cosN) >= 0.35 ? 4 : 0);
+      const nodeAlign = preset ? alignForX(cosN * 100) : 'middle';
       newNotes.push({
         id: id(),
         x: nx,
@@ -2620,8 +2647,47 @@ export default function App() {
         text: nodeLabels[i],
         fontSize: 13,
         bold: true,
-        textAlign: preset ? alignForX(cosN * 100) : 'middle',
+        textAlign: nodeAlign,
       });
+
+      // Mizoroki-Heck pi-complex (node 2): add coordinated alkene + 2 curved electron-pushing arrows
+      if (preset === 'heck' && i === 2) {
+        const px = nodeAlign === 'start' ? nx + 34 : nodeAlign === 'end' ? nx - 34 : nx;
+        const c1: Atom = { id: id(), element: 'C', x: px - 12, y: ny + 26 };
+        const c2: Atom = { id: id(), element: 'C', x: px + 10, y: ny + 26 };
+        const rAtom: Atom = { id: id(), element: 'R', x: px + 26, y: ny + 39 };
+        newAtoms.push(c1, c2, rAtom);
+        newBonds.push(
+          { id: id(), a: c1.id, b: c2.id, kind: 'double' },
+          { id: id(), a: c2.id, b: rAtom.id, kind: 'single' },
+        );
+        // Electron-pushing arrow 1: Ar–Pd bond -> C1 of alkene
+        newNotes.push({
+          id: id(),
+          x: px - 18,
+          y: ny + 14,
+          kind: 'curved',
+          length: 22,
+          angle: 78,
+          flip: true,
+          cy: 13,
+          strokeWidth: 1.5,
+          color: '#2563eb',
+        });
+        // Electron-pushing arrow 2: alkene pi-bond -> Pd(II)
+        newNotes.push({
+          id: id(),
+          x: px + 9,
+          y: ny + 14,
+          kind: 'curved',
+          length: 20,
+          angle: -108,
+          flip: true,
+          cy: 12,
+          strokeWidth: 1.5,
+          color: '#2563eb',
+        });
+      }
 
       const aMidDeg = -90 + rotOffset + (360 / steps) * (i + 0.5);
       const aMid = (aMidDeg * Math.PI) / 180;
@@ -2677,8 +2743,8 @@ export default function App() {
           const lx = tailX + ox * 18 - tx * 10;
           const ly = tailY + oy * 18 - ty * 10;
           const align = alignForX(lx - cx);
-          if (spec.inSmiles) {
-            placeMiniStructure(spec.inSmiles, lx, ly, align, 0.62);
+          if (spec.inStruct) {
+            placeGenericStructure(spec.inStruct, lx, ly, align);
           } else if (spec.inLabel) {
             newNotes.push({
               id: id(),
@@ -2708,17 +2774,17 @@ export default function App() {
           });
           const outDist = Math.abs(g.y1);
           const span = Math.abs(g.x1);
-          if (spec.inSmiles || spec.inLabel) {
+          if (spec.inStruct || spec.inLabel) {
             const lx = mx - (span + 14) * tx + (outDist + 18) * ox;
             const ly = my - (span + 14) * ty + (outDist + 18) * oy;
             const align = smartAlign(lx, mx);
-            if (spec.inSmiles) {
-              placeMiniStructure(spec.inSmiles, lx, ly + 8, align, 0.60);
+            if (spec.inStruct) {
+              placeGenericStructure(spec.inStruct, lx, ly + 6, align);
               if (spec.inLabel) {
                 newNotes.push({
                   id: id(),
                   x: lx,
-                  y: ly + 46,
+                  y: ly + 42,
                   kind: 'text',
                   text: spec.inLabel,
                   fontSize: 11,
@@ -2741,12 +2807,12 @@ export default function App() {
               });
             }
           }
-          if (spec.outSmiles || spec.outLabel) {
+          if (spec.outStruct || spec.outLabel) {
             const lx = mx + (span + 14) * tx + (outDist + 18) * ox;
             const ly = my + (span + 14) * ty + (outDist + 18) * oy;
             const align = smartAlign(lx, mx);
-            if (spec.outSmiles) {
-              placeMiniStructure(spec.outSmiles, lx, ly, align, 0.60);
+            if (spec.outStruct) {
+              placeGenericStructure(spec.outStruct, lx, ly, align);
             } else if (spec.outLabel) {
               newNotes.push({
                 id: id(),
@@ -2785,14 +2851,14 @@ export default function App() {
             flip: true,
             color: '#10b981',
           });
-          if (spec.outSmiles || spec.outLabel) {
+          if (spec.outStruct || spec.outLabel) {
             const tipX = px + (-x1 * Math.cos(rot) - y1 * Math.sin(rot));
             const tipY = py + (-x1 * Math.sin(rot) + y1 * Math.cos(rot));
             const lx = tipX + ox * 18 + tx * 12;
             const ly = tipY + oy * 18 + ty * 12;
             const align = alignForX(lx - cx);
-            if (spec.outSmiles) {
-              placeMiniStructure(spec.outSmiles, lx, ly, align, 0.62);
+            if (spec.outStruct) {
+              placeGenericStructure(spec.outStruct, lx, ly, align);
             } else if (spec.outLabel) {
               newNotes.push({
                 id: id(),
@@ -2836,7 +2902,7 @@ export default function App() {
       ...prev,
       steps,
       preset,
-      radius: preset === 'heck' ? Math.max(135, prev.radius) : preset === 'suzuki' ? Math.max(125, prev.radius) : prev.radius,
+      radius: preset === 'heck' ? Math.max(145, prev.radius) : preset === 'suzuki' ? Math.max(128, prev.radius) : prev.radius,
     }));
     setTool('catalytic_cycle');
     setNotice(L('Mueve el ratón donde quieras colocar el ciclo y haz 1 clic (R para girar)', 'Move the cursor where you want to place the cycle and click once (R to rotate)'));
@@ -4160,7 +4226,7 @@ export default function App() {
                 <button type="button" className={tool === 'catalytic_cycle' && !cycleConfig.preset && cycleConfig.steps === 5 ? 'active' : ''} onClick={() => activateCatalyticCycle(5)} title={L('Colocar ciclo circular de 5 arcos donde hagas clic', 'Place 5-arc circular cycle where you click')}>{L('↻ 5 arcos', '↻ 5 arcs')}</button>
                 <button type="button" className={tool === 'catalytic_cycle' && !cycleConfig.preset && cycleConfig.steps === 6 ? 'active' : ''} onClick={() => activateCatalyticCycle(6)} title={L('Colocar ciclo circular de 6 arcos donde hagas clic', 'Place 6-arc circular cycle where you click')}>{L('↻ 6 arcos', '↻ 6 arcs')}</button>
                 <button type="button" className={tool === 'catalytic_cycle' && cycleConfig.preset === 'suzuki' ? 'active' : ''} onClick={() => activateCatalyticCycle(3, 'suzuki')} title={L('Colocar ciclo circular Suzuki–Miyaura (Pd(0)/Pd(II)) con flechas de entrada, entrada/salida y salida', 'Place Suzuki–Miyaura circular cycle (Pd(0)/Pd(II)) with convergent, entry/exit & divergent arrows')}>↻ Suzuki</button>
-                <button type="button" className={tool === 'catalytic_cycle' && cycleConfig.preset === 'heck' ? 'active' : ''} onClick={() => activateCatalyticCycle(4, 'heck')} title={L('Colocar ciclo circular Mizoroki–Heck (4 etapas, Pd(0)/Pd(II)) con flechas catalíticas completas', 'Place Mizoroki–Heck circular cycle (4-step, Pd(0)/Pd(II)) with full catalytic side arrows')}>↻ Heck</button>
+                <button type="button" className={tool === 'catalytic_cycle' && cycleConfig.preset === 'heck' ? 'active' : ''} onClick={() => activateCatalyticCycle(5, 'heck')} title={L('Colocar ciclo circular Mizoroki–Heck (5 etapas, Pd(0)/Pd(II)) con estructuras Ar/R/X y flechas electrónicas', 'Place Mizoroki–Heck circular cycle (5-step, Pd(0)/Pd(II)) with general Ar/R/X structures & electron-pushing arrows')}>↻ Heck</button>
               </div>
               {tool === 'catalytic_cycle' && (
                 <div className="subtool-config" style={{ marginTop: 6 }}>
