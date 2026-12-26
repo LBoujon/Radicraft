@@ -4,8 +4,11 @@ const path = require('path');
 
 // Associate running window with radicraft.desktop (Wayland app_id / Linux taskbar icon)
 app.setName('Radicraft');
-if (process.platform === 'linux' && typeof app.setDesktopName === 'function') {
-  app.setDesktopName('radicraft.desktop');
+if (process.platform === 'linux') {
+  app.commandLine.appendSwitch('disable-features', 'Vulkan');
+  if (typeof app.setDesktopName === 'function') {
+    app.setDesktopName('radicraft.desktop');
+  }
 }
 
 function getAppIcon() {
