@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Atom3D, calcDefaultMultiplicity } from './chemUtils';
+import { Atom3D, COVALENT_RADII, calcDefaultMultiplicity } from './chemUtils';
 import { type AppLang, bi } from './i18n';
 
 type Engine = 'gaussian' | 'orca';
@@ -17,13 +17,66 @@ type Props = {
   onCopy: (content: string) => void;
 };
 
-const FUNCTIONALS = [
-  'B3LYP', 'CAM-B3LYP', 'wB97X-D', 'M06-2X', 'PBE0', 'TPSSh', 'BLYP', 'M06-L',
+const METHOD_GROUPS: Array<{ labelEs: string; labelEn: string; methods: string[] }> = [
+  {
+    labelEs: 'DFT (Funcionales)',
+    labelEn: 'DFT (Functionals)',
+    methods: ['B3LYP', 'CAM-B3LYP', 'wB97X-D', 'M06-2X', 'PBE0', 'TPSSh', 'BLYP', 'M06-L', 'B2PLYP'],
+  },
+  {
+    labelEs: 'Hartree–Fock',
+    labelEn: 'Hartree–Fock',
+    methods: ['HF'],
+  },
+  {
+    labelEs: 'Perturbacionales (MPn)',
+    labelEn: 'Perturbation Theory (MPn)',
+    methods: ['MP2', 'SCS-MP2'],
+  },
+  {
+    labelEs: 'Coupled Cluster',
+    labelEn: 'Coupled Cluster',
+    methods: ['CCSD', 'CCSD(T)', 'DLPNO-CCSD(T)'],
+  },
 ];
 
+const NO_DISP_METHODS = new Set(['HF', 'MP2', 'SCS-MP2', 'CCSD', 'CCSD(T)', 'DLPNO-CCSD(T)', 'wB97X-D', 'M06-2X', 'M06-L']);
+
 const BASIS_SETS = [
-  '6-31G(d,p)', '6-311+G(d,p)', '6-311++G(d,p)', 'def2-SVP', 'def2-TZVP', 'def2-TZVPP', 'cc-pVTZ', 'aug-cc-pVDZ',
+  '6-31G(d,p)', '6-311+G(d,p)', '6-311++G(d,p)', 'def2-SVP', 'def2-TZVP', 'def2-TZVPP', 'cc-pVDZ', 'cc-pVTZ', 'aug-cc-pVDZ', 'aug-cc-pVTZ',
 ];
+
+/** Infers connected molecular fragments (1-indexed) from 3D covalent radii for Counterpoise BSSE. */
+function detect3DFragments(atoms: Atom3D[]): number[] {
+  const n = atoms.length;
+  const adj: number[][] = Array.from({ length: n }, () => []);
+  for (let i = 0; i < n; i += 1) {
+    for (let j = i + 1; j < n; j += 1) {
+      const a = atoms[i], b = atoms[j];
+      const d = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+      const rSum = (COVALENT_RADII[a.element] ?? 0.77) + (COVALENT_RADII[b.element] ?? 0.77);
+      if (d > 0.35 && d <= rSum + 0.42) {
+        adj[i].push(j);
+        adj[j].push(i);
+      }
+    }
+  }
+  const frag = new Array<number>(n).fill(0);
+  let fId = 0;
+  for (let i = 0; i < n; i += 1) {
+    if (frag[i] !== 0) continue;
+    fId += 1;
+    const q = [i];
+    frag[i] = fId;
+    while (q.length) {
+      const cur = q.shift()!;
+      for (const nb of adj[cur]) {
+        if (frag[nb] === 0) { frag[nb] = fId; q.push(nb); }
+      }
+    }
+  }
+  return frag;
+}
 
 const SOLVENTS: Array<{ labelEs: string; labelEn: string; gaussian: string; orca: string }> = [
   { labelEs: 'Acetonitrilo (MeCN)', labelEn: 'Acetonitrile (MeCN)', gaussian: 'Acetonitrile', orca: 'Acetonitrile' },
@@ -42,6 +95,7 @@ export function CompChemModal({ lang = 'es', atoms, defaultCharge, title, onClos
   const [functional, setFunctional] = useState('CAM-B3LYP');
   const [basis, setBasis] = useState('def2-TZVP');
   const [dispersion, setDispersion] = useState(true);
+  const [counterpoise, setCounterpoise] = useState(false);
   const [solventModel, setSolventModel] = useState<SolventModel>('smd');
   const [solventIdx, setSolventIdx] = useState(0);
   const [nstates, setNstates] = useState(10);
@@ -58,22 +112,46 @@ export function CompChemModal({ lang = 'es', atoms, defaultCharge, title, onClos
 
   const safeTitle = (title || 'molecula').replace(/[^a-zA-Z0-9_-]/g, '_');
   const isTd = jobType === 'tddft' || jobType === 'opt_s1';
+  const fragIds = useMemo(() => detect3DFragments(atoms), [atoms]);
+  const detectedFragCount = useMemo(() => Math.max(1, ...fragIds), [fragIds]);
 
   const generated = useMemo(() => {
-    const coords = atoms
-      .map((a) => ` ${a.element.padEnd(2)}  ${a.x.toFixed(6).padStart(12)}  ${a.y.toFixed(6).padStart(12)}  ${a.z.toFixed(6).padStart(12)}`)
-      .join('\n');
+    const formatCoordLine = (a: Atom3D, frag?: number, ghost = false) => {
+      const elPart = frag !== undefined
+        ? `${a.element}(Fragment=${frag})`.padEnd(14)
+        : ghost
+          ? `${a.element} :`.padEnd(4)
+          : a.element.padEnd(2);
+      return ` ${elPart}  ${a.x.toFixed(6).padStart(12)}  ${a.y.toFixed(6).padStart(12)}  ${a.z.toFixed(6).padStart(12)}`;
+    };
+    const nFrags = Math.max(2, detectedFragCount);
+    const assignFrag = (idx: number) => (detectedFragCount >= 2 ? fragIds[idx] : (idx < Math.ceil(atoms.length / 2) ? 1 : 2));
+    const coords = atoms.map((a) => formatCoordLine(a)).join('\n');
     const solvent = SOLVENTS[solventIdx] ?? SOLVENTS[0];
+    const dispAllowed = dispersion && !NO_DISP_METHODS.has(functional);
 
     if (engine === 'gaussian') {
-      const gFunc = functional === 'wB97X-D' ? 'wB97XD' : functional === 'M06-2X' ? 'M062X' : functional === 'M06-L' ? 'M06L' : functional;
+      const gFunc = functional === 'wB97X-D'
+        ? 'wB97XD'
+        : functional === 'M06-2X'
+          ? 'M062X'
+          : functional === 'M06-L'
+            ? 'M06L'
+            : functional === 'SCS-MP2'
+              ? 'MP2'
+              : functional === 'DLPNO-CCSD(T)'
+                ? 'CCSD(T)'
+                : functional === 'B2PLYP' && dispersion
+                  ? 'B2PLYPD3'
+                  : functional;
       const gBasis = basis.replace('def2-', 'Def2');
-      const dispKw = dispersion && gFunc !== 'wB97XD' && !gFunc.startsWith('M06') ? ' EmpiricalDispersion=GD3BJ' : '';
+      const dispKw = dispAllowed && gFunc !== 'B2PLYPD3' ? ' EmpiricalDispersion=GD3BJ' : '';
       const scrfKw = solventModel === 'none'
         ? ''
         : solventModel === 'smd'
           ? ` SCRF=(SMD,Solvent=${solvent.gaussian})`
           : ` SCRF=(PCM,Solvent=${solvent.gaussian})`;
+      const cpKw = counterpoise ? ` Counterpoise=${nFrags}` : '';
 
       let jobKw = '';
       if (jobType === 'opt_freq') jobKw = 'Opt Freq';
@@ -89,19 +167,35 @@ export function CompChemModal({ lang = 'es', atoms, defaultCharge, title, onClos
         jobKw = `${tdMode}=(${spinKw}NStates=${nstates},Root=${root})${optPart}${ntoPart}`;
       }
 
-      const route = `#p ${gFunc}/${gBasis}${dispKw}${scrfKw}${jobKw ? ` ${jobKw}` : ''}`.replace(/\s+/g, ' ').trim();
-      return `%chk=${safeTitle}.chk\n%nprocshared=${nprocs}\n%mem=${memGb}GB\n${route}\n\n${safeTitle} - generated by Radicraft (open-source)\n\n${charge} ${mult}\n${coords}\n\n`;
+      const route = `#p ${gFunc}/${gBasis}${dispKw}${scrfKw}${cpKw}${jobKw ? ` ${jobKw}` : ''}`.replace(/\s+/g, ' ').trim();
+      const chgMultLine = counterpoise
+        ? `${charge} ${mult} ${Array.from({ length: nFrags }, () => '0 1').join(' ')}`
+        : `${charge} ${mult}`;
+      const gCoords = counterpoise
+        ? atoms.map((a, idx) => formatCoordLine(a, assignFrag(idx))).join('\n')
+        : coords;
+      const cpNote = counterpoise && detectedFragCount < 2
+        ? ' (Check Fragment=1/2 assignments)'
+        : '';
+      return `%chk=${safeTitle}.chk\n%nprocshared=${nprocs}\n%mem=${memGb}GB\n${route}\n\n${safeTitle} - generated by Radicraft${cpNote}\n\n${chgMultLine}\n${gCoords}\n\n`;
     }
 
     // ORCA 5/6 input
-    const oFunc = functional === 'wB97X-D' ? 'wB97X-D3' : functional === 'PBE0' ? 'PBE0' : functional;
-    const dispKw = dispersion && !oFunc.includes('D3') && !oFunc.startsWith('M06') ? ' D3BJ' : '';
-    const riKw = basis.startsWith('def2') ? ' RIJCOSX def2/J' : ' RIJCOSX AutoAux';
-    const solvKw = solventModel === 'none'
-      ? ''
-      : solventModel === 'smd'
-        ? ` CPCM(${solvent.orca})`
-        : ` CPCM(${solvent.orca})`;
+    const isWfMethod = ['MP2', 'SCS-MP2', 'CCSD', 'CCSD(T)', 'DLPNO-CCSD(T)'].includes(functional);
+    const oFunc = functional === 'wB97X-D'
+      ? 'wB97X-D3'
+      : functional === 'MP2'
+        ? 'RI-MP2'
+        : functional === 'SCS-MP2'
+          ? 'RI-SCS-MP2'
+          : functional === 'DLPNO-CCSD(T)'
+            ? 'DLPNO-CCSD(T) TightPNO'
+            : functional;
+    const dispKw = dispAllowed ? ' D3BJ' : '';
+    const riKw = isWfMethod
+      ? (basis.startsWith('def2') ? ` RIJCOSX def2/J ${basis}/C` : ' RIJCOSX AutoAux')
+      : (basis.startsWith('def2') ? ' RIJCOSX def2/J' : ' RIJCOSX AutoAux');
+    const solvKw = solventModel === 'none' ? '' : ` CPCM(${solvent.orca})`;
     let jobKw = '';
     if (jobType === 'opt_freq') jobKw = ' Opt Freq';
     else if (jobType === 'opt' || jobType === 'opt_s1') jobKw = ' Opt';
@@ -109,8 +203,9 @@ export function CompChemModal({ lang = 'es', atoms, defaultCharge, title, onClos
     else if (jobType === 'nbo') jobKw = ' NBO';
 
     const maxcoreMb = Math.max(500, Math.floor((memGb * 1024 * 0.75) / Math.max(1, nprocs)));
+    const headerLine = `! ${oFunc} ${basis}${dispKw}${riKw}${solvKw}${jobKw} TightSCF`.replace(/\s+/g, ' ').trim();
     const blocks: string[] = [
-      `! ${oFunc} ${basis}${dispKw}${riKw}${solvKw}${jobKw} TightSCF`.replace(/\s+/g, ' ').trim(),
+      headerLine,
       `%pal nprocs ${nprocs} end`,
       `%maxcore ${maxcoreMb}`,
     ];
@@ -140,9 +235,20 @@ export function CompChemModal({ lang = 'es', atoms, defaultCharge, title, onClos
       blocks.push(tdLines.join('\n'));
     }
 
+    if (counterpoise) {
+      // ORCA Boys-Bernardi Counterpoise BSSE multi-job: AB complex + A(ghost B) + B(ghost A)
+      const spHeader = `! ${oFunc} ${basis}${dispKw}${riKw}${solvKw} TightSCF`.replace(/\s+/g, ' ').trim();
+      const coordsA = atoms.map((a, idx) => formatCoordLine(a, undefined, assignFrag(idx) !== 1)).join('\n');
+      const coordsB = atoms.map((a, idx) => formatCoordLine(a, undefined, assignFrag(idx) !== 2)).join('\n');
+      blocks.push(`# Counterpoise BSSE Job 1: Full complex (A + B)\n* xyz ${charge} ${mult}\n${coords}\n*`);
+      blocks.push(`$new_job\n# Counterpoise BSSE Job 2: Fragment 1 with Fragment 2 ghost atoms (:)\n${spHeader}\n* xyz 0 1\n${coordsA}\n*`);
+      blocks.push(`$new_job\n# Counterpoise BSSE Job 3: Fragment 2 with Fragment 1 ghost atoms (:)\n${spHeader}\n* xyz 0 1\n${coordsB}\n*`);
+      return `${blocks.join('\n\n')}\n`;
+    }
+
     blocks.push(`* xyz ${charge} ${mult}\n${coords}\n*`);
     return `${blocks.join('\n\n')}\n`;
-  }, [atoms, engine, jobType, functional, basis, dispersion, solventModel, solventIdx, nstates, root, spinStates, useTda, wantNto, wantSoc, charge, mult, nprocs, memGb, safeTitle, isTd]);
+  }, [atoms, engine, jobType, functional, basis, dispersion, counterpoise, solventModel, solventIdx, nstates, root, spinStates, useTda, wantNto, wantSoc, charge, mult, nprocs, memGb, safeTitle, isTd, fragIds, detectedFragCount]);
 
   const textValue = customText ?? generated;
   const ext = engine === 'gaussian' ? 'com' : 'inp';
@@ -178,9 +284,13 @@ export function CompChemModal({ lang = 'es', atoms, defaultCharge, title, onClos
           </label>
 
           <label>
-            {bi(lang, 'Funcional DFT', 'DFT Functional')}
+            {bi(lang, 'Método (DFT / HF / MPn / CC)', 'Method (DFT / HF / MPn / CC)')}
             <select value={functional} onChange={(e) => { setFunctional(e.target.value); setCustomText(null); }}>
-              {FUNCTIONALS.map((f) => <option key={f} value={f}>{f}</option>)}
+              {METHOD_GROUPS.map((grp) => (
+                <optgroup key={grp.labelEn} label={bi(lang, grp.labelEs, grp.labelEn)}>
+                  {grp.methods.map((m) => <option key={m} value={m}>{m}</option>)}
+                </optgroup>
+              ))}
             </select>
           </label>
 
@@ -236,10 +346,16 @@ export function CompChemModal({ lang = 'es', atoms, defaultCharge, title, onClos
             </label>
           </div>
 
-          <label className="cc-check">
-            <input type="checkbox" checked={dispersion} onChange={(e) => { setDispersion(e.target.checked); setCustomText(null); }} />
-            {bi(lang, 'Dispersión D3BJ', 'D3BJ Dispersion')}
-          </label>
+          <div className="cc-inline-pair">
+            <label className="cc-check">
+              <input type="checkbox" checked={dispersion} disabled={NO_DISP_METHODS.has(functional)} onChange={(e) => { setDispersion(e.target.checked); setCustomText(null); }} />
+              {bi(lang, 'Dispersión D3BJ', 'D3BJ Dispersion')}
+            </label>
+            <label className="cc-check" title={bi(lang, 'Corrección de error de superposición de base (Boys–Bernardi) con detección automática de fragmentos', 'Basis Set Superposition Error (Boys–Bernardi) correction with automatic fragment detection')}>
+              <input type="checkbox" checked={counterpoise} onChange={(e) => { setCounterpoise(e.target.checked); setCustomText(null); }} />
+              {bi(lang, `Counterpoise BSSE${detectedFragCount >= 2 ? ` (${detectedFragCount} frag.)` : ''}`, `Counterpoise BSSE${detectedFragCount >= 2 ? ` (${detectedFragCount} frags)` : ''}`)}
+            </label>
+          </div>
         </div>
 
         {isTd && (
