@@ -23,6 +23,10 @@
 | :---: | :---: |
 | <img src="./assets/gaussian-orca-builder.png" alt="Constructor de inputs para Gaussian 16 y ORCA 5/6 en Radicraft" width="100%" /> | <img src="./assets/smart-import-light.png" alt="Importación inteligente con autocompletado de PubChem en modo claro" width="100%" /> |
 
+<p align="center">
+  <img src="./assets/mizoroki-heck-cycle.jpg" alt="Ciclo catalítico de Mizoroki-Heck en Radicraft con arcos circulares, flechas de entrada/salida, flechas curvas electrónicas y cuadrícula hexagonal" width="100%" />
+</p>
+
 ---
 
 ## ¿Por qué Radicraft?
@@ -36,7 +40,7 @@ Radicraft apuesta por otro enfoque. Es open-source, ligero y está diseñado par
 ## Qué puedes hacer con él
 
 ### Dibujo 2D listo para publicación
-Dibuja estructuras limpias con estilos ACS, RSC y Wiley listos desde el primer momento, junto a ecuaciones LaTeX (`\ce{}`) nativas, orbitales atómicos y moleculares, y una biblioteca de plantillas que puedes ampliar con tus propios esqueletos. Exporta directamente a SVG vectorial, PDF, PNG a 600 DPI o formatos estándar como CDXML y SMILES.
+Dibuja estructuras limpias con estilos ACS, RSC y Wiley listos desde el primer momento, junto a ciclos catalíticos circulares (Suzuki–Miyaura, Mizoroki–Heck y arcos con imán automático), flechas curvas de movimiento electrónico (`2 e⁻` y `1 e⁻`), ecuaciones LaTeX (`\ce{}`) nativas, orbitales atómicos y moleculares, y una biblioteca de plantillas que puedes ampliar con tus propios esqueletos. Exporta directamente a SVG vectorial, PDF, PNG a 600 DPI o formatos estándar como CDXML y SMILES.
 
 ### Propiedades en vivo y estereoquímica
 Radicraft calcula fórmula, masa exacta, aductos ESI-MS, nombre IUPAC y descriptores CIP (*R*/*S*, *E*/*Z*) mientras dibujas. Refleja cualquier molécula respecto a un plano en un solo clic para generar su enantiómero, o selecciona dos estructuras para comprobar al instante si son idénticas, enantiómeros, diastereómeros o isómeros constitucionales.
