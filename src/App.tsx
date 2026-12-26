@@ -262,7 +262,7 @@ function calcFormula(atoms: Atom[], bonds: Bond[]) {
     }
   });
   atoms.filter((a) => a.element !== 'H' && a.element in atomicMass).forEach((atom) => {
-    const order = bonds.filter((b) => b.a === atom.id || b.b === atom.id).reduce((sum, b) => sum + (b.kind === 'double' ? 2 : b.kind === 'aromatic' ? 1.5 : b.kind === 'triple' ? 3 : 1), 0);
+    const order = bonds.filter((b) => b.a === atom.id || b.b === atom.id).reduce((sum, b) => sum + (b.kind === 'hbond' ? 0 : b.kind === 'double' ? 2 : b.kind === 'aromatic' ? 1.5 : b.kind === 'triple' ? 3 : 1), 0);
     const h = Math.max(0, (valence[atom.element] ?? 0) - order + (atom.charge ? atom.charge : 0));
     if (Number.isFinite(h)) counts.H = (counts.H ?? 0) + Math.floor(h);
   });
@@ -271,7 +271,7 @@ function calcFormula(atoms: Atom[], bonds: Bond[]) {
   const mass = Object.entries(counts).reduce((sum, [el, n]) => sum + (atomicMass[el] ?? 0) * n, 0);
   const invalid = atoms.filter((atom) => {
     if (!(atom.element in valence)) return false;
-    const order = bonds.filter((b) => b.a === atom.id || b.b === atom.id).reduce((sum, b) => sum + (b.kind === 'double' ? 2 : b.kind === 'aromatic' ? 1.5 : b.kind === 'triple' ? 3 : 1), 0);
+    const order = bonds.filter((b) => b.a === atom.id || b.b === atom.id).reduce((sum, b) => sum + (b.kind === 'hbond' ? 0 : b.kind === 'double' ? 2 : b.kind === 'aromatic' ? 1.5 : b.kind === 'triple' ? 3 : 1), 0);
     return order > (valence[atom.element] ?? 0) + (atom.charge ?? 0);
   }).map((atom) => atom.id);
   return { formula, mass, counts, invalid };

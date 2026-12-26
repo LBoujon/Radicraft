@@ -478,6 +478,81 @@ function buildDodecahedrane(): NormalizedMacroTemplate {
   return project3D(pts, edges, 20, 28, 12, 0.08, 0.92);
 }
 
+/** Ferrocene (Cp2Fe): textbook 2D sandwich projection with exact C10H10Fe stoichiometry. */
+function buildFerrocene(): NormalizedMacroTemplate {
+  const atoms: Array<{ dx: number; dy: number; element: string }> = [];
+  const bonds: Array<[number, number, string]> = [];
+  // Perspective-flattened Cp pentagon: 5 vertices around (0, yOff)
+  const addCpRing = (yOff: number): number[] => {
+    const start = atoms.length;
+    const rx = 1.05;
+    const ry = 0.34;
+    // Angles chosen so front edge is horizontal at bottom of each flattened pentagon
+    const angles = [-90, -18, 54, 126, 198].map((d) => (d * Math.PI) / 180);
+    for (const a of angles) {
+      atoms.push({ dx: rx * Math.cos(a), dy: yOff + ry * Math.sin(a), element: 'C' });
+    }
+    for (let i = 0; i < 5; i += 1) {
+      bonds.push([start + i, start + ((i + 1) % 5), 'aromatic']);
+    }
+    return [start, start + 1, start + 2, start + 3, start + 4];
+  };
+  const top = addCpRing(-0.98);
+  const bot = addCpRing(0.98);
+  const feIdx = atoms.length;
+  atoms.push({ dx: 0, dy: 0, element: 'Fe' });
+  // Subtle eta-5 haptic dotted bonds from Fe to key vertices of each Cp ring
+  for (const idx of [top[0], top[2], top[3], bot[0], bot[2], bot[3]]) {
+    bonds.push([feIdx, idx, 'hbond']);
+  }
+  return { atoms, bonds };
+}
+
+/** dppf (1,1'-Bis(diphenylphosphino)ferrocene): C34H28FeP2. */
+function buildDppf(): NormalizedMacroTemplate {
+  const base = buildFerrocene();
+  const atoms = [...base.atoms];
+  const bonds = [...base.bonds];
+
+  const attachPPh2 = (cpAnchorIdx: number, yDir: number) => {
+    const anchor = atoms[cpAnchorIdx];
+    const pIdx = atoms.length;
+    const px = anchor.dx + 0.95;
+    const py = anchor.dy + yDir * 0.12;
+    atoms.push({ dx: px, dy: py, element: 'P' });
+    bonds.push([cpAnchorIdx, pIdx, 'single']);
+
+    // Attach two phenyl rings angled cleanly outward from P
+    const addPh = (angDeg: number) => {
+      const rad = (angDeg * Math.PI) / 180;
+      const ux = Math.cos(rad), uy = Math.sin(rad);
+      const cx = px + ux * 1.72;
+      const cy = py + uy * 1.72;
+      const r = 0.86;
+      const start = atoms.length;
+      for (let k = 0; k < 6; k += 1) {
+        const a = rad + Math.PI + (k * Math.PI) / 3;
+        atoms.push({ dx: cx + r * Math.cos(a), dy: cy + r * Math.sin(a), element: 'C' });
+      }
+      bonds.push([pIdx, start, 'single']);
+      for (let k = 0; k < 6; k += 1) {
+        bonds.push([start + k, start + ((k + 1) % 6), k % 2 === 0 ? 'double' : 'single']);
+      }
+    };
+    addPh(yDir < 0 ? -42 : 42);
+    addPh(yDir < 0 ? 18 : -18);
+  };
+
+  // top[1] is right-most C of top Cp ring; bot[1] is right-most C of bottom Cp ring
+  attachPPh2(1, -1);
+  attachPPh2(6, 1);
+
+  const cx = atoms.reduce((s, a) => s + a.dx, 0) / atoms.length;
+  const cy = atoms.reduce((s, a) => s + a.dy, 0) / atoms.length;
+  atoms.forEach((a) => { a.dx -= cx; a.dy -= cy; });
+  return { atoms, bonds };
+}
+
 const MACRO_BUILDERS: Record<string, () => NormalizedMacroTemplate> = {
   'custom:c60': buildC60,
   'custom:c70': buildC70,
@@ -487,6 +562,8 @@ const MACRO_BUILDERS: Record<string, () => NormalizedMacroTemplate> = {
   'custom:circumcoronene': buildCircumcoronene,
   'custom:cubane': buildCubane,
   'custom:dodecahedrane': buildDodecahedrane,
+  'custom:ferrocene': buildFerrocene,
+  'custom:dppf': buildDppf,
 };
 
 export function getCustomMacroTemplate(key: string): NormalizedMacroTemplate | null {
