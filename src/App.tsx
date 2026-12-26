@@ -449,6 +449,7 @@ type StoredUserPrefs = {
   customThemes: CustomThemes;
   uiScale: number;
   panelOpen: boolean;
+  leftPanelOpen: boolean;
   cipEnabled: boolean;
   documentStyle: DocumentStyle;
   openSections: typeof DEFAULT_OPEN_SECTIONS;
@@ -478,6 +479,7 @@ function loadUserPrefs(): StoredUserPrefs {
     customThemes: { dark: {}, light: {} },
     uiScale: legacyScale,
     panelOpen: true,
+    leftPanelOpen: true,
     cipEnabled: false,
     documentStyle: documentPresets[0],
     openSections: DEFAULT_OPEN_SECTIONS,
@@ -503,6 +505,7 @@ function loadUserPrefs(): StoredUserPrefs {
         : { dark: {}, light: {} },
       uiScale: typeof p.uiScale === 'number' && p.uiScale >= 80 && p.uiScale <= 150 ? p.uiScale : defaults.uiScale,
       panelOpen: typeof p.panelOpen === 'boolean' ? p.panelOpen : defaults.panelOpen,
+      leftPanelOpen: typeof p.leftPanelOpen === 'boolean' ? p.leftPanelOpen : defaults.leftPanelOpen,
       cipEnabled: typeof p.cipEnabled === 'boolean' ? p.cipEnabled : defaults.cipEnabled,
       documentStyle: p.documentStyle && typeof p.documentStyle === 'object' ? { ...defaults.documentStyle, ...p.documentStyle } : defaults.documentStyle,
       openSections: p.openSections && typeof p.openSections === 'object' ? { ...DEFAULT_OPEN_SECTIONS, ...p.openSections } : DEFAULT_OPEN_SECTIONS,
@@ -582,6 +585,7 @@ export default function App() {
   const [uiScale, setUiScale] = useState<number>(initialPrefs.uiScale);
   const [uiScaleOpen, setUiScaleOpen] = useState(false);
   const [panelOpen, setPanelOpen] = useState(initialPrefs.panelOpen);
+  const [leftPanelOpen, setLeftPanelOpen] = useState(initialPrefs.leftPanelOpen);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [ringMenuOpen, setRingMenuOpen] = useState(false);
   const [ringTemplate, setRingTemplate] = useState<RingTemplate>(ringTemplates[0]);
@@ -817,6 +821,7 @@ export default function App() {
       customThemes,
       uiScale,
       panelOpen,
+      leftPanelOpen,
       cipEnabled,
       documentStyle,
       openSections,
@@ -834,7 +839,7 @@ export default function App() {
       localStorage.setItem(USER_PREFS_KEY, JSON.stringify(prefs));
       localStorage.setItem('chemraw-ui-scale-v2', String(uiScale));
     } catch { /* ignore */ }
-  }, [lang, themeMode, customThemes, uiScale, panelOpen, cipEnabled, documentStyle, openSections, gridMode, gridSnap, gridScale, gridAngle, smartGuidesEnabled, restoreSession, autoLookupIupac, offlineMode, customShortcuts]);
+  }, [lang, themeMode, customThemes, uiScale, panelOpen, leftPanelOpen, cipEnabled, documentStyle, openSections, gridMode, gridSnap, gridScale, gridAngle, smartGuidesEnabled, restoreSession, autoLookupIupac, offlineMode, customShortcuts]);
   const [activeGuides, setActiveGuides] = useState<{ x?: number; y?: number }>({});
   const [history, setHistory] = useState<Drawing[]>([]);
   const [future, setFuture] = useState<Drawing[]>([]);
@@ -4121,6 +4126,9 @@ export default function App() {
     if ((event.ctrlKey || event.metaKey) && event.key === ',') {
       event.preventDefault(); setSettingsOpen((o) => !o); return;
     }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'b') {
+      event.preventDefault(); setLeftPanelOpen((o) => !o); return;
+    }
     if (event.key === 'F1' || (event.key === '?' && !event.ctrlKey && !event.metaKey)) {
       event.preventDefault(); setCheatsheetOpen((o) => !o); return;
     }
@@ -4554,8 +4562,20 @@ export default function App() {
       <div className="top-actions"><button className="top-command" onClick={newProject}>{t('newDoc')}</button><label className="top-command file-command">{t('open')}<input type="file" accept=".json,.mol,.sdf,.cdxml,.xyz,.cif,.pdb,.log,.out,.com,.gjf,.inp,.cube,.cub" onChange={(e) => openMolFile(e.target.files?.[0], drawing.atoms.length ? 'append' : 'replace')}/></label><button className="top-command" onClick={() => setQuickImportOpen(true)} title={L('Buscar por nombre, CAS, SMILES, InChI o archivo (Ctrl+K)', 'Search by name, CAS, SMILES, InChI, or file (Ctrl+K)')}>{t('importBtn')}</button><button className="top-command" onClick={openCompChemBuilder} title={L('Generar input para Gaussian 16 u ORCA 5/6', 'Generate input for Gaussian 16 or ORCA 5/6')}>Gaussian / ORCA</button><div className="export-wrap"><button className="top-command export-trigger" onClick={() => setExportMenuOpen((open) => !open)}>{t('exportBtn')} <span>⌄</span></button>{exportMenuOpen && <div className="export-menu"><button onClick={() => { exportSvg(); setExportMenuOpen(false); }}>{L('SVG (vectorial)', 'SVG (vector)')}</button><button onClick={() => { exportPdf(); setExportMenuOpen(false); }}>{L('PDF (vectorial)', 'PDF (vector)')}</button><button onClick={() => { exportPng(); setExportMenuOpen(false); }}>PNG ({documentStyle.pngResolution} DPI)</button><button onClick={() => { exportCdxmlFile(); setExportMenuOpen(false); }}>CDXML (ChemDraw)</button><button onClick={() => { exportMol(); setExportMenuOpen(false); }}>MOL / SDF</button><button onClick={() => { exportXyz(); setExportMenuOpen(false); }}>{L('Vista 3D / XYZ / Z-Matrix', '3D View / XYZ / Z-Matrix')}</button><button onClick={() => { copyPngToClipboard(); setExportMenuOpen(false); }}>{L('Copiar PNG (Word / PPT · Ctrl+⇧+C)', 'Copy PNG (Word / PPT · Ctrl+⇧+C)')}</button><button onClick={() => { copySvgToClipboard(); setExportMenuOpen(false); }}>{L('Copiar SVG (vectorial)', 'Copy SVG (vector)')}</button><button onClick={() => { void copyCdxmlToClipboard(); setExportMenuOpen(false); }}>{L('Copiar CDXML (ChemDraw)', 'Copy CDXML (ChemDraw)')}</button></div>}</div><span className="separator"/><button className="icon-btn" title={`${L('Deshacer (Ctrl+Z)', 'Undo (Ctrl+Z)')}${history.length ? ` · ${history.length}` : ''}`} onClick={undo} disabled={!history.length}><Icon name="undo"/></button><button className="icon-btn" title={`${L('Rehacer (Ctrl+Y)', 'Redo (Ctrl+Y)')}${future.length ? ` · ${future.length}` : ''}`} onClick={redo} disabled={!future.length}><Icon name="redo"/></button><button className="outline-btn" onClick={saveProject}><Icon name="save"/> {t('saveJson')}</button><div className="export-wrap"><button className="icon-btn ui-scale-btn" title={L(`Tamaño de interfaz (${uiScale}%)`, `Interface scale (${uiScale}%)`)} onClick={() => setUiScaleOpen((o) => !o)}>Aa</button>{uiScaleOpen && <div className="export-menu ui-scale-menu">{[85, 100, 115, 130].map((pct) => <button key={pct} className={uiScale === pct ? 'active-scale' : ''} onClick={() => { setUiScale(pct); setUiScaleOpen(false); }}>{L(`Interfaz ${pct}%`, `UI Scale ${pct}%`)}</button>)}</div>}</div><button className="icon-btn" title={L('Tema claro / oscuro', 'Light / Dark theme')} onClick={() => setThemeMode(dark ? 'light' : 'dark')}><Icon name={dark ? 'sun' : 'moon'}/></button><button className="icon-btn" title={L('Opciones y preferencias de usuario (Ctrl+,)', 'User settings & preferences (Ctrl+,)')} onClick={() => setSettingsOpen(true)}><Icon name="settings"/></button></div>
     </header>
     <div className="workspace">
-      <aside className="leftbar">
-        <div className="tool-scroll">
+      <aside className={`leftbar ${leftPanelOpen ? '' : 'panel-collapsed'}`}>
+        <div className="leftbar-head">
+          {leftPanelOpen && <span className="eyebrow">{L('HERRAMIENTAS', 'TOOLS')}</span>}
+          <button
+            type="button"
+            className="dots-btn"
+            aria-label={leftPanelOpen ? L('Contraer herramientas', 'Collapse toolbar') : L('Expandir herramientas', 'Expand toolbar')}
+            title={leftPanelOpen ? L('Contraer barra de herramientas (Ctrl+B)', 'Collapse toolbar (Ctrl+B)') : L('Expandir barra de herramientas (Ctrl+B)', 'Expand toolbar (Ctrl+B)')}
+            onClick={() => setLeftPanelOpen((open) => !open)}
+          >
+            {leftPanelOpen ? '‹' : '›'}
+          </button>
+        </div>
+        {leftPanelOpen && <div className="tool-scroll">
           <div className="tool-group">
             <button className="group-toggle" onClick={() => toggleSection('select')}><span>{t('secSelect')}</span><span className="chev">{openSections.select ? '▾' : '▸'}</span></button>
             {openSections.select && <div className="tool-grid"><button className={`tool-button ${tool === 'select' ? 'active' : ''}`} title={L('Seleccionar rectangular (V)', 'Box select (V)')} onClick={() => setTool('select')}><Icon name="cursor"/></button><button className={`tool-button ${tool === 'lasso' ? 'active' : ''}`} title={L('Selector de lazo libre (Q)', 'Freehand lasso select (Q)')} onClick={() => setTool('lasso')}><Icon name="lasso"/></button><button className={`tool-button ${tool === 'pan' ? 'active' : ''}`} title={L('Mover lienzo / Mano (M o Space)', 'Pan canvas / Hand (M or Space)')} onClick={() => setTool('pan')}><Icon name="hand"/></button><button className={`tool-button ${tool === 'erase' ? 'active' : ''}`} title={L('Borrador continuo (E)', 'Continuous eraser (E)')} onClick={() => setTool('erase')}><Icon name="eraser"/></button></div>}
@@ -4768,7 +4788,7 @@ export default function App() {
               </>
             )}
           </div>
-        </div><div className="toolbar-foot"><span className="kbd-tip"><kbd>Ctrl</kbd><kbd>K</kbd> {L('Importar', 'Import')} · <kbd>?</kbd> {L('Atajos', 'Shortcuts')}</span><button type="button" className="online" onClick={() => { setOfflineMode((m) => !m); setNotice(!offlineMode ? L('🔒 Modo 100% sin conexión activado (0 peticiones de red)', '🔒 100% Offline mode enabled (0 network requests)') : L('Modo sin conexión desactivado (PubChem/IUPAC disponible)', 'Offline mode disabled (PubChem/IUPAC available)')); }} title={offlineMode ? L('Modo 100% sin conexión activo (clic para desactivar)', '100% Offline mode active (click to disable)') : L('Clic para activar Modo 100% sin conexión (bloquea PubChem/IUPAC)', 'Click to enable 100% Offline mode (blocks PubChem/IUPAC)')} style={{ background: 'transparent', border: 0, padding: 0, cursor: 'pointer', color: offlineMode ? '#10b981' : undefined }}><span style={offlineMode ? { background: '#10b981' } : undefined}/> {offlineMode ? L('🔒 100% Offline (0 red)', '🔒 100% Offline (0 net)') : t('openSourceFoot')}</button></div>
+        </div>}{leftPanelOpen && <div className="toolbar-foot"><span className="kbd-tip"><kbd>Ctrl</kbd><kbd>K</kbd> {L('Importar', 'Import')} · <kbd>?</kbd> {L('Atajos', 'Shortcuts')}</span><button type="button" className="online" onClick={() => { setOfflineMode((m) => !m); setNotice(!offlineMode ? L('🔒 Modo 100% sin conexión activado (0 peticiones de red)', '🔒 100% Offline mode enabled (0 network requests)') : L('Modo sin conexión desactivado (PubChem/IUPAC disponible)', 'Offline mode disabled (PubChem/IUPAC available)')); }} title={offlineMode ? L('Modo 100% sin conexión activo (clic para desactivar)', '100% Offline mode active (click to disable)') : L('Clic para activar Modo 100% sin conexión (bloquea PubChem/IUPAC)', 'Click to enable 100% Offline mode (blocks PubChem/IUPAC)')} style={{ background: 'transparent', border: 0, padding: 0, cursor: 'pointer', color: offlineMode ? '#10b981' : undefined }}><span style={offlineMode ? { background: '#10b981' } : undefined}/> {offlineMode ? L('🔒 100% Offline (0 red)', '🔒 100% Offline (0 net)') : t('openSourceFoot')}</button></div>}
       </aside>
       <section className="center-column">
         <div className="canvas-toolbar"><div className="doc-tabs-wrap">{(tabScrollState.left || tabScrollState.right) && <button type="button" className="doc-tab-nav" disabled={!tabScrollState.left} title={L('Desplazar pestañas a la izquierda', 'Scroll tabs left')} onClick={() => { docTabsRef.current?.scrollBy({ left: -170, behavior: 'smooth' }); setTimeout(updateTabScrollState, 220); }}>‹</button>}<div className="doc-tabs" ref={docTabsRef} onScroll={updateTabScrollState}>{tabs.map((tab) => <button key={tab.id} className={`doc-tab ${tab.id === activeTab.id ? 'active' : ''}`} onClick={() => { setActiveTabId(tab.id); setSelected([]); }} onDoubleClick={() => setRenamingTab({ id: tab.id, value: tab.name })}>{renamingTab?.id === tab.id ? <input className="tab-rename-input" value={renamingTab.value} autoFocus onClick={(e) => e.stopPropagation()} onChange={(e) => setRenamingTab({ id: tab.id, value: e.target.value })} onBlur={() => { const v = renamingTab.value.trim(); if (v) setTabs((prev) => prev.map((t) => t.id === tab.id ? { ...t, name: v } : t)); setRenamingTab(null); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur(); }}/> : <span>{tab.name}</span>}{tabs.length > 1 && <span className="tab-x" onClick={(e) => { e.stopPropagation(); closeTab(tab.id); }}>×</span>}</button>)}</div>{(tabScrollState.left || tabScrollState.right) && <button type="button" className="doc-tab-nav" disabled={!tabScrollState.right} title={L('Desplazar pestañas a la derecha', 'Scroll tabs right')} onClick={() => { docTabsRef.current?.scrollBy({ left: 170, behavior: 'smooth' }); setTimeout(updateTabScrollState, 220); }}>›</button>}<button className="doc-tab-add" title={L('Nueva pestaña de molécula', 'New molecule tab')} onClick={addTab}>+</button></div><div className="canvas-actions"><button className="subtle-btn cpk-toggle" onClick={() => setCpkMode((mode) => !mode)} title={L('Alternar color CPK / blanco y negro', 'Toggle CPK color / black & white')}><span>{cpkMode ? t('colorCpk') : t('bwAcs')}</span></button><button className="subtle-btn" onClick={clean} title={L('Optimizar estructura 2D (Ctrl+Shift+K)', 'Clean 2D structure (Ctrl+Shift+K)')}><Icon name="clean"/> {t('optimize2d')}</button><span className="vsep"/><button className="subtle-btn" onClick={rotate} title={L('Girar 90° (Tab para ángulo exacto)', 'Rotate 90° (Tab for exact angle)')}><Icon name="rotate"/></button><button className="subtle-btn" title={L('Escalar selección (porcentaje personalizado)', 'Scale selection (custom percentage)')} disabled={!selected.length} onClick={() => { setScaleInput('125'); setScaleDialogOpen(true); }}>⤢</button><button className="subtle-btn" title={L('Voltear horizontalmente', 'Flip horizontally')} onClick={() => rotateSelection(true, false)}><Icon name="flip"/></button><button className="subtle-btn" title={L('Alinear horizontalmente', 'Align horizontally')} onClick={() => alignSelection('h')}>⬌</button><button className="subtle-btn" title={L('Alinear verticalmente', 'Align vertically')} onClick={() => alignSelection('v')}>⬍</button><button className="subtle-btn" title={L('Duplicar selección (Ctrl+D)', 'Duplicate selection (Ctrl+D)')} onClick={duplicateSelection}><span className="duplicate-icon">▢</span></button><button className="subtle-btn" title={L('Numerar automáticamente todos los compuestos del lienzo (1, 2, 3…)', 'Auto-number all compounds on canvas (1, 2, 3…)')} onClick={autoNumberCompounds} disabled={!drawing.atoms.length}>#1</button><label className="subtle-btn file-command" title={L('Cargar imagen de fondo para calcar (oculta al exportar)', 'Load background tracing image (hidden on export)')}>{t('trace')}<input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) { setTracingImage({ url: URL.createObjectURL(f), opacity: 0.35, x: 450, y: 280, width: 580, height: 380, scale: 100, angle: 0, locked: false }); setNotice(L('Imagen de calco cargada (arrastra para mover/escalar/rotar y pulsa 🔒 para fijarla)', 'Tracing image loaded (drag to move/resize/rotate, click 🔒 to lock)')); } }}/></label>{tracingImage && <span className="tracing-controls"><button type="button" className={`subtle-btn ${!tracingImage.locked ? 'active' : ''}`} style={!tracingImage.locked ? { color: '#5d6ee5', fontWeight: 700 } : undefined} onClick={() => setTracingImage({ ...tracingImage, locked: !tracingImage.locked })} title={tracingImage.locked ? L('Desbloquear calco para mover, escalar y rotar', 'Unlock tracing image to move, resize & rotate') : L('Fijar calco para dibujar encima sin moverlo', 'Lock tracing image to draw over it')}>{tracingImage.locked ? '🔒' : '🔓'}</button><EditableNumber lang={lang} value={Math.round(tracingImage.opacity * 100)} min={5} max={100} suffix="%" onChange={(pct) => setTracingImage({ ...tracingImage, opacity: pct / 100 })} /><input type="range" min="0.1" max="0.85" step="0.05" value={tracingImage.opacity} onChange={(e) => setTracingImage({ ...tracingImage, opacity: Number(e.target.value) })} title={L('Opacidad del calco', 'Tracing opacity')}/>{!tracingImage.locked && <><span style={{ fontSize: 10, color: 'var(--muted)' }}>⤢</span><EditableNumber lang={lang} value={tracingImage.scale} min={15} max={400} suffix="%" onChange={(sc) => setTracingImage({ ...tracingImage, scale: sc })} /><span style={{ fontSize: 10, color: 'var(--muted)' }}>↻</span><EditableNumber lang={lang} value={tracingImage.angle} min={0} max={359} suffix="°" onChange={(ang) => setTracingImage({ ...tracingImage, angle: ((ang % 360) + 360) % 360 })} /></>}<button className="subtle-btn" onClick={() => setTracingImage(null)} title={L('Quitar imagen de calco', 'Remove tracing image')}>×</button></span>}</div></div>
