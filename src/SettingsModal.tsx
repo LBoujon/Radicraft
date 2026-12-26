@@ -108,6 +108,8 @@ type Props = {
   onChangeRestoreSession: (enabled: boolean) => void;
   autoLookupIupac: boolean;
   onChangeAutoLookupIupac: (enabled: boolean) => void;
+  offlineMode: boolean;
+  onChangeOfflineMode: (enabled: boolean) => void;
   customShortcuts: Record<string, string>;
   onChangeCustomShortcuts: (shortcuts: Record<string, string>) => void;
   onExportSettings: () => void;
@@ -141,6 +143,7 @@ export function SettingsModal(props: Props) {
     cipEnabled, onChangeCipEnabled,
     restoreSession, onChangeRestoreSession,
     autoLookupIupac, onChangeAutoLookupIupac,
+    offlineMode, onChangeOfflineMode,
     customShortcuts, onChangeCustomShortcuts,
     onExportSettings, onImportSettings, onResetDefaults,
     onClose,
@@ -590,6 +593,16 @@ export function SettingsModal(props: Props) {
 
           {tab === 'workflow' && (
             <div className="settings-grid">
+              <div className="settings-card">
+                <label className="settings-toggle-row">
+                  <div>
+                    <strong>{bi(lang, '🔒 Modo 100% sin conexión (Privacidad / Confidencialidad)', '🔒 100% Offline mode (Privacy / Confidentiality)')}</strong>
+                    <span>{bi(lang, 'Bloquea por completo cualquier petición de red saliente (PubChem, OPSIN, NCI Cactus y búsqueda IUPAC). Ninguna estructura sale jamás de tu equipo.', 'Strictly blocks all outgoing network requests (PubChem, OPSIN, NCI Cactus, and IUPAC lookups). No chemical structure ever leaves your machine.')}</span>
+                  </div>
+                  <input type="checkbox" checked={offlineMode} onChange={(e) => onChangeOfflineMode(e.target.checked)} />
+                </label>
+              </div>
+
               <div className="settings-card">
                 <label className="settings-toggle-row">
                   <div>

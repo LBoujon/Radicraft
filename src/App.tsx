@@ -455,6 +455,7 @@ type StoredUserPrefs = {
   smartGuidesEnabled: boolean;
   restoreSession: boolean;
   autoLookupIupac: boolean;
+  offlineMode?: boolean;
   customShortcuts?: Record<string, string>;
 };
 
@@ -483,6 +484,7 @@ function loadUserPrefs(): StoredUserPrefs {
     smartGuidesEnabled: true,
     restoreSession: true,
     autoLookupIupac: true,
+    offlineMode: false,
     customShortcuts: {},
   };
   try {
@@ -507,6 +509,7 @@ function loadUserPrefs(): StoredUserPrefs {
       smartGuidesEnabled: typeof p.smartGuidesEnabled === 'boolean' ? p.smartGuidesEnabled : defaults.smartGuidesEnabled,
       restoreSession: typeof p.restoreSession === 'boolean' ? p.restoreSession : defaults.restoreSession,
       autoLookupIupac: typeof p.autoLookupIupac === 'boolean' ? p.autoLookupIupac : defaults.autoLookupIupac,
+      offlineMode: typeof p.offlineMode === 'boolean' ? p.offlineMode : false,
       customShortcuts: p.customShortcuts && typeof p.customShortcuts === 'object' ? { ...p.customShortcuts } : {},
     };
   } catch {
@@ -768,6 +771,7 @@ export default function App() {
   const [gridAngle, setGridAngle] = useState(initialPrefs.gridAngle);
   const [gridPopoverOpen, setGridPopoverOpen] = useState(false);
   const [smartGuidesEnabled, setSmartGuidesEnabled] = useState(initialPrefs.smartGuidesEnabled);
+  const [offlineMode, setOfflineMode] = useState(Boolean(initialPrefs.offlineMode));
   const [customShortcuts, setCustomShortcuts] = useState<Record<string, string>>(initialPrefs.customShortcuts ?? {});
   const resolvedShortcuts = useMemo(() => ({ ...DEFAULT_SHORTCUTS, ...customShortcuts }), [customShortcuts]);
   const shortcutByCombo = useMemo(() => {
@@ -794,13 +798,14 @@ export default function App() {
       smartGuidesEnabled,
       restoreSession,
       autoLookupIupac,
+      offlineMode,
       customShortcuts,
     };
     try {
       localStorage.setItem(USER_PREFS_KEY, JSON.stringify(prefs));
       localStorage.setItem('chemraw-ui-scale-v2', String(uiScale));
     } catch { /* ignore */ }
-  }, [lang, themeMode, customThemes, uiScale, panelOpen, cipEnabled, documentStyle, openSections, gridMode, gridSnap, gridScale, gridAngle, smartGuidesEnabled, restoreSession, autoLookupIupac, customShortcuts]);
+  }, [lang, themeMode, customThemes, uiScale, panelOpen, cipEnabled, documentStyle, openSections, gridMode, gridSnap, gridScale, gridAngle, smartGuidesEnabled, restoreSession, autoLookupIupac, offlineMode, customShortcuts]);
   const [activeGuides, setActiveGuides] = useState<{ x?: number; y?: number }>({});
   const [history, setHistory] = useState<Drawing[]>([]);
   const [future, setFuture] = useState<Drawing[]>([]);
@@ -918,7 +923,7 @@ export default function App() {
 
   // Automatic IUPAC name + InChIKey lookup (PubChem -> NCI Cactus fallback) with debounce & in-memory cache
   useEffect(() => {
-    const smi = autoLookupIupac && showMolecularAnalysis ? activeCanonicalSmiles.trim() : '';
+    const smi = !offlineMode && autoLookupIupac && showMolecularAnalysis ? activeCanonicalSmiles.trim() : '';
     if (!smi) {
       setIupacName({ smiles: '', value: '', inchiKey: '', loading: false });
       return;
@@ -965,7 +970,7 @@ export default function App() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [autoLookupIupac, showMolecularAnalysis, activeCanonicalSmiles]);
+  }, [offlineMode, autoLookupIupac, showMolecularAnalysis, activeCanonicalSmiles]);
   const activeCalc = useMemo(() => selectionAtoms.length ? calcFormula(selectionDrawing.atoms, selectionDrawing.bonds) : fallbackProperties, [selectionAtoms.length, selectionDrawing, fallbackProperties]);
   const elementalAnalysis = useMemo(() => calcElementalAnalysis(activeCalc.counts), [activeCalc.counts]);
   const physChem = useMemo(() => calcPhysChemProperties(selectionAtoms.length ? selectionEngine : engineMolecule), [selectionAtoms.length, selectionEngine, engineMolecule]);
@@ -3129,6 +3134,7 @@ export default function App() {
       let smiles: string | undefined = directSmiles[key];
       let source = 'diccionario local';
       if (!smiles) {
+        if (offlineMode) throw new Error(L('Modo sin conexión activo: solo se admiten SMILES, MOL, archivos locales y el diccionario interno.', 'Offline mode active: only local SMILES, MOL, files and built-in dictionary are allowed.'));
         setNotice(`Buscando "${query}" en PubChem…`);
         const response = await fetch(`https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/${encodeURIComponent(query)}/property/IsomericSMILES,CanonicalSMILES/JSON`);
         if (response.ok) {
@@ -3264,6 +3270,8 @@ export default function App() {
       if (directSmiles[key]) {
         smiles = directSmiles[key];
         source = 'diccionario local';
+      } else if (offlineMode) {
+        throw new Error(L('Modo sin conexión activo (0 red): usa SMILES, bloque MOL o archivos locales (.mol/.sdf/.pdb/.cif/.cdxml).', 'Offline mode active (0 network): use SMILES, MOL block, or local files (.mol/.sdf/.pdb/.cif/.cdxml).'));
       } else if (kind === 'cid') {
         const cid = raw.replace(/[^0-9]/g, '');
         setNotice(`Buscando CID ${cid} en PubChem…`);
@@ -3516,6 +3524,15 @@ export default function App() {
       setNotice(error instanceof Error ? error.message : 'No se pudo exportar PNG.');
     }
   };
+  const copyCdxmlToClipboard = async () => {
+    try {
+      const cdxml = exportCdxml(drawing);
+      await navigator.clipboard.writeText(cdxml);
+      setNotice(L('CDXML copiado al portapapeles (compatible con ChemDraw)', 'CDXML copied to clipboard (ChemDraw compatible)'));
+    } catch {
+      setNotice(L('No se pudo copiar CDXML al portapapeles', 'Could not copy CDXML to clipboard'));
+    }
+  };
   const copySvgToClipboard = async () => {
     try {
       const { svg } = makeExportSvg();
@@ -3749,9 +3766,11 @@ export default function App() {
         const value = text.trim();
         if (value && value !== activeCanonicalSmiles) {
           try {
-            const imported = value.includes('V2000') || value.includes('M  END')
-              ? drawingFromMolecule(OCL.Molecule.fromMolfile(value))
-              : drawingFromMolecule(OCL.Molecule.fromSmiles(value));
+            const imported = value.includes('<CDXML')
+              ? parseCdxml(value)
+              : value.includes('V2000') || value.includes('M  END')
+                ? drawingFromMolecule(OCL.Molecule.fromMolfile(value))
+                : drawingFromMolecule(OCL.Molecule.fromSmiles(value));
             appendOrReplaceDrawing(kekulizeAromatic(imported), drawing.atoms.length ? 'append' : 'replace');
             setNotice('Estructura añadida desde el portapapeles');
             return;
@@ -4206,7 +4225,7 @@ export default function App() {
     <header className="topbar">
       <div className="brand"><div className="brand-mark"><svg viewBox="0 0 40 40" fill="none"><path d="M21.9 20.5 L23.5 20.7 M21.9 17.4 L24.5 17.8 M21.9 14.3 L25.5 14.9 M21.9 11.3 L26.5 12.1" stroke={dark ? '#94a3b8' : '#64748b'} strokeWidth="1.3" strokeLinecap="round" opacity=".5"/><path d="M22 25 L30.42 13.51 L34.05 17.4 Z" fill={dark ? '#818cf8' : '#4f46e5'}/><path d="M31.03 12.69 L32.05 11.29 L36.38 15.93 L34.91 16.85 Z" fill={dark ? '#cbd5e1' : '#94a3b8'} opacity=".92"/><path d="M32.59 10.55 L33.79 8.91 C36.04 8.24 39.7 12.16 38.87 14.36 L37.15 15.44 Z" fill={dark ? '#fb7185' : '#f43f5e'}/><path d="M4.5 33 L11 25 L22 25 L28.5 33" stroke={dark ? '#e2e8f0' : '#1e293b'} strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"/><path d="M8 34.4 L13.1 28.1" stroke={dark ? '#e2e8f0' : '#1e293b'} strokeWidth="2" strokeLinecap="round"/><circle cx="9.6" cy="20.4" r="2.0" fill={dark ? '#fb7185' : '#f43f5e'}/></svg></div><div><strong>Radicraft</strong><small>{t('tagline')}</small></div></div>
       <div className="doc-title"><span className="live-dot"/> <span>{activeTab.name}</span><span className="saved">{t('savedLocally')}</span></div>
-      <div className="top-actions"><button className="top-command" onClick={newProject}>{t('newDoc')}</button><label className="top-command file-command">{t('open')}<input type="file" accept=".json,.mol,.sdf,.cdxml,.xyz,.cif,.pdb,.log,.out,.com,.gjf,.inp" onChange={(e) => openMolFile(e.target.files?.[0], drawing.atoms.length ? 'append' : 'replace')}/></label><button className="top-command" onClick={() => setQuickImportOpen(true)} title={L('Buscar por nombre, CAS, SMILES, InChI o archivo (Ctrl+K)', 'Search by name, CAS, SMILES, InChI, or file (Ctrl+K)')}>{t('importBtn')}</button><button className="top-command" onClick={openCompChemBuilder} title={L('Generar input para Gaussian 16 u ORCA 5/6', 'Generate input for Gaussian 16 or ORCA 5/6')}>Gaussian / ORCA</button><div className="export-wrap"><button className="top-command export-trigger" onClick={() => setExportMenuOpen((open) => !open)}>{t('exportBtn')} <span>⌄</span></button>{exportMenuOpen && <div className="export-menu"><button onClick={() => { exportSvg(); setExportMenuOpen(false); }}>{L('SVG (vectorial)', 'SVG (vector)')}</button><button onClick={() => { exportPdf(); setExportMenuOpen(false); }}>{L('PDF (vectorial)', 'PDF (vector)')}</button><button onClick={() => { exportPng(); setExportMenuOpen(false); }}>PNG ({documentStyle.pngResolution} DPI)</button><button onClick={() => { exportCdxmlFile(); setExportMenuOpen(false); }}>CDXML (ChemDraw)</button><button onClick={() => { exportMol(); setExportMenuOpen(false); }}>MOL / SDF</button><button onClick={() => { exportXyz(); setExportMenuOpen(false); }}>{L('Vista 3D / XYZ / Z-Matrix', '3D View / XYZ / Z-Matrix')}</button><button onClick={() => { copyPngToClipboard(); setExportMenuOpen(false); }}>{L('Copiar PNG (Ctrl+⇧+C)', 'Copy PNG (Ctrl+⇧+C)')}</button><button onClick={() => { copySvgToClipboard(); setExportMenuOpen(false); }}>{L('Copiar SVG', 'Copy SVG')}</button></div>}</div><span className="separator"/><button className="icon-btn" title={`${L('Deshacer (Ctrl+Z)', 'Undo (Ctrl+Z)')}${history.length ? ` · ${history.length}` : ''}`} onClick={undo} disabled={!history.length}><Icon name="undo"/></button><button className="icon-btn" title={`${L('Rehacer (Ctrl+Y)', 'Redo (Ctrl+Y)')}${future.length ? ` · ${future.length}` : ''}`} onClick={redo} disabled={!future.length}><Icon name="redo"/></button><button className="outline-btn" onClick={saveProject}><Icon name="save"/> {t('saveJson')}</button><div className="export-wrap"><button className="icon-btn ui-scale-btn" title={L(`Tamaño de interfaz (${uiScale}%)`, `Interface scale (${uiScale}%)`)} onClick={() => setUiScaleOpen((o) => !o)}>Aa</button>{uiScaleOpen && <div className="export-menu ui-scale-menu">{[85, 100, 115, 130].map((pct) => <button key={pct} className={uiScale === pct ? 'active-scale' : ''} onClick={() => { setUiScale(pct); setUiScaleOpen(false); }}>{L(`Interfaz ${pct}%`, `UI Scale ${pct}%`)}</button>)}</div>}</div><button className="icon-btn" title={L('Tema claro / oscuro', 'Light / Dark theme')} onClick={() => setThemeMode(dark ? 'light' : 'dark')}><Icon name={dark ? 'sun' : 'moon'}/></button><button className="icon-btn" title={L('Opciones y preferencias de usuario (Ctrl+,)', 'User settings & preferences (Ctrl+,)')} onClick={() => setSettingsOpen(true)}><Icon name="settings"/></button></div>
+      <div className="top-actions"><button className="top-command" onClick={newProject}>{t('newDoc')}</button><label className="top-command file-command">{t('open')}<input type="file" accept=".json,.mol,.sdf,.cdxml,.xyz,.cif,.pdb,.log,.out,.com,.gjf,.inp" onChange={(e) => openMolFile(e.target.files?.[0], drawing.atoms.length ? 'append' : 'replace')}/></label><button className="top-command" onClick={() => setQuickImportOpen(true)} title={L('Buscar por nombre, CAS, SMILES, InChI o archivo (Ctrl+K)', 'Search by name, CAS, SMILES, InChI, or file (Ctrl+K)')}>{t('importBtn')}</button><button className="top-command" onClick={openCompChemBuilder} title={L('Generar input para Gaussian 16 u ORCA 5/6', 'Generate input for Gaussian 16 or ORCA 5/6')}>Gaussian / ORCA</button><div className="export-wrap"><button className="top-command export-trigger" onClick={() => setExportMenuOpen((open) => !open)}>{t('exportBtn')} <span>⌄</span></button>{exportMenuOpen && <div className="export-menu"><button onClick={() => { exportSvg(); setExportMenuOpen(false); }}>{L('SVG (vectorial)', 'SVG (vector)')}</button><button onClick={() => { exportPdf(); setExportMenuOpen(false); }}>{L('PDF (vectorial)', 'PDF (vector)')}</button><button onClick={() => { exportPng(); setExportMenuOpen(false); }}>PNG ({documentStyle.pngResolution} DPI)</button><button onClick={() => { exportCdxmlFile(); setExportMenuOpen(false); }}>CDXML (ChemDraw)</button><button onClick={() => { exportMol(); setExportMenuOpen(false); }}>MOL / SDF</button><button onClick={() => { exportXyz(); setExportMenuOpen(false); }}>{L('Vista 3D / XYZ / Z-Matrix', '3D View / XYZ / Z-Matrix')}</button><button onClick={() => { copyPngToClipboard(); setExportMenuOpen(false); }}>{L('Copiar PNG (Word / PPT · Ctrl+⇧+C)', 'Copy PNG (Word / PPT · Ctrl+⇧+C)')}</button><button onClick={() => { copySvgToClipboard(); setExportMenuOpen(false); }}>{L('Copiar SVG (vectorial)', 'Copy SVG (vector)')}</button><button onClick={() => { void copyCdxmlToClipboard(); setExportMenuOpen(false); }}>{L('Copiar CDXML (ChemDraw)', 'Copy CDXML (ChemDraw)')}</button></div>}</div><span className="separator"/><button className="icon-btn" title={`${L('Deshacer (Ctrl+Z)', 'Undo (Ctrl+Z)')}${history.length ? ` · ${history.length}` : ''}`} onClick={undo} disabled={!history.length}><Icon name="undo"/></button><button className="icon-btn" title={`${L('Rehacer (Ctrl+Y)', 'Redo (Ctrl+Y)')}${future.length ? ` · ${future.length}` : ''}`} onClick={redo} disabled={!future.length}><Icon name="redo"/></button><button className="outline-btn" onClick={saveProject}><Icon name="save"/> {t('saveJson')}</button><div className="export-wrap"><button className="icon-btn ui-scale-btn" title={L(`Tamaño de interfaz (${uiScale}%)`, `Interface scale (${uiScale}%)`)} onClick={() => setUiScaleOpen((o) => !o)}>Aa</button>{uiScaleOpen && <div className="export-menu ui-scale-menu">{[85, 100, 115, 130].map((pct) => <button key={pct} className={uiScale === pct ? 'active-scale' : ''} onClick={() => { setUiScale(pct); setUiScaleOpen(false); }}>{L(`Interfaz ${pct}%`, `UI Scale ${pct}%`)}</button>)}</div>}</div><button className="icon-btn" title={L('Tema claro / oscuro', 'Light / Dark theme')} onClick={() => setThemeMode(dark ? 'light' : 'dark')}><Icon name={dark ? 'sun' : 'moon'}/></button><button className="icon-btn" title={L('Opciones y preferencias de usuario (Ctrl+,)', 'User settings & preferences (Ctrl+,)')} onClick={() => setSettingsOpen(true)}><Icon name="settings"/></button></div>
     </header>
     <div className="workspace">
       <aside className="leftbar">
@@ -4417,7 +4436,7 @@ export default function App() {
               </>
             )}
           </div>
-        </div><div className="toolbar-foot"><span className="kbd-tip"><kbd>Ctrl</kbd><kbd>K</kbd> {L('Importar', 'Import')} · <kbd>?</kbd> {L('Atajos', 'Shortcuts')}</span><div className="online"><span/> {t('openSourceFoot')}</div></div>
+        </div><div className="toolbar-foot"><span className="kbd-tip"><kbd>Ctrl</kbd><kbd>K</kbd> {L('Importar', 'Import')} · <kbd>?</kbd> {L('Atajos', 'Shortcuts')}</span><button type="button" className="online" onClick={() => { setOfflineMode((m) => !m); setNotice(!offlineMode ? L('🔒 Modo 100% sin conexión activado (0 peticiones de red)', '🔒 100% Offline mode enabled (0 network requests)') : L('Modo sin conexión desactivado (PubChem/IUPAC disponible)', 'Offline mode disabled (PubChem/IUPAC available)')); }} title={offlineMode ? L('Modo 100% sin conexión activo (clic para desactivar)', '100% Offline mode active (click to disable)') : L('Clic para activar Modo 100% sin conexión (bloquea PubChem/IUPAC)', 'Click to enable 100% Offline mode (blocks PubChem/IUPAC)')} style={{ background: 'transparent', border: 0, padding: 0, cursor: 'pointer', color: offlineMode ? '#10b981' : undefined }}><span style={offlineMode ? { background: '#10b981' } : undefined}/> {offlineMode ? L('🔒 100% Offline (0 red)', '🔒 100% Offline (0 net)') : t('openSourceFoot')}</button></div>
       </aside>
       <section className="center-column">
         <div className="canvas-toolbar"><div className="doc-tabs-wrap">{(tabScrollState.left || tabScrollState.right) && <button type="button" className="doc-tab-nav" disabled={!tabScrollState.left} title={L('Desplazar pestañas a la izquierda', 'Scroll tabs left')} onClick={() => { docTabsRef.current?.scrollBy({ left: -170, behavior: 'smooth' }); setTimeout(updateTabScrollState, 220); }}>‹</button>}<div className="doc-tabs" ref={docTabsRef} onScroll={updateTabScrollState}>{tabs.map((tab) => <button key={tab.id} className={`doc-tab ${tab.id === activeTab.id ? 'active' : ''}`} onClick={() => { setActiveTabId(tab.id); setSelected([]); }} onDoubleClick={() => setRenamingTab({ id: tab.id, value: tab.name })}>{renamingTab?.id === tab.id ? <input className="tab-rename-input" value={renamingTab.value} autoFocus onClick={(e) => e.stopPropagation()} onChange={(e) => setRenamingTab({ id: tab.id, value: e.target.value })} onBlur={() => { const v = renamingTab.value.trim(); if (v) setTabs((prev) => prev.map((t) => t.id === tab.id ? { ...t, name: v } : t)); setRenamingTab(null); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur(); }}/> : <span>{tab.name}</span>}{tabs.length > 1 && <span className="tab-x" onClick={(e) => { e.stopPropagation(); closeTab(tab.id); }}>×</span>}</button>)}</div>{(tabScrollState.left || tabScrollState.right) && <button type="button" className="doc-tab-nav" disabled={!tabScrollState.right} title={L('Desplazar pestañas a la derecha', 'Scroll tabs right')} onClick={() => { docTabsRef.current?.scrollBy({ left: 170, behavior: 'smooth' }); setTimeout(updateTabScrollState, 220); }}>›</button>}<button className="doc-tab-add" title={L('Nueva pestaña de molécula', 'New molecule tab')} onClick={addTab}>+</button></div><div className="canvas-actions"><button className="subtle-btn cpk-toggle" onClick={() => setCpkMode((mode) => !mode)} title={L('Alternar color CPK / blanco y negro', 'Toggle CPK color / black & white')}><span>{cpkMode ? t('colorCpk') : t('bwAcs')}</span></button><button className="subtle-btn" onClick={clean} title={L('Optimizar estructura 2D (Ctrl+Shift+K)', 'Clean 2D structure (Ctrl+Shift+K)')}><Icon name="clean"/> {t('optimize2d')}</button><span className="vsep"/><button className="subtle-btn" onClick={rotate} title={L('Girar 90° (Tab para ángulo exacto)', 'Rotate 90° (Tab for exact angle)')}><Icon name="rotate"/></button><button className="subtle-btn" title={L('Escalar selección (porcentaje personalizado)', 'Scale selection (custom percentage)')} disabled={!selected.length} onClick={() => { setScaleInput('125'); setScaleDialogOpen(true); }}>⤢</button><button className="subtle-btn" title={L('Voltear horizontalmente', 'Flip horizontally')} onClick={() => rotateSelection(true, false)}><Icon name="flip"/></button><button className="subtle-btn" title={L('Alinear horizontalmente', 'Align horizontally')} onClick={() => alignSelection('h')}>⬌</button><button className="subtle-btn" title={L('Alinear verticalmente', 'Align vertically')} onClick={() => alignSelection('v')}>⬍</button><button className="subtle-btn" title={L('Duplicar selección (Ctrl+D)', 'Duplicate selection (Ctrl+D)')} onClick={duplicateSelection}><span className="duplicate-icon">▢</span></button><button className="subtle-btn" title={L('Numerar automáticamente todos los compuestos del lienzo (1, 2, 3…)', 'Auto-number all compounds on canvas (1, 2, 3…)')} onClick={autoNumberCompounds} disabled={!drawing.atoms.length}>#1</button><label className="subtle-btn file-command" title={L('Cargar imagen de fondo para calcar (oculta al exportar)', 'Load background tracing image (hidden on export)')}>{t('trace')}<input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) { setTracingImage({ url: URL.createObjectURL(f), opacity: 0.35, x: 450, y: 280, width: 580, height: 380, scale: 100, angle: 0, locked: false }); setNotice(L('Imagen de calco cargada (arrastra para mover/escalar/rotar y pulsa 🔒 para fijarla)', 'Tracing image loaded (drag to move/resize/rotate, click 🔒 to lock)')); } }}/></label>{tracingImage && <span className="tracing-controls"><button type="button" className={`subtle-btn ${!tracingImage.locked ? 'active' : ''}`} style={!tracingImage.locked ? { color: '#5d6ee5', fontWeight: 700 } : undefined} onClick={() => setTracingImage({ ...tracingImage, locked: !tracingImage.locked })} title={tracingImage.locked ? L('Desbloquear calco para mover, escalar y rotar', 'Unlock tracing image to move, resize & rotate') : L('Fijar calco para dibujar encima sin moverlo', 'Lock tracing image to draw over it')}>{tracingImage.locked ? '🔒' : '🔓'}</button><EditableNumber lang={lang} value={Math.round(tracingImage.opacity * 100)} min={5} max={100} suffix="%" onChange={(pct) => setTracingImage({ ...tracingImage, opacity: pct / 100 })} /><input type="range" min="0.1" max="0.85" step="0.05" value={tracingImage.opacity} onChange={(e) => setTracingImage({ ...tracingImage, opacity: Number(e.target.value) })} title={L('Opacidad del calco', 'Tracing opacity')}/>{!tracingImage.locked && <><span style={{ fontSize: 10, color: 'var(--muted)' }}>⤢</span><EditableNumber lang={lang} value={tracingImage.scale} min={15} max={400} suffix="%" onChange={(sc) => setTracingImage({ ...tracingImage, scale: sc })} /><span style={{ fontSize: 10, color: 'var(--muted)' }}>↻</span><EditableNumber lang={lang} value={tracingImage.angle} min={0} max={359} suffix="°" onChange={(ang) => setTracingImage({ ...tracingImage, angle: ((ang % 360) + 360) % 360 })} /></>}<button className="subtle-btn" onClick={() => setTracingImage(null)} title={L('Quitar imagen de calco', 'Remove tracing image')}>×</button></span>}</div></div>
@@ -4971,7 +4990,7 @@ export default function App() {
         </div>
       );
     })()}
-    {quickImportOpen && <QuickImportModal lang={lang} hasExistingContent={drawing.atoms.length > 0 || drawing.notes.length > 0} onClose={() => setQuickImportOpen(false)} onImportQuery={handleSmartImportQuery} onImportFile={(f, mode) => openMolFile(f, mode)} />}
+    {quickImportOpen && <QuickImportModal lang={lang} offlineMode={offlineMode} hasExistingContent={drawing.atoms.length > 0 || drawing.notes.length > 0} onClose={() => setQuickImportOpen(false)} onImportQuery={handleSmartImportQuery} onImportFile={(f, mode) => openMolFile(f, mode)} />}
     {cheatsheetOpen && <div className="modal-backdrop" onClick={() => setCheatsheetOpen(false)}><div className="dialog cheatsheet-dialog" onClick={(e) => e.stopPropagation()}><div className="dialog-head"><div><span className="eyebrow">{L('MANUAL RÁPIDO · RADICRAFT', 'QUICK REFERENCE · RADICRAFT')}</span><h2>{L('Atajos de teclado y trucos', 'Keyboard shortcuts & tips')}</h2></div><button onClick={() => setCheatsheetOpen(false)}>×</button></div>
       <div className="cheatsheet-grid">
         <div className="cs-section">
@@ -5133,6 +5152,8 @@ export default function App() {
         onChangeRestoreSession={setRestoreSession}
         autoLookupIupac={autoLookupIupac}
         onChangeAutoLookupIupac={setAutoLookupIupac}
+        offlineMode={offlineMode}
+        onChangeOfflineMode={setOfflineMode}
         customShortcuts={customShortcuts}
         onChangeCustomShortcuts={setCustomShortcuts}
         onExportSettings={() => {
@@ -5158,6 +5179,7 @@ export default function App() {
             if (typeof p.smartGuidesEnabled === 'boolean') setSmartGuidesEnabled(p.smartGuidesEnabled);
             if (typeof p.restoreSession === 'boolean') setRestoreSession(p.restoreSession);
             if (typeof p.autoLookupIupac === 'boolean') setAutoLookupIupac(p.autoLookupIupac);
+            if (typeof p.offlineMode === 'boolean') setOfflineMode(p.offlineMode);
             if (p.customShortcuts && typeof p.customShortcuts === 'object') setCustomShortcuts({ ...p.customShortcuts });
             setNotice('Preferencias importadas correctamente');
           } catch {
@@ -5180,6 +5202,7 @@ export default function App() {
           setSmartGuidesEnabled(true);
           setRestoreSession(true);
           setAutoLookupIupac(true);
+          setOfflineMode(false);
           setCustomShortcuts({});
           setNotice('Opciones restablecidas a valores de fábrica');
         }}

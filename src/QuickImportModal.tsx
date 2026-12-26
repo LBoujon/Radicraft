@@ -4,6 +4,7 @@ import { type AppLang, bi } from './i18n';
 
 type Props = {
   lang?: AppLang;
+  offlineMode?: boolean;
   hasExistingContent: boolean;
   onClose: () => void;
   onImportQuery: (query: string, mode: 'append' | 'replace') => Promise<void>;
@@ -30,7 +31,7 @@ const KIND_LABELS_EN: Record<ImportKind, string> = {
   name: 'Name (PubChem / OPSIN / Cactus)',
 };
 
-export function QuickImportModal({ lang = 'es', hasExistingContent, onClose, onImportQuery, onImportFile }: Props) {
+export function QuickImportModal({ lang = 'es', offlineMode = false, hasExistingContent, onClose, onImportQuery, onImportFile }: Props) {
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<'append' | 'replace'>(hasExistingContent ? 'append' : 'replace');
   const [suggestions, setSuggestions] = useState<string[]>([]);
@@ -38,10 +39,10 @@ export function QuickImportModal({ lang = 'es', hasExistingContent, onClose, onI
 
   const detected: ImportKind | null = query.trim() ? detectImportKind(query) : null;
 
-  // Live PubChem autocomplete for compound names
+  // Live PubChem autocomplete for compound names (strictly disabled in offlineMode)
   useEffect(() => {
     const trimmed = query.trim();
-    if (trimmed.length < 3 || detected !== 'name') {
+    if (offlineMode || trimmed.length < 3 || detected !== 'name') {
       setSuggestions([]);
       return;
     }
@@ -63,7 +64,7 @@ export function QuickImportModal({ lang = 'es', hasExistingContent, onClose, onI
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [query, detected]);
+  }, [query, detected, offlineMode]);
 
   const submit = async (overrideQuery?: string) => {
     const val = (overrideQuery ?? query).trim();
@@ -86,6 +87,11 @@ export function QuickImportModal({ lang = 'es', hasExistingContent, onClose, onI
           </div>
           <button onClick={onClose}>×</button>
         </div>
+        {offlineMode && (
+          <div style={{ marginBottom: 10, padding: '7px 10px', borderRadius: 7, background: 'rgba(16,185,129,0.12)', border: '1px solid rgba(16,185,129,0.32)', color: '#10b981', fontSize: 11.5, fontWeight: 600 }}>
+            {bi(lang, '🔒 Modo 100% sin conexión activo (0 peticiones de red) · Solo SMILES, MOL, diccionario local y archivos', '🔒 100% Offline mode active (0 network requests) · Local SMILES, MOL, built-in dictionary & files only')}
+          </div>
+        )}
 
         <div className="import-mode-row">
           <button className={mode === 'append' ? 'active' : ''} onClick={() => setMode('append')}>

@@ -10,7 +10,7 @@
 
 <p align="center">
   <strong>Libre como un radical.</strong><br />
-  <a href="./README.md">Read in English</a> · <a href="https://lboujon.github.io/radicraft/">Abrir versión Web</a>
+  <a href="./README.md">Read in English</a> · <a href="https://lboujon.github.io/Radicraft/">Abrir versión Web</a>
 </p>
 
 **Radicraft** es un editor químico 2D y espacio de trabajo de química computacional que funciona 100% en local —en tu navegador o como aplicación nativa en Linux y Windows. Sin cuentas, sin suscripciones y sin dependencia de la nube.
@@ -62,11 +62,11 @@ Prepara figuras para mecanismos y estados excitados sin cambiar a otro programa 
 ## Instalación
 
 ### Web (sin instalar nada)
-Abre **[https://lboujon.github.io/radicraft/](https://lboujon.github.io/radicraft/)** en cualquier navegador moderno. Funciona offline como PWA y guarda tus dibujos en local.
+Abre **[https://lboujon.github.io/Radicraft/](https://lboujon.github.io/Radicraft/)** en cualquier navegador moderno. Funciona offline como PWA y guarda tus dibujos en local.
 
 ### iOS y iPadOS (iPhone, iPad y Apple Pencil)
 Radicraft funciona a pantalla completa como aplicación independiente en iPhone y iPad, con soporte táctil, Apple Pencil y pellizco con dos dedos para hacer zoom:
-1. Abre **[https://lboujon.github.io/radicraft/](https://lboujon.github.io/radicraft/)** en **Safari**.
+1. Abre **[https://lboujon.github.io/Radicraft/](https://lboujon.github.io/Radicraft/)** en **Safari**.
 2. Pulsa **Compartir** -> **Añadir a pantalla de inicio**.
 3. Abre **Radicraft** directamente desde tu pantalla de inicio.
 
