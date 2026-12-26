@@ -33,7 +33,7 @@ const LIGHT_THEME_PRESETS: Array<{ nameEs: string; nameEn: string; palette: Them
   { nameEs: 'Obsidian Claro', nameEn: 'Obsidian Light', palette: { side: '#f6f6f9', soft: '#ededf4', ink: '#222226', line: '#e0e0e8', accent: '#7c3aed' } },
   { nameEs: 'Papel Cálido', nameEn: 'Warm Paper', palette: { side: '#fbf9f5', soft: '#f3efe6', ink: '#292524', line: '#e4ddd0', accent: '#c2410c' } },
   { nameEs: 'Menta Lab', nameEn: 'Mint Lab', palette: { side: '#ffffff', soft: '#f0f7f4', ink: '#162c25', line: '#d4e6de', accent: '#0d9488' } },
-  { nameEs: 'Pizarra Azul', nameEn: 'Slate Blue', palette: { side: '#f8fafc', soft: '#eef2f7', ink: '#0f172a', line: '#cbd5e1', accent: '#2563eb' } },
+  { nameEs: 'Fresa Pastel', nameEn: 'Strawberry Pastel', palette: { side: '#fff7f9', soft: '#fdecef', ink: '#3a1c26', line: '#f3cfd9', accent: '#e14d7b' } },
 ];
 
 const DARK_DEFAULTS: Required<ThemePalette> = {
