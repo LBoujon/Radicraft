@@ -3899,6 +3899,17 @@ export default function App() {
               <button className="section-more-btn" onClick={() => toggleSection('bondsMore')}>{openSections.bondsMore ? t('lessBonds') : t('moreBonds')}</button>
             </>}
           </div>
+          <div className="tool-group">
+            <button className="group-toggle" onClick={() => toggleSection('atoms')}><span>{t('secAtoms')}</span><span className="chev">{openSections.atoms ? '▾' : '▸'}</span></button>
+            {openSections.atoms && <>
+              <div className="element-grid">{elements.map((e) => <button key={e} className={`element-button ${element === e ? 'chosen' : ''}`} onClick={() => { setElement(e); setTool('atom'); }} title={L(`Átomo ${e}`, `Atom ${e}`)}>{e}</button>)}</div>
+              <div className="custom-labels">
+                {['OH', 'NH₂', 'OMe', 'COOH', 'NO₂'].map((s) => <button key={s} onClick={() => { setElement(s); setTool('atom'); }}>{s}</button>)}
+                {openSections.groupsMore && customLabels.filter((s) => !['OH', 'NH₂', 'OMe', 'COOH', 'NO₂'].includes(s)).map((s) => <button key={s} onClick={() => { setElement(s); setTool('atom'); }}>{s}</button>)}
+              </div>
+              <button className="section-more-btn" onClick={() => toggleSection('groupsMore')}>{openSections.groupsMore ? t('lessGroups') : t('moreGroups')}</button>
+            </>}
+          </div>
           <div className="tool-group ring-group">
             <button className="group-toggle" onClick={() => toggleSection('rings')}><span>{t('secRings')}</span><span className="chev">{openSections.rings ? '▾' : '▸'}</span></button>
             {openSections.rings && <>
@@ -3958,17 +3969,6 @@ export default function App() {
           <div className="tool-group">
             <button className="group-toggle" onClick={() => toggleSection('tools')}><span>{t('secTools')}</span><span className="chev">{openSections.tools ? '▾' : '▸'}</span></button>
             {openSections.tools && <div className="tool-grid"><button className={`tool-button ${tool === 'chain' ? 'active' : ''}`} title={L('Cadena acíclica (G)', 'Acyclic chain (G)')} onClick={() => setTool('chain')}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M3 17 8 7l5 10 8-10"/><circle cx="3" cy="17" r="1"/><circle cx="8" cy="7" r="1"/><circle cx="13" cy="17" r="1"/><circle cx="21" cy="7" r="1"/></svg></button><button className={`tool-button ${tool === 'text' ? 'active' : ''}`} title={L('Texto enriquecido (T)', 'Rich text (T)')} onClick={() => { setTool('text'); setTextModal({ x: 460, y: 330, text: '', fontFamily: documentStyle.font, fontSize: 16, bold: false, italic: false, underline: false, textAlign: 'start', color: '' }); }}>T₂</button><button className={`tool-button ${tool === 'latex' ? 'active' : ''}`} title={L('Ecuación LaTeX vectorial (soporta \\ce{})', 'Vector LaTeX equation (supports \\ce{})')} onClick={() => { setTool('latex'); setLatexModal({ x: 460, y: 330, tex: '', fontSize: 18, color: '' }); }} style={{ fontWeight: 700, fontSize: 15 }}>Σ</button><button className={`tool-button ${tool === 'polymer' ? 'active' : ''}`} title={L('Corchete de polímero', 'Polymer bracket')} onClick={() => setTool('polymer')}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M8 4H5v16h3m8-16h3v16h-3"/><text x="12" y="15" textAnchor="middle" fontSize="9" fill="currentColor" stroke="none">n</text></svg></button></div>}
-          </div>
-          <div className="tool-group">
-            <button className="group-toggle" onClick={() => toggleSection('atoms')}><span>{t('secAtoms')}</span><span className="chev">{openSections.atoms ? '▾' : '▸'}</span></button>
-            {openSections.atoms && <>
-              <div className="element-grid">{elements.map((e) => <button key={e} className={`element-button ${element === e ? 'chosen' : ''}`} onClick={() => { setElement(e); setTool('atom'); }} title={L(`Átomo ${e}`, `Atom ${e}`)}>{e}</button>)}</div>
-              <div className="custom-labels">
-                {['OH', 'NH₂', 'OMe', 'COOH', 'NO₂'].map((s) => <button key={s} onClick={() => { setElement(s); setTool('atom'); }}>{s}</button>)}
-                {openSections.groupsMore && customLabels.filter((s) => !['OH', 'NH₂', 'OMe', 'COOH', 'NO₂'].includes(s)).map((s) => <button key={s} onClick={() => { setElement(s); setTool('atom'); }}>{s}</button>)}
-              </div>
-              <button className="section-more-btn" onClick={() => toggleSection('groupsMore')}>{openSections.groupsMore ? t('lessGroups') : t('moreGroups')}</button>
-            </>}
           </div>
           <div className="tool-group">
             <button className="group-toggle" onClick={() => toggleSection('reaction')}><span>{t('secReaction')}</span><span className="chev">{openSections.reaction ? '▾' : '▸'}</span></button>
@@ -4585,7 +4585,7 @@ export default function App() {
           <div className="cs-row"><span><kbd>{L('Supr', 'Del')}</kbd></span><span>{L('Borrar elemento bajo el cursor', 'Delete element under cursor')}</span></div>
         </div>
         <div className="cs-section">
-          <h3>{L('Edición, imanes y navegación', 'Editing, magnets & navigation')}</h3>
+          <h3>{L('Edición y navegación', 'Editing & navigation')}</h3>
           <div className="cs-row"><span><kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd></span><span>{L('Deshacer / Rehacer', 'Undo / Redo')}</span></div>
           <div className="cs-row"><span><kbd>Ctrl+C</kbd> / <kbd>Ctrl+V</kbd></span><span>{L('Copiar / Pegar (o añadir SMILES/MOL)', 'Copy / Paste (or append SMILES/MOL)')}</span></div>
           <div className="cs-row"><span><kbd>Ctrl+D</kbd> / <kbd>Ctrl+A</kbd></span><span>{L('Duplicar / Seleccionar todo', 'Duplicate / Select all')}</span></div>
@@ -4599,9 +4599,7 @@ export default function App() {
           <h3>{L('Química computacional y flujo pro', 'Comp-chem & pro workflow')}</h3>
           <div className="cs-row"><span><kbd>Ctrl+K</kbd></span><span>{L('Importar Nombre, CAS, SMILES, InChI, PDB, CIF, CDXML', 'Import Name, CAS, SMILES, InChI, PDB, CIF, CDXML')}</span></div>
           <div className="cs-row"><span>{L('Arrastrar .log/.out', 'Drop .log/.out')}</span><span>{L('Analizar Gaussian/ORCA + espectros IR y UV-Vis SVG', 'Analyze Gaussian/ORCA + vector IR & UV-Vis spectra')}</span></div>
-          <div className="cs-row"><span>{L('Ciclos catalíticos', 'Catalytic cycles')}</span><span>{L('Presets Suzuki y Heck + flechas divergente, convergente y E/S', 'Suzuki & Heck presets + divergent, convergent & in/out arrows')}</span></div>
-          <div className="cs-row"><span>{L('Estereoquímica', 'Stereochemistry')}</span><span>{L('Espejo en 1 clic, CIP R/S y detector de isómeros (2 mol.)', '1-click mirror, CIP R/S & isomer detector (2 mols)')}</span></div>
-          <div className="cs-row"><span>{L('Doble clic nota', 'Double-click note')}</span><span>{L('Editar flecha, orbital, texto enriquecido o LaTeX (\\ce{})', 'Edit arrow, orbital, rich text or LaTeX (\\ce{})')}</span></div>
+          <div className="cs-row"><span>{L('Doble clic elemento', 'Double-click item')}</span><span>{L('Editar flecha, orbital, texto enriquecido o LaTeX (\\ce{})', 'Edit arrow, orbital, rich text or LaTeX (\\ce{})')}</span></div>
           <div className="cs-row"><span><kbd>Ctrl+Shift+C</kbd></span><span>{L('Copiar PNG 600 DPI transparente', 'Copy transparent 600 DPI PNG')}</span></div>
           <div className="cs-row"><span>{L('Arrastrar imagen', 'Drop image')}</span><span>{L('Calco de fondo (no se exporta) · Doble clic pestaña renombra', 'Tracing overlay (not exported) · Double-click tab renames')}</span></div>
           <div className="cs-row"><span><kbd>?</kbd> / <kbd>F1</kbd></span><span>{L('Abrir / cerrar este manual', 'Toggle this guide')}</span></div>
