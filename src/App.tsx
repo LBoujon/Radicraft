@@ -4396,6 +4396,11 @@ export default function App() {
     return { minX, maxX, minY, maxY, cx, cy };
   }, [drawing.atoms, drawing.notes, selected]);
 
+  const activeThemePal = dark ? customThemes.dark : customThemes.light;
+  const accentColor = activeThemePal.accent && /^#[0-9a-fA-F]{6}$/.test(activeThemePal.accent)
+    ? activeThemePal.accent
+    : (dark ? '#818cf8' : '#5d6ee5');
+
   const renderBond = (bond: Bond) => {
     const a = atomMap.get(bond.a), b = atomMap.get(bond.b); if (!a || !b) return null;
     const dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy) || 1;
@@ -4403,7 +4408,7 @@ export default function App() {
     const ox = -dy / length * gapOffset, oy = dx / length * gapOffset;
     const active = hovered === bond.id || selected.includes(bond.id) || (selected.includes(a.id) && selected.includes(b.id));
     const baseColor = bond.color ?? (cpkMode ? (documentStyle.darkCanvas ? '#e8edf5' : '#273142') : (documentStyle.darkCanvas ? '#e8edf5' : '#000000'));
-    const color = active ? '#576ee9' : baseColor;
+    const color = active ? accentColor : baseColor;
     const labelPad = (atom: Atom) => {
       const info = atomDisplayMap.get(atom.id);
       if (!info || info.hidden) return 0;
@@ -4521,7 +4526,6 @@ export default function App() {
     commit({ ...drawing, atoms: [...drawing.atoms, ...newAtoms], bonds: [...drawing.bonds, ...bs.map((b) => ({ ...b, id: id(), a: map.get(b.a)!, b: map.get(b.b)! }))] });
   }}>{item.name === 'naph' ? <svg viewBox="0 0 90 60"><path d="m8 30 12-20h22l12 20-12 20H20z m44 0 12-20h15l12 20-12 20H66z" fill="none" stroke="currentColor" strokeWidth="1.4"/><circle cx="31" cy="30" r="11" fill="none" stroke="currentColor" strokeDasharray="2 2"/><circle cx="76" cy="30" r="11" fill="none" stroke="currentColor" strokeDasharray="2 2"/></svg> : <svg viewBox="0 0 90 60">{polygon(45, 30, item.n, 23).map((p, i, ps) => <line key={i} x1={p.x} y1={p.y} x2={ps[(i + 1) % ps.length].x} y2={ps[(i + 1) % ps.length].y} stroke="currentColor" strokeWidth="1.5"/>)}{item.el && item.el !== 'cyclo' && <text x="45" y="10" textAnchor="middle" fontSize="10" fill="#5368d8">{item.el === 'imid' ? 'N  N' : item.el}</text>}</svg>}<span>{item.name}</span></button>;
 
-  const activeThemePal = dark ? customThemes.dark : customThemes.light;
   const customThemeStyle: Record<string, string | number> = {
     '--ui-scale': (uiScale / 100) * 1.15,
     ...(activeThemePal.accent && /^#[0-9a-fA-F]{6}$/.test(activeThemePal.accent)
@@ -4785,16 +4789,16 @@ export default function App() {
                   }}/>
                   {!tracingImage.locked && (
                     <g>
-                      <rect x={-hw} y={-hh} width={tw} height={th} fill="none" stroke="#5d6ee5" strokeWidth="1.5" strokeDasharray="6 4" pointerEvents="none"/>
-                      <line x1="0" y1={-hh} x2="0" y2={-hh - 26} stroke="#5d6ee5" strokeWidth="1.5" pointerEvents="none"/>
-                      <circle cx="0" cy={-hh - 28} r="6.5" fill="#fff" stroke="#5d6ee5" strokeWidth="1.8" style={{ cursor: 'grab' }} onPointerDown={(e) => {
+                      <rect x={-hw} y={-hh} width={tw} height={th} fill="none" stroke={accentColor} strokeWidth="1.5" strokeDasharray="6 4" pointerEvents="none"/>
+                      <line x1="0" y1={-hh} x2="0" y2={-hh - 26} stroke={accentColor} strokeWidth="1.5" pointerEvents="none"/>
+                      <circle cx="0" cy={-hh - 28} r="6.5" fill="#fff" stroke={accentColor} strokeWidth="1.8" style={{ cursor: 'grab' }} onPointerDown={(e) => {
                         e.stopPropagation();
                         const p = point(e);
                         tracingDragRef.current = { mode: 'rotate', startPt: p, origX: tracingImage.x, origY: tracingImage.y, origScale: tracingImage.scale, origAngle: tracingImage.angle, startDist: 1, startAng: Math.atan2(p.y - tracingImage.y, p.x - tracingImage.x) };
                         (e.currentTarget as SVGElement).setPointerCapture?.(e.pointerId);
                       }}/>
                       {[[-hw, -hh, 'nwse-resize'], [hw, -hh, 'nesw-resize'], [-hw, hh, 'nesw-resize'], [hw, hh, 'nwse-resize']].map(([cx, cy, cur], idx) => (
-                        <rect key={idx} x={(cx as number) - 5} y={(cy as number) - 5} width="10" height="10" rx="2" fill="#fff" stroke="#5d6ee5" strokeWidth="1.8" style={{ cursor: cur as string }} onPointerDown={(e) => {
+                        <rect key={idx} x={(cx as number) - 5} y={(cy as number) - 5} width="10" height="10" rx="2" fill="#fff" stroke={accentColor} strokeWidth="1.8" style={{ cursor: cur as string }} onPointerDown={(e) => {
                           e.stopPropagation();
                           const p = point(e);
                           tracingDragRef.current = { mode: 'scale', startPt: p, origX: tracingImage.x, origY: tracingImage.y, origScale: tracingImage.scale, origAngle: tracingImage.angle, startDist: Math.max(12, Math.hypot(p.x - tracingImage.x, p.y - tracingImage.y)), startAng: 0 };
@@ -4812,7 +4816,7 @@ export default function App() {
               const sel = selected.includes(note.id);
               return (
                 <g key={note.id} transform={`translate(${note.x} ${note.y})`} className={`note-mark ${sel ? 'selected-note' : ''}`} onPointerDown={(e) => handlePointerDown(e, undefined, note)} onDoubleClick={(e) => { e.stopPropagation(); setEditingNote(note); }} onClick={(e) => { e.stopPropagation(); if (tool === 'erase') commit({ ...drawing, notes: drawing.notes.filter((n) => n.id !== note.id) }); else setSelected([note.id]); }}>
-                  <rect x={-w / 2} y={-h / 2} width={w} height={h} rx="10" fill={col} fillOpacity="0.14" stroke={sel ? '#5d6ee5' : col} strokeWidth={sel ? 2 : 1.3} strokeDasharray="5 3"/>
+                  <rect x={-w / 2} y={-h / 2} width={w} height={h} rx="10" fill={col} fillOpacity="0.14" stroke={sel ? accentColor : col} strokeWidth={sel ? 2 : 1.3} strokeDasharray="5 3"/>
                   {note.text && <text x="0" y={-h / 2 - 6} textAnchor="middle" style={{ fill: col, fontSize: 11, fontWeight: 700, stroke: 'none' }}>{withChemicalSubscripts(note.text)}</text>}
                 </g>
               );
@@ -4824,7 +4828,7 @@ export default function App() {
               const sw = note.strokeWidth ?? 1.8;
               const ang = note.angle ?? 0;
               const sel = selected.includes(note.id);
-              const strokeCol = sel ? '#5d6ee5' : (note.color ?? (documentStyle.darkCanvas ? '#e8edf5' : '#252d3b'));
+              const strokeCol = sel ? accentColor : (note.color ?? (documentStyle.darkCanvas ? '#e8edf5' : '#252d3b'));
               const wavyPath = () => {
                 const segs = 8;
                 let d = `M${-half} 0`;
@@ -4908,7 +4912,7 @@ export default function App() {
                     const h = Math.max(14, res.heightEx * exPx);
                     return (
                       <g stroke="none">
-                        <rect x={-w / 2 - 4} y={-h / 2 - 4} width={w + 8} height={h + 8} rx="4" fill="transparent" stroke={sel ? '#5d6ee5' : 'none'} strokeWidth="1.1" strokeDasharray="4 3"/>
+                        <rect x={-w / 2 - 4} y={-h / 2 - 4} width={w + 8} height={h + 8} rx="4" fill="transparent" stroke={sel ? accentColor : 'none'} strokeWidth="1.1" strokeDasharray="4 3"/>
                         <svg x={-w / 2} y={-h / 2} width={w} height={h} viewBox={res.viewBox} style={{ color: strokeCol, overflow: 'visible' }} dangerouslySetInnerHTML={{ __html: res.innerSvg }}/>
                       </g>
                     );
@@ -4929,7 +4933,7 @@ export default function App() {
               return <g key={atom.id} className={`atom ${selected.includes(atom.id) ? 'selected' : ''}`} transform={`translate(${atom.x} ${atom.y})`} onPointerDown={(e) => handlePointerDown(e, atom)} onDoubleClick={(e) => { e.stopPropagation(); setInlineLabel({ atomId: atom.id, value: atom.element === 'C' ? '' : atom.element }); }} onMouseEnter={() => setHovered(atom.id)} onMouseLeave={() => setHovered(null)}>
               {atom.highlight && <circle r="17" fill={atom.highlight} fillOpacity="0.26" pointerEvents="none"/>}
               {invalid && <rect x="-11" y="-11" width="22" height="22" rx="4" fill="none" stroke="#dc5a5a" strokeWidth="1.3"/>}
-              <circle className="atom-hit" r="13" fill="transparent"/><circle className="atom-focus" r="14" fill="none" stroke={selected.includes(atom.id) ? '#6879e8' : hovered === atom.id ? '#aab4f5' : 'transparent'} strokeWidth="1.5"/>
+              <circle className="atom-hit" r="13" fill="transparent"/><circle className="atom-focus" r="14" fill="none" stroke={selected.includes(atom.id) ? accentColor : hovered === atom.id ? `${accentColor}77` : 'transparent'} strokeWidth="1.5"/>
               {disp && !disp.hidden && <text x={labelShiftX} className="element-label" style={{ fill: defaultAtomFill, fontFamily: documentStyle.font, fontSize: documentStyle.labelSize, fontWeight: documentStyle.id === 'presentation' || documentStyle.id === 'dark' ? 700 : 600 }} textAnchor={labelAnchor} dominantBaseline="central">{renderColoredChemicalLabel(disp.text, cpkMode && !atom.color, defaultAtomFill)}</text>}
               {cipEnabled && atom.cip && <text x="12" y="12" className="cip-label">({atom.cip})</text>}
               {atom.charge && <text x={dec.x} y={dec.y} textAnchor="middle" dominantBaseline="central" className="charge-label" style={atom.color ? { fill: atom.color } : undefined}>{Math.abs(atom.charge) > 1 ? Math.abs(atom.charge) : ''}{atom.charge > 0 ? '+' : '−'}</text>}
@@ -4947,8 +4951,9 @@ export default function App() {
                   width={selectionBounds.maxX - selectionBounds.minX + 32}
                   height={selectionBounds.maxY - selectionBounds.minY + 32}
                   rx="6"
-                  fill="rgba(93, 110, 229, 0.045)"
-                  stroke="#6678e8"
+                  fill={accentColor}
+                  fillOpacity="0.06"
+                  stroke={accentColor}
                   strokeWidth="1.2"
                   strokeDasharray="4 3"
                   style={{ cursor: 'move' }}
@@ -4961,8 +4966,8 @@ export default function App() {
                     (e.currentTarget as SVGElement).setPointerCapture?.(e.pointerId);
                   }}
                 />
-                <line x1={selectionBounds.cx} y1={selectionBounds.minY - 16} x2={selectionBounds.cx} y2={selectionBounds.minY - 36} stroke="#6678e8" strokeWidth="1.2" pointerEvents="none"/>
-                <circle cx={selectionBounds.cx} cy={selectionBounds.minY - 40} r="6.5" fill="#fff" stroke="#5d6ee5" strokeWidth="1.8" style={{ cursor: 'grab' }} onPointerDown={(e) => {
+                <line x1={selectionBounds.cx} y1={selectionBounds.minY - 16} x2={selectionBounds.cx} y2={selectionBounds.minY - 36} stroke={accentColor} strokeWidth="1.2" pointerEvents="none"/>
+                <circle cx={selectionBounds.cx} cy={selectionBounds.minY - 40} r="6.5" fill="#fff" stroke={accentColor} strokeWidth="1.8" style={{ cursor: 'grab' }} onPointerDown={(e) => {
                   e.stopPropagation();
                   const p = point(e);
                   dragSnapshot.current = drawing;
@@ -4978,7 +4983,7 @@ export default function App() {
                   { x: selectionBounds.minX - 16, y: selectionBounds.maxY + 16, cur: 'nesw-resize' },
                   { x: selectionBounds.maxX + 16, y: selectionBounds.maxY + 16, cur: 'nwse-resize' },
                 ].map((corner, idx) => (
-                  <rect key={idx} x={corner.x - 4.5} y={corner.y - 4.5} width="9" height="9" rx="2" fill="#fff" stroke="#5d6ee5" strokeWidth="1.6" style={{ cursor: corner.cur }} onPointerDown={(e) => {
+                  <rect key={idx} x={corner.x - 4.5} y={corner.y - 4.5} width="9" height="9" rx="2" fill="#fff" stroke={accentColor} strokeWidth="1.6" style={{ cursor: corner.cur }} onPointerDown={(e) => {
                     e.stopPropagation();
                     const p = point(e);
                     dragSnapshot.current = drawing;
@@ -5013,17 +5018,17 @@ export default function App() {
               const ux = Math.cos(rad) * 900, uy = Math.sin(rad) * 900;
               return (
                 <g pointerEvents="none">
-                  <line x1={mirrorCursor.x - ux} y1={mirrorCursor.y - uy} x2={mirrorCursor.x + ux} y2={mirrorCursor.y + uy} stroke="#6366f1" strokeWidth="1.9" strokeDasharray="8 5" opacity="0.9"/>
-                  <circle cx={mirrorCursor.x} cy={mirrorCursor.y} r="4.5" fill="#fff" stroke="#6366f1" strokeWidth="2"/>
-                  <rect x={mirrorCursor.x + 10} y={mirrorCursor.y - 26} width={66} height={20} rx="6" fill="#4f46e5" opacity="0.92"/>
+                  <line x1={mirrorCursor.x - ux} y1={mirrorCursor.y - uy} x2={mirrorCursor.x + ux} y2={mirrorCursor.y + uy} stroke={accentColor} strokeWidth="1.9" strokeDasharray="8 5" opacity="0.9"/>
+                  <circle cx={mirrorCursor.x} cy={mirrorCursor.y} r="4.5" fill="#fff" stroke={accentColor} strokeWidth="2"/>
+                  <rect x={mirrorCursor.x + 10} y={mirrorCursor.y - 26} width={66} height={20} rx="6" fill={accentColor} opacity="0.92"/>
                   <text x={mirrorCursor.x + 43} y={mirrorCursor.y - 12.5} textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#fff">🪞 {mirrorAngle}°</text>
                   {drawing.bonds.filter((b) => srcIds.has(b.a) && srcIds.has(b.b)).map((b) => {
                     const ra = reflMap.get(b.a), rb = reflMap.get(b.b);
-                    return ra && rb ? <line key={b.id} x1={ra.x} y1={ra.y} x2={rb.x} y2={rb.y} stroke="#6366f1" strokeWidth={b.kind === 'wedge' ? 4 : 2} strokeDasharray={b.kind === 'hash' ? '3 3' : '5 3'} opacity="0.58"/> : null;
+                    return ra && rb ? <line key={b.id} x1={ra.x} y1={ra.y} x2={rb.x} y2={rb.y} stroke={accentColor} strokeWidth={b.kind === 'wedge' ? 4 : 2} strokeDasharray={b.kind === 'hash' ? '3 3' : '5 3'} opacity="0.58"/> : null;
                   })}
                   {srcAtoms.filter((a) => a.element !== 'C').map((a) => {
                     const rp = reflMap.get(a.id);
-                    return rp ? <text key={a.id} x={rp.x} y={rp.y} textAnchor="middle" dominantBaseline="central" fontSize="14" fontWeight="700" fill="#4f46e5" opacity="0.72">{a.element}</text> : null;
+                    return rp ? <text key={a.id} x={rp.x} y={rp.y} textAnchor="middle" dominantBaseline="central" fontSize="14" fontWeight="700" fill={accentColor} opacity="0.72">{a.element}</text> : null;
                   })}
                 </g>
               );
@@ -5036,7 +5041,7 @@ export default function App() {
                     <circle cx={snapped.snapTarget.x} cy={snapped.snapTarget.y} r="8" fill="none" stroke="#10b981" strokeWidth="1.6" strokeDasharray="3 2" opacity="0.85" />
                   )}
                   <g transform={`translate(${snapped.x} ${snapped.y}) rotate(${snapped.angle})`} opacity="0.62">
-                    {renderOrbitalSvg(tool as NoteKind, activeColor || '#5d6ee5', tool === 'lone_pair' ? 10 : tool === 'radical' ? 4 : orbitalSize, orbitalShowSigns)}
+                    {renderOrbitalSvg(tool as NoteKind, activeColor || accentColor, tool === 'lone_pair' ? 10 : tool === 'radical' ? 4 : orbitalSize, orbitalShowSigns)}
                   </g>
                 </g>
               );
@@ -5045,7 +5050,7 @@ export default function App() {
               const preview = buildStereoProjection(projCursor.x, projCursor.y, stereoProjKind);
               const pm = new Map(preview.atoms.map((a) => [a.id, a]));
               return (
-                <g pointerEvents="none" opacity="0.55" stroke="#5d6ee5">
+                <g pointerEvents="none" opacity="0.55" stroke={accentColor}>
                   {preview.notes.map((n) => n.kind === 'newman_circle' ? <circle key={n.id} cx={n.x} cy={n.y} r={n.size ?? 24} fill="none" strokeWidth="1.8" strokeDasharray="4 3"/> : null)}
                   {preview.bonds.map((b) => {
                     const a = pm.get(b.a), bb = pm.get(b.b);
@@ -5068,20 +5073,20 @@ export default function App() {
               const headD = `M${(x2 - tx * 9 - nx * 5).toFixed(1)} ${(y2 - ty * 9 - ny * 5).toFixed(1)} L${x2.toFixed(1)} ${y2.toFixed(1)} L${(x2 - tx * 9 + nx * 5).toFixed(1)} ${(y2 - ty * 9 + ny * 5).toFixed(1)}`;
               return (
                 <g pointerEvents="none" opacity="0.62">
-                  <circle cx={cycleCursor.x} cy={cycleCursor.y} r={R} fill="none" stroke="#6366f1" strokeWidth="1" strokeDasharray="4 4" opacity="0.35"/>
+                  <circle cx={cycleCursor.x} cy={cycleCursor.y} r={R} fill="none" stroke={accentColor} strokeWidth="1" strokeDasharray="4 4" opacity="0.35"/>
                   {Array.from({ length: steps }, (_, i) => {
                     const aMidDeg = -90 + cycleConfig.angle + (360 / steps) * (i + 0.5);
                     const aMid = (aMidDeg * Math.PI) / 180;
                     const ax = cycleCursor.x + Math.cos(aMid) * R;
                     const ay = cycleCursor.y + Math.sin(aMid) * R;
                     return (
-                      <g key={i} transform={`translate(${ax} ${ay}) rotate(${aMidDeg + 90})`} stroke="#5d6ee5" strokeWidth={arrowWidth} strokeLinecap="round" strokeLinejoin="round" fill="none">
+                      <g key={i} transform={`translate(${ax} ${ay}) rotate(${aMidDeg + 90})`} stroke={accentColor} strokeWidth={arrowWidth} strokeLinecap="round" strokeLinejoin="round" fill="none">
                         <path d={arcD}/>
                         <path d={headD}/>
                       </g>
                     );
                   })}
-                  <text x={cycleCursor.x} y={cycleCursor.y} textAnchor="middle" dominantBaseline="central" fontSize="12" fontWeight="700" fill="#5d6ee5">{cycleConfig.preset === 'suzuki' ? 'Suzuki–Miyaura' : cycleConfig.preset === 'heck' ? 'Mizoroki–Heck' : L(`Ciclo (${steps} arcos)`, `Cycle (${steps} arcs)`)}</text>
+                  <text x={cycleCursor.x} y={cycleCursor.y} textAnchor="middle" dominantBaseline="central" fontSize="12" fontWeight="700" fill={accentColor}>{cycleConfig.preset === 'suzuki' ? 'Suzuki–Miyaura' : cycleConfig.preset === 'heck' ? 'Mizoroki–Heck' : L(`Ciclo (${steps} arcos)`, `Cycle (${steps} arcs)`)}</text>
                 </g>
               );
             })()}
@@ -5096,7 +5101,7 @@ export default function App() {
                   {curvedDrag.s1 && <circle cx={curvedDrag.x1} cy={curvedDrag.y1} r="5" fill="#10b981" fillOpacity="0.85" stroke="#fff" strokeWidth="1.5"/>}
                   {curvedDrag.s2 && dist >= 10 && <circle cx={curvedDrag.x2} cy={curvedDrag.y2} r="5" fill="#10b981" fillOpacity="0.85" stroke="#fff" strokeWidth="1.5"/>}
                   {g && (
-                    <g transform={`translate(${mx} ${my}) rotate(${ang})`} stroke={(curvedDrag.s1 || curvedDrag.s2) ? '#10b981' : '#5d6ee5'} strokeWidth={arrowWidth} strokeLinecap="round" strokeLinejoin="round" fill="none" opacity="0.85">
+                    <g transform={`translate(${mx} ${my}) rotate(${ang})`} stroke={(curvedDrag.s1 || curvedDrag.s2) ? '#10b981' : accentColor} strokeWidth={arrowWidth} strokeLinecap="round" strokeLinejoin="round" fill="none" opacity="0.85">
                       <path d={g.pathD}/>
                       <path d={g.headD}/>
                     </g>
@@ -5138,7 +5143,7 @@ export default function App() {
                       <circle cx={snapDotX} cy={snapDotY} r={catSnap.snapKind === 'center' ? 5.5 : 4} fill="#10b981" fillOpacity="0.85" stroke="#ffffff" strokeWidth="1.5"/>
                     </>
                   )}
-                  <g transform={`translate(${px} ${py}) rotate(${ang})`} stroke={catSnap?.snapped ? '#10b981' : '#5d6ee5'} strokeWidth={arrowWidth} strokeLinecap="round" strokeLinejoin="round" fill="none" opacity="0.72">
+                  <g transform={`translate(${px} ${py}) rotate(${ang})`} stroke={catSnap?.snapped ? '#10b981' : accentColor} strokeWidth={arrowWidth} strokeLinecap="round" strokeLinejoin="round" fill="none" opacity="0.72">
                     {isArc ? (
                       <>
                         <path d={`M${ax1.toFixed(1)} ${ay1.toFixed(1)} A${arcR} ${arcR} 0 0 ${arcSweepFlag} ${ax2.toFixed(1)} ${ay2.toFixed(1)}`}/>
@@ -5171,18 +5176,18 @@ export default function App() {
                 </g>
               );
             })()}
-            {ringPreviewGeometry && <g className="ring-ghost" pointerEvents="none" opacity=".48">{ringPreviewGeometry.bonds.map((bond) => { const a = ringPreviewGeometry.atoms.find((atom) => atom.id === bond.a), b = ringPreviewGeometry.atoms.find((atom) => atom.id === bond.b); return a && b ? <line key={bond.id} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#5d72e8" strokeWidth="2" strokeDasharray="5 3"/> : null; })}{ringPreviewGeometry.atoms.filter((atom) => atom.element !== 'C').map((atom) => <text key={atom.id} x={atom.x} y={atom.y} textAnchor="middle" dominantBaseline="central" fill="#5368d8" fontSize="14" fontWeight="600">{atom.element === 'NH' ? 'N' : atom.element}</text>)}</g>}
-            {bondPreview && <g className="bond-preview"><line x1={bondPreview.x1} y1={bondPreview.y1} x2={bondPreview.x2} y2={bondPreview.y2} stroke="#6678e8" strokeWidth="2.2" strokeLinecap="round"/><circle cx={bondPreview.x2} cy={bondPreview.y2} r="6" fill="#fff" fillOpacity=".9" stroke="#6678e8" strokeWidth="1.5"/></g>}
+            {ringPreviewGeometry && <g className="ring-ghost" pointerEvents="none" opacity=".48">{ringPreviewGeometry.bonds.map((bond) => { const a = ringPreviewGeometry.atoms.find((atom) => atom.id === bond.a), b = ringPreviewGeometry.atoms.find((atom) => atom.id === bond.b); return a && b ? <line key={bond.id} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={accentColor} strokeWidth="2" strokeDasharray="5 3"/> : null; })}{ringPreviewGeometry.atoms.filter((atom) => atom.element !== 'C').map((atom) => <text key={atom.id} x={atom.x} y={atom.y} textAnchor="middle" dominantBaseline="central" fill={accentColor} fontSize="14" fontWeight="600">{atom.element === 'NH' ? 'N' : atom.element}</text>)}</g>}
+            {bondPreview && <g className="bond-preview"><line x1={bondPreview.x1} y1={bondPreview.y1} x2={bondPreview.x2} y2={bondPreview.y2} stroke={accentColor} strokeWidth="2.2" strokeLinecap="round"/><circle cx={bondPreview.x2} cy={bondPreview.y2} r="6" fill="#fff" fillOpacity=".9" stroke={accentColor} strokeWidth="1.5"/></g>}
             {chainStart && chainEnd && (() => {
               const pts = buildZigzagChainPoints(chainStart, chainEnd, chainCisIndices, chainFlip, chainLockedBaseAngle);
               const last = pts[pts.length - 1];
               const lastBondIsCis = chainCisIndices.includes(pts.length - 2);
-              return <g className="chain-preview" pointerEvents="none"><polyline points={pts.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" stroke="#6d7ae8" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/><circle cx={chainStart.x} cy={chainStart.y} r="4.5" fill="#fff" stroke="#6d7ae8" strokeWidth="1.6"/><rect x={last.x - 28} y={last.y - 32} width="56" height="19" rx="9" fill={lastBondIsCis ? '#f43f5e' : '#5f70df'}/><text x={last.x} y={last.y - 19} textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#fff">{pts.length} C{lastBondIsCis ? ' · cis' : ''}</text></g>;
+              return <g className="chain-preview" pointerEvents="none"><polyline points={pts.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" stroke={accentColor} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/><circle cx={chainStart.x} cy={chainStart.y} r="4.5" fill="#fff" stroke={accentColor} strokeWidth="1.6"/><rect x={last.x - 28} y={last.y - 32} width="56" height="19" rx="9" fill={lastBondIsCis ? '#f43f5e' : accentColor}/><text x={last.x} y={last.y - 19} textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#fff">{pts.length} C{lastBondIsCis ? ' · cis' : ''}</text></g>;
             })()}
             {activeGuides.x !== undefined && <line className="align-guide" x1={activeGuides.x} y1={-4000} x2={activeGuides.x} y2={4000} stroke="#f43f5e" strokeWidth="1" strokeDasharray="5 4" pointerEvents="none"/>}
             {activeGuides.y !== undefined && <line className="align-guide" x1={-4000} y1={activeGuides.y} x2={4000} y2={activeGuides.y} stroke="#f43f5e" strokeWidth="1" strokeDasharray="5 4" pointerEvents="none"/>}
-            {marquee && <rect x={Math.min(marquee.x, marquee.ex)} y={Math.min(marquee.y, marquee.ey)} width={Math.abs(marquee.ex - marquee.x)} height={Math.abs(marquee.ey - marquee.y)} fill="#6678e8" fillOpacity=".08" stroke="#6678e8" strokeDasharray="4 3"/>}
-            {lassoPoints && lassoPoints.length > 1 && <polygon className="lasso-preview" points={lassoPoints.map((pt) => `${pt.x},${pt.y}`).join(' ')} fill="#6678e8" fillOpacity=".10" stroke="#5d6ee5" strokeWidth="1.5" strokeDasharray="4 3" pointerEvents="none"/>}
+            {marquee && <rect x={Math.min(marquee.x, marquee.ex)} y={Math.min(marquee.y, marquee.ey)} width={Math.abs(marquee.ex - marquee.x)} height={Math.abs(marquee.ey - marquee.y)} fill={accentColor} fillOpacity=".09" stroke={accentColor} strokeDasharray="4 3"/>}
+            {lassoPoints && lassoPoints.length > 1 && <polygon className="lasso-preview" points={lassoPoints.map((pt) => `${pt.x},${pt.y}`).join(' ')} fill={accentColor} fillOpacity=".11" stroke={accentColor} strokeWidth="1.5" strokeDasharray="4 3" pointerEvents="none"/>}
             {tool === 'erase' && eraseCursor && <circle className="erase-preview" cx={eraseCursor.x} cy={eraseCursor.y} r="13" fill="#ef4444" fillOpacity={erasingRef.current ? '.18' : '.07'} stroke="#ef4444" strokeWidth="1.3" strokeDasharray="3 2" pointerEvents="none"/>}
           </g>
         </svg>

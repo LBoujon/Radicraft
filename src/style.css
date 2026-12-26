@@ -491,12 +491,42 @@
 .cc-mini-table tr.imag-row td{color:#ef4444;font-weight:700}
 
 /* Custom Theme Color Editor + Accent Variable Bindings */
+.app input[type=checkbox],.app input[type=range]{accent-color:var(--indigo)}
+.app button:focus-visible,.app input:focus-visible,.app textarea:focus-visible{outline:2px solid var(--indigo);outline-offset:2px}
 .primary-btn{background:var(--indigo);border-color:var(--indigo)}
-.tool-button.active,.ring-tool.active,.orbital-btn.active,.canvas-quickbar > button.active{color:var(--indigo);background:var(--indigo-soft);border-color:var(--indigo)}
+.primary-btn:hover{background:var(--indigo);filter:brightness(1.08)}
+.tool-button.active,.ring-tool.active,.orbital-btn.active,.canvas-quickbar > button.active,
 .app.dark .tool-button.active,.app.dark .ring-tool.active,.app.dark .orbital-btn.active,.app.dark .canvas-quickbar > button.active{color:var(--indigo);background:var(--indigo-soft);border-color:var(--indigo)}
+.element-button.chosen,.ring-popover button.active,.quick-buttons button.chosen,
+.app.dark .element-button.chosen,.app.dark .ring-popover button.active,.app.dark .quick-buttons button.chosen{color:var(--indigo);background:var(--indigo-soft);border-color:var(--indigo)}
 .gp-switch.on{background:var(--indigo);border-color:var(--indigo)}
-.settings-seg button.active,.gp-modes button.active,.gp-chips button.active{background:var(--indigo-soft);border-color:var(--indigo);color:var(--indigo)}
-.app.dark .settings-seg button.active,.app.dark .gp-modes button.active,.app.dark .gp-chips button.active{background:var(--indigo-soft);border-color:var(--indigo);color:var(--indigo)}
+.settings-seg button.active,.gp-modes button.active,.gp-chips button.active,
+.cc-tabs button.active,.import-mode-row button.active,.custom-labels button.active-chip,.rich-toolbar button.active,
+.app.dark .settings-seg button.active,.app.dark .gp-modes button.active,.app.dark .gp-chips button.active,
+.app.dark .cc-tabs button.active,.app.dark .import-mode-row button.active,.app.dark .custom-labels button.active-chip,.app.dark .rich-toolbar button.active{background:var(--indigo-soft);border-color:var(--indigo);color:var(--indigo)}
+.save-tpl-btn,.app.dark .save-tpl-btn{background:var(--indigo-soft);border-color:var(--indigo);color:var(--indigo)}
+.style-customize,.app.dark .style-customize{background:var(--indigo-soft);color:var(--indigo)}
+.paper-icon,.app.dark .paper-icon{color:var(--indigo)}
+.clean-button,.expand-btn,.jablonski-btn,
+.app.dark .clean-button,.app.dark .expand-btn,.app.dark .jablonski-btn{background:var(--indigo-soft);border-color:color-mix(in srgb,var(--indigo) 45%,transparent);color:var(--indigo)}
+.clean-button:hover,.expand-btn:hover,.jablonski-btn:hover,
+.app.dark .clean-button:hover,.app.dark .expand-btn:hover,.app.dark .jablonski-btn:hover{border-color:var(--indigo);filter:brightness(1.06)}
+.clean-button span,.copy,.cc-td-title,.detected-pill,.cs-section h3,
+.app.dark .clean-button span,.app.dark .copy,.app.dark .cc-td-title,.app.dark .detected-pill,.app.dark .cs-section h3{color:var(--indigo)}
+.molecule-glyph,.app.dark .molecule-glyph{background:var(--indigo-soft);color:var(--indigo)}
+.cc-td-box{border-color:color-mix(in srgb,var(--indigo) 38%,transparent);background:var(--indigo-soft)}
+.ui-scale-menu button.active-scale,.app.dark .ui-scale-menu button.active-scale{background:var(--indigo-soft);color:var(--indigo)}
+.settings-tabs button.active,.app.dark .settings-tabs button.active{color:var(--indigo)}
+.doc-tab.active{border-color:color-mix(in srgb,var(--indigo) 55%,transparent)}
+.doc-tab-nav:hover:not(:disabled),.doc-tab-add:hover,.cheatsheet-trigger:hover,.app.dark .cheatsheet-trigger:hover{border-color:var(--indigo);color:var(--indigo);background:var(--indigo-soft)}
+.export-grid button:hover,.app.dark .export-grid button:hover{background:var(--indigo-soft);border-color:var(--indigo);color:var(--indigo)}
+.shortcut-key-btn:hover,.hex-apply:hover,.settings-seg button:hover,.orbital-btn:hover,.import-button:hover{border-color:var(--indigo);color:var(--indigo)}
+.shortcut-key-btn.recording{border-color:var(--indigo);background:var(--indigo);color:#fff;box-shadow:0 0 0 3px var(--indigo-soft)}
+.canvas-context-menu button:hover,.autocomplete-list button:hover,.editable-num-btn:hover,.app.dark .editable-num-btn:hover,.ring-cat-toggle:hover,.app.dark .ring-cat-toggle:hover{color:var(--indigo)}
+.editable-num-input,.inline-atom-label,.tab-rename-input,.calc-busy-bar,.isomer-card{border-color:var(--indigo)}
+.calc-spinner{border-top-color:var(--indigo)}
+.drop-overlay{border-color:var(--indigo);background:var(--indigo-soft);color:var(--indigo)}
+.cip-label{fill:var(--indigo)}
 .theme-reset-link{border:0;background:transparent;color:var(--indigo);font-size:11.5px;font-weight:600;padding:2px 4px;cursor:pointer}
 .theme-reset-link:hover{text-decoration:underline}
 .theme-token-grid{display:grid;gap:7px;margin-top:6px}
