@@ -66,6 +66,9 @@ type DesktopBridge = {
   setWindowSize: (width: number, height: number) => Promise<DesktopWindowState | null>;
   setWindowMode: (mode: 'normal' | 'maximized' | 'fullscreen') => Promise<DesktopWindowState | null>;
   setAlwaysOnTop: (flag: boolean) => Promise<DesktopWindowState | null>;
+  setCloseGuard?: (flag: boolean) => void;
+  confirmClose?: () => void;
+  onCloseRequested?: (cb: () => void) => () => void;
 };
 
 declare global {

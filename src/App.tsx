@@ -755,6 +755,7 @@ export default function App() {
   }, [drawing.notes]);
   const [renamingTab, setRenamingTab] = useState<{ id: string; value: string } | null>(null);
   const [closingTabId, setClosingTabId] = useState<string | null>(null);
+  const [closingAppOpen, setClosingAppOpen] = useState(false);
   const docTabsRef = useRef<HTMLDivElement | null>(null);
   const [tabScrollState, setTabScrollState] = useState<{ left: boolean; right: boolean }>({ left: false, right: false });
   const updateTabScrollState = useCallback(() => {
@@ -764,6 +765,26 @@ export default function App() {
       left: el.scrollLeft > 2,
       right: el.scrollLeft + el.clientWidth < el.scrollWidth - 2,
     });
+  }, []);
+  useEffect(() => {
+    const hasAnyContent = tabs.some((t) => t.drawing.atoms.length > 0 || t.drawing.bonds.length > 0 || t.drawing.notes.length > 0);
+    const shouldGuard = !restoreSession && hasAnyContent;
+    const bridge = typeof window !== 'undefined' ? (window.radicraftDesktop ?? window.chemrawDesktop) : undefined;
+    bridge?.setCloseGuard?.(shouldGuard);
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (!shouldGuard || bridge?.isDesktop) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, [tabs, restoreSession]);
+  useEffect(() => {
+    const bridge = typeof window !== 'undefined' ? (window.radicraftDesktop ?? window.chemrawDesktop) : undefined;
+    if (!bridge?.onCloseRequested) return;
+    return bridge.onCloseRequested(() => setClosingAppOpen(true));
   }, []);
   useEffect(() => {
     updateTabScrollState();
@@ -3826,7 +3847,7 @@ export default function App() {
     if ((event.ctrlKey || event.metaKey) && event.key === '0') {
       event.preventDefault(); setPan({ x: 0, y: 0 }); setZoom(100); return;
     }
-    if (event.key === 'Escape') { setSelected([]); setTool('select'); setRingMenuOpen(false); setInlineLabel(null); setEditingNote(null); setQuickImportOpen(false); setCheatsheetOpen(false); setRotationDialog(null); setScaleDialogOpen(false); setLatexModal(null); setTextModal(null); setClosingTabId(null); setChainStart(null); setChainEnd(null); setChainCisIndices([]); setChainLockedBaseAngle(null); setMirrorCursor(null); setOrbitalCursor(null); setArrowCursor(null); setCurvedDrag(null); setCycleCursor(null); return; }
+    if (event.key === 'Escape') { setSelected([]); setTool('select'); setRingMenuOpen(false); setInlineLabel(null); setEditingNote(null); setQuickImportOpen(false); setCheatsheetOpen(false); setRotationDialog(null); setScaleDialogOpen(false); setLatexModal(null); setTextModal(null); setClosingTabId(null); setClosingAppOpen(false); setChainStart(null); setChainEnd(null); setChainCisIndices([]); setChainLockedBaseAngle(null); setMirrorCursor(null); setOrbitalCursor(null); setArrowCursor(null); setCurvedDrag(null); setCycleCursor(null); return; }
     if (event.key === 'Enter' && hovered) {
       const atom = atomMap.get(hovered);
       if (atom) { setInlineLabel({ atomId: atom.id, value: atom.element === 'C' ? '' : atom.element }); return; }
@@ -4975,6 +4996,59 @@ export default function App() {
       <div className="custom-labels" style={{ marginTop: 10 }}>{[0, 15, 30, 45, 60, 90, 120, 135, 180].map((deg) => <button key={deg} onClick={() => { if (rotationDialog === 'ring') setRingAngle(deg); else if (rotationDialog === 'mirror') setMirrorAngle(deg % 180); else if (rotationDialog === 'orbital') setOrbitalAngle(deg); else if (rotationDialog === 'arrow') setArrowAngle(deg); else rotateSelectionByDegrees(deg); setRotationDialog(null); }}>{rotationDialog === 'mirror' && deg === 90 ? '90° (Vertical)' : rotationDialog === 'mirror' && deg === 0 ? '0° (Horiz.)' : `${deg}°`}</button>)}</div>
       <div className="dialog-actions"><button className="outline-btn" onClick={() => setRotationDialog(null)}>{L('Cancelar', 'Cancel')}</button><button className="primary-btn" onClick={() => { const val = Number(rotationInput); if (Number.isFinite(val)) { if (rotationDialog === 'ring') setRingAngle(((val % 360) + 360) % 360); else if (rotationDialog === 'mirror') setMirrorAngle(((val % 180) + 180) % 180); else if (rotationDialog === 'orbital') setOrbitalAngle(((val % 360) + 360) % 360); else if (rotationDialog === 'arrow') setArrowAngle(((val % 360) + 360) % 360); else rotateSelectionByDegrees(val); } setRotationDialog(null); }}>{L('Aplicar', 'Apply')}</button></div>
     </div></div>}
+    {closingAppOpen && (
+      <div className="modal-backdrop" onClick={() => setClosingAppOpen(false)}>
+        <div className="dialog" style={{ maxWidth: 440 }} onClick={(e) => e.stopPropagation()}>
+          <div className="dialog-head">
+            <div>
+              <span className="eyebrow">{L('SALIR DE RADICRAFT', 'QUIT RADICRAFT')}</span>
+              <h2>{L('¿Guardar tu trabajo antes de cerrar?', 'Save your work before closing?')}</h2>
+            </div>
+            <button onClick={() => setClosingAppOpen(false)}>×</button>
+          </div>
+          <p style={{ margin: '0 0 14px', fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.5 }}>
+            {L(
+              'La restauración automática de sesión está desactivada. Si cierras Radicraft sin guardar, se perderá el progreso de las pestañas abiertas.',
+              'Automatic session restore is turned off. Closing Radicraft without saving will discard the progress in your open tabs.',
+            )}
+          </p>
+          <div className="dialog-actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <button
+              className="outline-btn"
+              style={{ color: '#e11d48', borderColor: 'rgba(225,29,72,0.35)' }}
+              onClick={() => {
+                setClosingAppOpen(false);
+                (window.radicraftDesktop ?? window.chemrawDesktop)?.confirmClose?.();
+              }}
+            >
+              {L('Cerrar sin guardar', 'Close without saving')}
+            </button>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button className="outline-btn" onClick={() => setClosingAppOpen(false)}>{L('Cancelar', 'Cancel')}</button>
+              <button
+                className="primary-btn"
+                onClick={() => {
+                  const nonEmpty = tabs.filter((t) => t.drawing.atoms.length > 0 || t.drawing.bonds.length > 0 || t.drawing.notes.length > 0);
+                  if (nonEmpty.length === 1) {
+                    const t = nonEmpty[0];
+                    const safeName = t.name.replace(/[^a-z0-9_\-]+/gi, '_').toLowerCase() || 'radicraft';
+                    download(`${safeName}.radicraft.json`, JSON.stringify({ name: t.name, drawing: t.drawing }, null, 2), 'application/json');
+                  } else {
+                    download('radicraft-session.json', JSON.stringify({ tabs: nonEmpty }, null, 2), 'application/json');
+                  }
+                  setClosingAppOpen(false);
+                  window.setTimeout(() => {
+                    (window.radicraftDesktop ?? window.chemrawDesktop)?.confirmClose?.();
+                  }, 350);
+                }}
+              >
+                {L('Guardar JSON y salir', 'Save JSON & quit')}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    )}
     {closingTabId && (() => {
       const targetTab = tabs.find((t) => t.id === closingTabId);
       if (!targetTab) return null;

@@ -104,13 +104,31 @@ function createWindow() {
     saveTimer = setTimeout(trackAndSave, 250);
   };
 
+  let closeGuard = false;
+  let allowForceClose = false;
+  ipcMain.removeAllListeners('radicraft:set-close-guard');
+  ipcMain.removeAllListeners('radicraft:confirm-close');
+  ipcMain.on('radicraft:set-close-guard', (_e, flag) => {
+    closeGuard = Boolean(flag);
+  });
+  ipcMain.on('radicraft:confirm-close', () => {
+    allowForceClose = true;
+    win.close();
+  });
+
   win.on('resize', scheduleSave);
   win.on('move', scheduleSave);
   win.on('maximize', scheduleSave);
   win.on('unmaximize', scheduleSave);
   win.on('enter-full-screen', scheduleSave);
   win.on('leave-full-screen', scheduleSave);
-  win.on('close', () => saveWindowState(win));
+  win.on('close', (e) => {
+    saveWindowState(win);
+    if (closeGuard && !allowForceClose) {
+      e.preventDefault();
+      win.webContents.send('radicraft:close-requested');
+    }
+  });
 
   win.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);

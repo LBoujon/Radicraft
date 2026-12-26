@@ -6,6 +6,13 @@ const desktopApi = {
   setWindowSize: (width, height) => ipcRenderer.invoke('radicraft:set-window-size', { width, height }),
   setWindowMode: (mode) => ipcRenderer.invoke('radicraft:set-window-mode', mode),
   setAlwaysOnTop: (flag) => ipcRenderer.invoke('radicraft:set-always-on-top', Boolean(flag)),
+  setCloseGuard: (flag) => ipcRenderer.send('radicraft:set-close-guard', Boolean(flag)),
+  confirmClose: () => ipcRenderer.send('radicraft:confirm-close'),
+  onCloseRequested: (cb) => {
+    const handler = () => cb();
+    ipcRenderer.on('radicraft:close-requested', handler);
+    return () => ipcRenderer.removeListener('radicraft:close-requested', handler);
+  },
 };
 
 contextBridge.exposeInMainWorld('radicraftDesktop', desktopApi);
