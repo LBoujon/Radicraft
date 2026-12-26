@@ -4619,7 +4619,7 @@ export default function App() {
                   )}
                 </div>
                 <input className="ring-search-input" value={ringSearch} onChange={(e) => setRingSearch(e.target.value)} placeholder={L('Filtrar: DMSO, THF, hexano, oleico, PPh3…', 'Filter: DMSO, THF, hexane, oleic, PPh3…')}/>
-                {(['Aromáticos / PAH', 'Fullerenos y Nanocarbono', 'Macromoléculas y Supramolecular', 'Heterociclos', 'Fusionados', 'Azúcares y Ciclos', 'Ácidos grasos', 'Inorgánicas', 'Organometálica', 'Disolventes · Polares próticos', 'Disolventes · Polares apróticos', 'Disolventes · Apolares'] as const).map((cat) => {
+                {(['Aromáticos / PAH', 'Fullerenos y Nanocarbono', 'Macromoléculas y Supramolecular', 'Heterociclos', 'Fusionados', 'Azúcares y Ciclos', 'Aminoácidos', 'Ácidos grasos', 'Inorgánicas', 'Organometálica', 'Disolventes · Polares próticos', 'Disolventes · Polares apróticos', 'Disolventes · Apolares'] as const).map((cat) => {
                   const q = ringSearch.trim().toLowerCase();
                   const items = [
                     ...(cat === 'Azúcares y Ciclos' ? [{ name: 'Ciclohexano (silla)', category: cat, smiles: '', meta: undefined }] : []),

@@ -366,6 +366,7 @@ export type RingLibraryItem = {
     | 'Heterociclos'
     | 'Fusionados'
     | 'Azúcares y Ciclos'
+    | 'Aminoácidos'
     | 'Ácidos grasos'
     | 'Inorgánicas'
     | 'Organometálica'
@@ -452,6 +453,27 @@ export const RING_LIBRARY: RingLibraryItem[] = [
   { name: 'D-Glucopiranosa', category: 'Azúcares y Ciclos', smiles: 'OC[C@H]1O[C@@H](O)[C@H](O)[C@@H](O)[C@@H]1O' },
   { name: 'D-Ribofuranosa', category: 'Azúcares y Ciclos', smiles: 'OC[C@H]1O[C@@H](O)[C@H](O)[C@@H]1O' },
   { name: 'Núcleo Esteroide', category: 'Azúcares y Ciclos', smiles: 'C1CCC2C(C1)CCC3C2CCC4CCCC34' },
+  // Aminoácidos (20 proteinogénicos, serie L con estereoquímica exacta)
+  { name: 'Glicina (Gly · G)', category: 'Aminoácidos', smiles: 'NCC(=O)O', meta: 'Apolar · aquiral' },
+  { name: 'L-Alanina (Ala · A)', category: 'Aminoácidos', smiles: 'C[C@H](N)C(=O)O', meta: 'Apolar · (S)' },
+  { name: 'L-Valina (Val · V)', category: 'Aminoácidos', smiles: 'CC(C)[C@H](N)C(=O)O', meta: 'Apolar · (S)' },
+  { name: 'L-Leucina (Leu · L)', category: 'Aminoácidos', smiles: 'CC(C)C[C@H](N)C(=O)O', meta: 'Apolar · (S)' },
+  { name: 'L-Isoleucina (Ile · I)', category: 'Aminoácidos', smiles: 'CC[C@H](C)[C@H](N)C(=O)O', meta: 'Apolar · (2S,3S)' },
+  { name: 'L-Prolina (Pro · P)', category: 'Aminoácidos', smiles: 'O=C(O)[C@@H]1CCCN1', meta: 'Cíclico · (S)' },
+  { name: 'L-Fenilalanina (Phe · F)', category: 'Aminoácidos', smiles: 'N[C@@H](Cc1ccccc1)C(=O)O', meta: 'Aromático · (S)' },
+  { name: 'L-Tirosina (Tyr · Y)', category: 'Aminoácidos', smiles: 'N[C@@H](Cc1ccc(O)cc1)C(=O)O', meta: 'Aromático · (S)' },
+  { name: 'L-Triptófano (Trp · W)', category: 'Aminoácidos', smiles: 'N[C@@H](Cc1c[nH]c2ccccc12)C(=O)O', meta: 'Aromático · (S)' },
+  { name: 'L-Serina (Ser · S)', category: 'Aminoácidos', smiles: 'N[C@@H](CO)C(=O)O', meta: 'Polar · (S)' },
+  { name: 'L-Treonina (Thr · T)', category: 'Aminoácidos', smiles: 'C[C@@H](O)[C@H](N)C(=O)O', meta: 'Polar · (2S,3R)' },
+  { name: 'L-Cisteína (Cys · C)', category: 'Aminoácidos', smiles: 'N[C@@H](CS)C(=O)O', meta: 'Tiol · (R)' },
+  { name: 'L-Metionina (Met · M)', category: 'Aminoácidos', smiles: 'CSCC[C@H](N)C(=O)O', meta: 'Tioéter · (S)' },
+  { name: 'L-Asparagina (Asn · N)', category: 'Aminoácidos', smiles: 'NC(=O)C[C@H](N)C(=O)O', meta: 'Amida · (S)' },
+  { name: 'L-Glutamina (Gln · Q)', category: 'Aminoácidos', smiles: 'NC(=O)CC[C@H](N)C(=O)O', meta: 'Amida · (S)' },
+  { name: 'Ác. L-Aspártico (Asp · D)', category: 'Aminoácidos', smiles: 'N[C@@H](CC(=O)O)C(=O)O', meta: 'Ácido · (S)' },
+  { name: 'Ác. L-Glutámico (Glu · E)', category: 'Aminoácidos', smiles: 'N[C@@H](CCC(=O)O)C(=O)O', meta: 'Ácido · (S)' },
+  { name: 'L-Lisina (Lys · K)', category: 'Aminoácidos', smiles: 'NCCCC[C@H](N)C(=O)O', meta: 'Básico · (S)' },
+  { name: 'L-Arginina (Arg · R)', category: 'Aminoácidos', smiles: 'NC(=N)NCCC[C@H](N)C(=O)O', meta: 'Básico · (S)' },
+  { name: 'L-Histidina (His · H)', category: 'Aminoácidos', smiles: 'N[C@@H](Cc1c[nH]cn1)C(=O)O', meta: 'Básico · (S)' },
   // Ácidos grasos
   { name: 'Ác. Láurico (C12:0)', category: 'Ácidos grasos', smiles: 'CCCCCCCCCCCC(=O)O' },
   { name: 'Ác. Mirístico (C14:0)', category: 'Ácidos grasos', smiles: 'CCCCCCCCCCCCCC(=O)O' },
