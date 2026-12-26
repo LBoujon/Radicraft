@@ -40,7 +40,7 @@ Radicraft takes a different approach. It is open-source, lightweight, and design
 ## What you can do with it
 
 ### Publication-ready 2D drawing
-Draw clean structures with ACS, RSC, and Wiley presets ready out of the box, alongside circular catalytic cycles (Suzuki–Miyaura, Mizoroki–Heck, and custom arcs with magnetic alignment), curved `2 e⁻` / `1 e⁻` electron-pushing arrows, native LaTeX (`\ce{}`) annotations, atomic and molecular orbitals, and a template library you can extend with your own scaffolds. Export straight to vector SVG, PDF, 600 DPI PNG, or standard formats like CDXML and SMILES.
+Draw clean structures with ACS, RSC, and Wiley presets ready out of the box, alongside native LaTeX (`\ce{}`) annotations, atomic and molecular orbitals, and a template library you can extend with your own scaffolds. Export straight to vector SVG, PDF, 600 DPI PNG, or standard formats like CDXML and SMILES.
 
 ### Live properties & stereochemistry
 Radicraft tracks formula, exact mass, ESI-MS adducts, IUPAC names, and CIP (*R*/*S*, *E*/*Z*) labels as you draw. Reflect any molecule across a plane in one click to generate its enantiomer, or select two structures to immediately check if they are identical, enantiomers, diastereomers, or constitutional isomers.
