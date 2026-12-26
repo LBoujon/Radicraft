@@ -42,6 +42,9 @@ Radicraft apuesta por otro enfoque. Es open-source, ligero y está diseñado par
 ### Dibujo 2D listo para publicación
 Dibuja estructuras limpias con estilos ACS, RSC y Wiley listos desde el primer momento, junto a ecuaciones LaTeX (`\ce{}`) nativas, orbitales atómicos y moleculares, y una biblioteca de plantillas que puedes ampliar con tus propios esqueletos. Exporta directamente a SVG vectorial, PDF, PNG a 600 DPI o formatos estándar como CDXML y SMILES.
 
+### Importación inteligente y calco de fondo
+Radicraft te permite traer estructuras complejas al lienzo en segundos. Pulsa `Ctrl+K` para importar compuestos por nombre, número CAS, SMILES o InChI con autocompletado en vivo desde PubChem, o arrastra archivos `.mol`, `.sdf`, `.pdb`, `.cif`, `.xyz` y `.cdxml` directamente a tu espacio de trabajo. Al recrear un esquema borroso de un artículo antiguo o una foto de pizarra, `Calcar` te deja colocar la imagen debajo como guía semitransparente, redibujarla en vectorial nítido y exportar limpio: la imagen de referencia se excluye automáticamente.
+
 ### Propiedades en vivo y estereoquímica
 Radicraft calcula fórmula, masa exacta, aductos ESI-MS, nombre IUPAC y descriptores CIP (*R*/*S*, *E*/*Z*) mientras dibujas. Refleja cualquier molécula respecto a un plano en un solo clic para generar su enantiómero, o selecciona dos estructuras para comprobar al instante si son idénticas, enantiómeros, diastereómeros o isómeros constitucionales.
 
