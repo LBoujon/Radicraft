@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Atom3D, COVALENT_RADII, CPK_COLORS, buildGaussianCom, buildZMatrix } from './chemUtils';
+import { Atom3D, COVALENT_RADII, CPK_COLORS, type VibrationalModeEntry, buildGaussianCom, buildZMatrix } from './chemUtils';
+import { type CubeVolume, extractCubeIsosurface } from './cubeParser';
+import { EditableNumber } from './EditableNumber';
 import { type AppLang, bi } from './i18n';
 
 type Props = {
@@ -7,67 +9,186 @@ type Props = {
   atoms: Atom3D[];
   totalCharge: number;
   title: string;
+  vibMode?: VibrationalModeEntry;
+  cubeVolume?: CubeVolume;
   onClose: () => void;
-  onDownloadXyz: () => void;
+  onDownloadXyz?: () => void;
   onDownloadZmat?: (zmatText: string) => void;
   onCopyZmat?: (zmatText: string) => void;
-  onDownloadGaussian: (comText: string) => void;
+  onDownloadGaussian?: (comText: string) => void;
   onOpenCompChem?: () => void;
 };
 
-export function Viewer3DModal({ lang = 'es', atoms, totalCharge, title, onClose, onDownloadXyz, onDownloadZmat, onCopyZmat, onDownloadGaussian, onOpenCompChem }: Props) {
+export function Viewer3DModal({
+  lang = 'es',
+  atoms,
+  totalCharge,
+  title,
+  vibMode,
+  cubeVolume,
+  onClose,
+  onDownloadXyz,
+  onDownloadZmat,
+  onCopyZmat,
+  onDownloadGaussian,
+  onOpenCompChem,
+}: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [viewMode, setViewMode] = useState<'3d' | 'zmat'>('3d');
   const [rot, setRot] = useState({ x: 0.35, y: 0.55 });
   const [zoom, setZoom] = useState(1);
   const [picked, setPicked] = useState<number[]>([]);
+
+  // Vibrational mode animation state
+  const [animPlaying, setAnimPlaying] = useState(true);
+  const [animAmp, setAnimAmp] = useState(0.55);
+  const [showVectors, setShowVectors] = useState(true);
+  const [phase, setPhase] = useState(0);
+
+  // Volumetric .cube orbital / density isosurface state
+  const defaultIso = useMemo(() => {
+    if (!cubeVolume) return 0.03;
+    return cubeVolume.hasNegative
+      ? Number(Math.min(0.06, Math.max(0.005, cubeVolume.maxAbs * 0.18)).toFixed(3))
+      : Number(Math.min(0.04, Math.max(0.002, cubeVolume.maxAbs * 0.08)).toFixed(3));
+  }, [cubeVolume]);
+  const [isovalue, setIsovalue] = useState(defaultIso);
+  const [lobeOpacity, setLobeOpacity] = useState(42);
+
   const dragging = useRef<{ x: number; y: number } | null>(null);
   const moved = useRef(false);
   const zmatText = useMemo(() => buildZMatrix(atoms), [atoms]);
 
-  const centered = useMemo(() => {
-    if (!atoms.length) return [];
-    const cx = atoms.reduce((s, a) => s + a.x, 0) / atoms.length;
-    const cy = atoms.reduce((s, a) => s + a.y, 0) / atoms.length;
-    const cz = atoms.reduce((s, a) => s + a.z, 0) / atoms.length;
-    return atoms.map((a) => ({ ...a, x: a.x - cx, y: a.y - cy, z: a.z - cz }));
+  useEffect(() => {
+    if (!vibMode || !animPlaying || viewMode !== '3d') return;
+    let raf = 0;
+    const t0 = performance.now();
+    const tick = (now: number) => {
+      setPhase(((now - t0) / 1000) * Math.PI * 2.6);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [vibMode, animPlaying, viewMode]);
+
+  const centroid = useMemo(() => {
+    if (!atoms.length) return { cx: 0, cy: 0, cz: 0 };
+    return {
+      cx: atoms.reduce((s, a) => s + a.x, 0) / atoms.length,
+      cy: atoms.reduce((s, a) => s + a.y, 0) / atoms.length,
+      cz: atoms.reduce((s, a) => s + a.z, 0) / atoms.length,
+    };
   }, [atoms]);
 
+  const baseCentered = useMemo(
+    () => atoms.map((a) => ({ ...a, x: a.x - centroid.cx, y: a.y - centroid.cy, z: a.z - centroid.cz })),
+    [atoms, centroid],
+  );
+
+  // Equilibrium bonds computed once from un-displaced geometry so bonds never flicker during vibration
   const bonds = useMemo(() => {
     const list: Array<[number, number]> = [];
-    for (let i = 0; i < centered.length; i += 1) {
-      for (let j = i + 1; j < centered.length; j += 1) {
-        const a = centered[i], b = centered[j];
+    for (let i = 0; i < baseCentered.length; i += 1) {
+      for (let j = i + 1; j < baseCentered.length; j += 1) {
+        const a = baseCentered[i], b = baseCentered[j];
         const d = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
         const rSum = (COVALENT_RADII[a.element] ?? 0.77) + (COVALENT_RADII[b.element] ?? 0.77);
         if (d > 0.35 && d <= rSum + 0.42) list.push([i, j]);
       }
     }
     return list;
-  }, [centered]);
+  }, [baseCentered]);
+
+  const displacedCentered = useMemo(() => {
+    if (!vibMode?.displacements?.length) return baseCentered;
+    const factor = Math.sin(phase) * animAmp;
+    return baseCentered.map((a, idx) => {
+      const dv = vibMode.displacements![idx];
+      if (!dv) return a;
+      return {
+        ...a,
+        x: a.x + dv[0] * factor,
+        y: a.y + dv[1] * factor,
+        z: a.z + dv[2] * factor,
+      };
+    });
+  }, [baseCentered, vibMode, phase, animAmp]);
+
+  const isoPoints = useMemo(() => {
+    if (!cubeVolume) return [];
+    const pts = extractCubeIsosurface(cubeVolume, isovalue);
+    return pts.map((pt) => ({
+      ...pt,
+      x: pt.x - centroid.cx,
+      y: pt.y - centroid.cy,
+      z: pt.z - centroid.cz,
+    }));
+  }, [cubeVolume, isovalue, centroid]);
+
+  const sceneScale = useMemo(() => {
+    const W = 540, H = 360;
+    const maxAtomR = Math.max(2.2, ...baseCentered.map((a) => Math.hypot(a.x, a.y, a.z)));
+    const maxIsoR = isoPoints.length ? Math.max(2.2, ...isoPoints.map((p) => Math.hypot(p.x, p.y, p.z))) : 2.2;
+    const maxR = Math.max(maxAtomR, maxIsoR * 0.92);
+    return ((Math.min(W, H) * 0.36) / maxR) * zoom;
+  }, [baseCentered, isoPoints, zoom]);
 
   const projected = useMemo(() => {
     const W = 540, H = 360;
-    const maxR = Math.max(2.2, ...centered.map((a) => Math.hypot(a.x, a.y, a.z)));
-    const scale = ((Math.min(W, H) * 0.36) / maxR) * zoom;
     const cosX = Math.cos(rot.x), sinX = Math.sin(rot.x);
     const cosY = Math.cos(rot.y), sinY = Math.sin(rot.y);
-    return centered.map((a, idx) => {
+    return displacedCentered.map((a, idx) => {
       const x1 = a.x * cosY + a.z * sinY;
       const z1 = -a.x * sinY + a.z * cosY;
       const y2 = a.y * cosX - z1 * sinX;
       const z2 = a.y * sinX + z1 * cosX;
       const persp = 14 / (14 - z2 * 0.45);
+      // Optional projected displacement arrow tip
+      let vx2: number | undefined;
+      let vy2: number | undefined;
+      const dv = vibMode?.displacements?.[idx];
+      if (dv && showVectors && Math.hypot(dv[0], dv[1], dv[2]) > 0.08) {
+        const tx = a.x + dv[0] * 1.15, ty = a.y + dv[1] * 1.15, tz = a.z + dv[2] * 1.15;
+        const tx1 = tx * cosY + tz * sinY;
+        const tz1 = -tx * sinY + tz * cosY;
+        const ty2 = ty * cosX - tz1 * sinX;
+        vx2 = W / 2 + tx1 * sceneScale * persp;
+        vy2 = H / 2 - ty2 * sceneScale * persp;
+      }
       return {
         idx,
         element: a.element,
-        sx: W / 2 + x1 * scale * persp,
-        sy: H / 2 - y2 * scale * persp,
+        sx: W / 2 + x1 * sceneScale * persp,
+        sy: H / 2 - y2 * sceneScale * persp,
+        vx2,
+        vy2,
         z: z2,
         r: Math.max(5, (a.element === 'H' ? 7 : 12) * Math.sqrt(zoom) * persp),
       };
     });
-  }, [centered, rot, zoom]);
+  }, [displacedCentered, rot, zoom, sceneScale, vibMode, showVectors]);
+
+  const projectedIso = useMemo(() => {
+    if (!isoPoints.length || !cubeVolume) return [];
+    const W = 540, H = 360;
+    const cosX = Math.cos(rot.x), sinX = Math.sin(rot.x);
+    const cosY = Math.cos(rot.y), sinY = Math.sin(rot.y);
+    const voxelStep = Math.max(0.14, Math.hypot(...cubeVolume.ax));
+    return isoPoints.map((pt) => {
+      const x1 = pt.x * cosY + pt.z * sinY;
+      const z1 = -pt.x * sinY + pt.z * cosY;
+      const y2 = pt.y * cosX - z1 * sinX;
+      const z2 = pt.y * sinX + z1 * cosX;
+      const persp = 14 / (14 - z2 * 0.45);
+      return {
+        sx: W / 2 + x1 * sceneScale * persp,
+        sy: H / 2 - y2 * sceneScale * persp,
+        z: z2,
+        r: Math.max(2.6, voxelStep * sceneScale * 0.78 * persp),
+        sign: pt.sign,
+      };
+    });
+  }, [isoPoints, cubeVolume, rot, sceneScale]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -118,13 +239,59 @@ export function Viewer3DModal({ lang = 'es', atoms, totalCharge, title, onClose,
             ctx.lineWidth = 2.5;
             ctx.stroke();
           }
+          if (p.vx2 !== undefined && p.vy2 !== undefined) {
+            const dx = p.vx2 - p.sx, dy = p.vy2 - p.sy;
+            const len = Math.hypot(dx, dy);
+            if (len > 4) {
+              const ux = dx / len, uy = dy / len;
+              ctx.beginPath();
+              ctx.moveTo(p.sx, p.sy);
+              ctx.lineTo(p.vx2, p.vy2);
+              ctx.strokeStyle = vibMode && vibMode.freq < 0 ? '#f43f5e' : '#38bdf8';
+              ctx.lineWidth = 2;
+              ctx.stroke();
+              ctx.beginPath();
+              ctx.moveTo(p.vx2, p.vy2);
+              ctx.lineTo(p.vx2 - ux * 6 - uy * 3.5, p.vy2 - uy * 6 + ux * 3.5);
+              ctx.lineTo(p.vx2 - ux * 6 + uy * 3.5, p.vy2 - uy * 6 - ux * 3.5);
+              ctx.closePath();
+              ctx.fillStyle = vibMode && vibMode.freq < 0 ? '#f43f5e' : '#38bdf8';
+              ctx.fill();
+            }
+          }
+        },
+      });
+    }
+
+    const alpha = Math.max(0.08, Math.min(0.9, lobeOpacity / 100));
+    for (const ip of projectedIso) {
+      queue.push({
+        z: ip.z,
+        draw: () => {
+          ctx.beginPath();
+          ctx.arc(ip.sx, ip.sy, ip.r, 0, Math.PI * 2);
+          ctx.fillStyle = ip.sign > 0 ? `rgba(99, 102, 241, ${alpha})` : `rgba(244, 63, 94, ${alpha})`;
+          ctx.fill();
         },
       });
     }
 
     queue.sort((a, b) => a.z - b.z);
     queue.forEach((item) => item.draw());
-  }, [projected, bonds, zoom, picked]);
+  }, [projected, projectedIso, bonds, zoom, picked, lobeOpacity, vibMode]);
+
+  const exportSnapshotPng = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `${(title || 'radicraft_3d').replace(/[^a-z0-9_\-]+/gi, '_')}.png`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    }, 'image/png');
+  };
 
   const measurement = useMemo(() => {
     if (picked.length === 2) {
@@ -146,20 +313,73 @@ export function Viewer3DModal({ lang = 'es', atoms, totalCharge, title, onClose,
     return bi(lang, 'Arrastra para rotar · Rueda para zoom · Clic en 2–3 átomos para medir', 'Drag to rotate · Scroll to zoom · Click 2–3 atoms to measure');
   }, [picked, atoms, lang]);
 
+  const headerEyebrow = cubeVolume
+    ? bi(lang, `VISOR DE ORBITALES / DENSIDAD .CUBE · ${cubeVolume.nx}×${cubeVolume.ny}×${cubeVolume.nz}`, `.CUBE ORBITAL / DENSITY VIEWER · ${cubeVolume.nx}×${cubeVolume.ny}×${cubeVolume.nz}`)
+    : vibMode
+      ? bi(lang, `ANIMACIÓN DE MODO VIBRACIONAL · ${vibMode.freq < 0 ? 'ESTADO DE TRANSICIÓN TS‡' : 'IR'}`, `VIBRATIONAL MODE ANIMATION · ${vibMode.freq < 0 ? 'TRANSITION STATE TS‡' : 'IR'}`)
+      : bi(lang, 'CONFORMERO 3D · MMFF94', '3D CONFORMER · MMFF94');
+
+  const headerTitle = cubeVolume
+    ? cubeVolume.title
+    : vibMode
+      ? `${vibMode.freq < 0 ? '⚡ ' : ''}${Math.abs(vibMode.freq).toFixed(1)}${vibMode.freq < 0 ? 'i' : ''} cm⁻¹ (${atoms.length} ${bi(lang, 'átomos', 'atoms')})`
+      : bi(lang, `Vista previa 3D (${atoms.length} átomos)`, `3D Preview (${atoms.length} atoms)`);
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="dialog viewer-3d-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="dialog-head">
           <div>
-            <span className="eyebrow">{bi(lang, 'CONFORMERO 3D · MMFF94', '3D CONFORMER · MMFF94')}</span>
-            <h2>{bi(lang, `Vista previa 3D (${atoms.length} átomos)`, `3D Preview (${atoms.length} atoms)`)}</h2>
+            <span className="eyebrow">{headerEyebrow}</span>
+            <h2>{headerTitle}</h2>
           </div>
           <button onClick={onClose}>×</button>
         </div>
-        <div className="cc-tabs" style={{ marginBottom: 10 }}>
-          <button className={viewMode === '3d' ? 'active' : ''} onClick={() => setViewMode('3d')}>{bi(lang, 'Vista 3D interactiva', 'Interactive 3D view')}</button>
-          <button className={viewMode === 'zmat' ? 'active' : ''} onClick={() => setViewMode('zmat')}>{bi(lang, 'Z-Matrix (coordenadas internas)', 'Z-Matrix (internal coordinates)')}</button>
-        </div>
+
+        {!cubeVolume && !vibMode && (
+          <div className="cc-tabs" style={{ marginBottom: 10 }}>
+            <button className={viewMode === '3d' ? 'active' : ''} onClick={() => setViewMode('3d')}>{bi(lang, 'Vista 3D interactiva', 'Interactive 3D view')}</button>
+            <button className={viewMode === 'zmat' ? 'active' : ''} onClick={() => setViewMode('zmat')}>{bi(lang, 'Z-Matrix (coordenadas internas)', 'Z-Matrix (internal coordinates)')}</button>
+          </div>
+        )}
+
+        {vibMode && (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 10, flexWrap: 'wrap', fontSize: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <button type="button" className="outline-btn" style={{ height: 28, padding: '0 10px' }} onClick={() => setAnimPlaying((p) => !p)}>
+                {animPlaying ? bi(lang, '⏸ Pausar', '⏸ Pause') : bi(lang, '▶ Animar', '▶ Play')}
+              </button>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
+                <input type="checkbox" checked={showVectors} onChange={(e) => setShowVectors(e.target.checked)} />
+                {bi(lang, 'Vectores', 'Vectors')}
+              </label>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span>{bi(lang, 'Amplitud:', 'Amplitude:')}</span>
+              <EditableNumber lang={lang} value={animAmp} min={0.1} max={1.6} step={0.05} decimals={2} suffix=" Å" onChange={setAnimAmp} />
+              <input type="range" min={0.15} max={1.4} step={0.05} value={animAmp} onChange={(e) => setAnimAmp(Number(e.target.value))} style={{ width: 95 }} />
+            </div>
+          </div>
+        )}
+
+        {cubeVolume && (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 10, flexWrap: 'wrap', fontSize: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span>{bi(lang, 'Isovalor:', 'Isovalue:')}</span>
+              <EditableNumber lang={lang} value={isovalue} min={0.001} max={0.3} step={0.002} decimals={3} onChange={setIsovalue} />
+              <input type="range" min={0.002} max={Math.min(0.25, Math.max(0.08, cubeVolume.maxAbs * 0.6))} step={0.002} value={isovalue} onChange={(e) => setIsovalue(Number(e.target.value))} style={{ width: 105 }} />
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span>{bi(lang, 'Opacidad:', 'Opacity:')}</span>
+              <EditableNumber lang={lang} value={lobeOpacity} min={10} max={90} suffix="%" onChange={setLobeOpacity} />
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginLeft: 4, fontSize: 11 }}>
+                <span style={{ width: 9, height: 9, borderRadius: '50%', background: '#6366f1', display: 'inline-block' }} /> +
+                {cubeVolume.hasNegative && <><span style={{ width: 9, height: 9, borderRadius: '50%', background: '#f43f5e', display: 'inline-block', marginLeft: 4 }} /> −</>}
+              </span>
+            </div>
+          </div>
+        )}
+
         {viewMode === '3d' ? (
           <>
             <canvas
@@ -202,19 +422,30 @@ export function Viewer3DModal({ lang = 'es', atoms, totalCharge, title, onClose,
         ) : (
           <textarea className="cc-preview" rows={14} value={zmatText} readOnly spellCheck={false} />
         )}
+
         <div className="dialog-actions">
           {viewMode === '3d' ? (
-            <button className="outline-btn" onClick={() => { setRot({ x: 0.35, y: 0.55 }); setZoom(1); setPicked([]); }}>{bi(lang, 'Reset vista', 'Reset view')}</button>
+            <>
+              <button className="outline-btn" onClick={() => { setRot({ x: 0.35, y: 0.55 }); setZoom(1); setPicked([]); }}>{bi(lang, 'Reset vista', 'Reset view')}</button>
+              <button className="outline-btn" onClick={exportSnapshotPng}>{bi(lang, 'Guardar PNG 3D', 'Save 3D PNG')}</button>
+            </>
           ) : (
             onCopyZmat && <button className="outline-btn" onClick={() => onCopyZmat(zmatText)}>{bi(lang, 'Copiar Z-Matrix', 'Copy Z-Matrix')}</button>
           )}
-          {onOpenCompChem ? (
-            <button className="outline-btn" onClick={onOpenCompChem}>Gaussian / ORCA…</button>
-          ) : (
-            <button className="outline-btn" onClick={() => onDownloadGaussian(buildGaussianCom(atoms, totalCharge, title))}>{bi(lang, 'Descargar .com', 'Download .com')}</button>
+          {!cubeVolume && !vibMode && (
+            <>
+              {onOpenCompChem ? (
+                <button className="outline-btn" onClick={onOpenCompChem}>Gaussian / ORCA…</button>
+              ) : (
+                onDownloadGaussian && <button className="outline-btn" onClick={() => onDownloadGaussian(buildGaussianCom(atoms, totalCharge, title))}>{bi(lang, 'Descargar .com', 'Download .com')}</button>
+              )}
+              {onDownloadZmat && <button className="outline-btn" onClick={() => onDownloadZmat(zmatText)}>{bi(lang, 'Descargar .zmat', 'Download .zmat')}</button>}
+              {onDownloadXyz && <button className="primary-btn" onClick={onDownloadXyz}>{bi(lang, 'Descargar .xyz', 'Download .xyz')}</button>}
+            </>
           )}
-          {onDownloadZmat && <button className="outline-btn" onClick={() => onDownloadZmat(zmatText)}>{bi(lang, 'Descargar .zmat', 'Download .zmat')}</button>}
-          <button className="primary-btn" onClick={onDownloadXyz}>{bi(lang, 'Descargar .xyz', 'Download .xyz')}</button>
+          {(cubeVolume || vibMode) && (
+            <button className="primary-btn" onClick={onClose}>{bi(lang, 'Cerrar', 'Close')}</button>
+          )}
         </div>
       </div>
     </div>

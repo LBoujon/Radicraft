@@ -40,6 +40,7 @@ export type NoteKind =
   | 'arc_arrow'
   | 'arc_converge'
   | 'arc_inout'
+  | 'newman_circle'
   | 'highlight_box'
   | 'energy_level'
   | 'lone_pair'
@@ -528,23 +529,26 @@ export function buildTemplateFromSmiles(
   try {
     let cached = smilesTemplateCache.get(smiles);
     if (!cached) {
-      const mol = OCL.Molecule.fromSmiles(smiles) as unknown as OclMolLike;
+      const mol = OCL.Molecule.fromSmiles(smiles) as unknown as OclMolLike & { ensureHelperArrays?: (n: number) => void; getBondType?: (b: number) => number };
       mol.inventCoordinates({ keepHydrogens: false, seed: 1 });
+      mol.ensureHelperArrays?.(7);
       const count = mol.getAllAtoms();
       const bCount = mol.getAllBonds();
       if (count < 1) return null;
 
+      // Keep OCL's screen-coordinate Y orientation (+Y down) so chiral wedges/hashes stay stereochemically exact
       const rawPts = Array.from({ length: count }, (_, i) => ({
         x: mol.getAtomX(i),
-        y: -mol.getAtomY(i),
+        y: mol.getAtomY(i),
       }));
-      const rawBonds: Array<[number, number, number]> = [];
+      const rawBonds: Array<[number, number, number, number]> = [];
       const lens: number[] = [];
       for (let i = 0; i < bCount; i += 1) {
         const a = mol.getBondAtom(0, i);
         const b = mol.getBondAtom(1, i);
         const order = mol.getBondOrder(i);
-        rawBonds.push([a, b, order]);
+        const bType = mol.getBondType ? mol.getBondType(i) : 0;
+        rawBonds.push([a, b, order, bType]);
         const d = Math.hypot(rawPts[b].x - rawPts[a].x, rawPts[b].y - rawPts[a].y);
         if (d > 1e-4) lens.push(d);
       }
@@ -552,8 +556,14 @@ export function buildTemplateFromSmiles(
       const cx = rawPts.reduce((s, p) => s + p.x, 0) / count;
       const cy = rawPts.reduce((s, p) => s + p.y, 0) / count;
       const kinds: Record<number, string> = { 1: 'single', 2: 'double', 3: 'triple', 4: 'aromatic' };
+      const cUp = Reflect.get(OCL.Molecule, 'cBondTypeUp');
+      const cDown = Reflect.get(OCL.Molecule, 'cBondTypeDown');
+      const cCross = Reflect.get(OCL.Molecule, 'cBondTypeCross');
       const used = new Set<number>();
-      const normBonds: Array<[number, number, string]> = rawBonds.map(([a, b, order]) => {
+      const normBonds: Array<[number, number, string]> = rawBonds.map(([a, b, order, bType]) => {
+        if (bType === cUp) return [a, b, 'wedge'];
+        if (bType === cDown) return [a, b, 'hash'];
+        if (bType === cCross) return [a, b, 'wavy'];
         let kind = kinds[order] ?? 'single';
         if (kind === 'aromatic') {
           if (!used.has(a) && !used.has(b)) { kind = 'double'; used.add(a); used.add(b); }
@@ -1383,13 +1393,13 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
   const atomMap = new Map(drawing.atoms.map((a) => [a.id, a]));
   const xs = [
     ...drawing.atoms.map((a) => a.x),
-    ...drawing.notes.map((n) => n.x - (n.length ?? 60) * 0.6),
-    ...drawing.notes.map((n) => n.x + (n.length ?? 60) * 0.6),
+    ...drawing.notes.map((n) => n.x - Math.max(50, (n.radius ?? n.length ?? n.width ?? 70) * 0.85)),
+    ...drawing.notes.map((n) => n.x + Math.max(50, (n.radius ?? n.length ?? n.width ?? 70) * 0.85)),
   ];
   const ys = [
     ...drawing.atoms.map((a) => a.y),
-    ...drawing.notes.map((n) => n.y - 34),
-    ...drawing.notes.map((n) => n.y + 34),
+    ...drawing.notes.map((n) => n.y - Math.max(40, (n.radius ?? n.length ?? n.height ?? 60) * 0.65)),
+    ...drawing.notes.map((n) => n.y + Math.max(40, (n.radius ?? n.length ?? n.height ?? 60) * 0.65)),
   ];
   const pad = 38;
   const minX = (xs.length ? Math.min(...xs) : 0) - pad;
@@ -1588,14 +1598,103 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
       ops.push(`${tx(rx(half, 4))} ${ty(ry(half, 4))} m ${tx(rx(-half, 4))} ${ty(ry(-half, 4))} l ${tx(rx(-half + 8, 9))} ${ty(ry(-half + 8, 9))} l S`);
       if (note.topText) pushFormattedText(note.topText, rx(0, -16), ry(0, -16), fontSize * 0.82, nHex, 'center');
       if (note.bottomText) pushFormattedText(note.bottomText, rx(0, 18), ry(0, 18), fontSize * 0.82, nHex, 'center');
+    } else if (note.kind === 'retro') {
+      ops.push(`${tx(rx(half, -3))} ${ty(ry(half, -3))} m ${tx(rx(-half + 6, -3))} ${ty(ry(-half + 6, -3))} l S`);
+      ops.push(`${tx(rx(half, 3))} ${ty(ry(half, 3))} m ${tx(rx(-half + 6, 3))} ${ty(ry(-half + 6, 3))} l S`);
+      ops.push(`${tx(rx(-half + 10, -7))} ${ty(ry(-half + 10, -7))} m ${tx(rx(-half, 0))} ${ty(ry(-half, 0))} l ${tx(rx(-half + 10, 7))} ${ty(ry(-half + 10, 7))} l S`);
+    } else if (note.kind === 'arc_arrow' || note.kind === 'arc_inout') {
+      const isInOut = note.kind === 'arc_inout';
+      const R = isInOut ? Math.max(20, len * 0.52) : (note.radius ?? 115);
+      const S = isInOut ? 124 : Math.max(12, Math.min(320, note.sweepDeg ?? 75));
+      const fl = isInOut ? (note.flip ? 1 : -1) : (note.flip ? -1 : 1); // +1 = inward (+Y), -1 = outward (-Y)
+      const h = ((S / 2) * Math.PI) / 180;
+      const steps = 20;
+      let pathOp = '';
+      for (let i = 0; i <= steps; i += 1) {
+        const a = -h + (2 * h * i) / steps;
+        const lx = R * Math.sin(a);
+        const ly = R * (1 - Math.cos(a)) * fl;
+        pathOp += `${i === 0 ? '' : ' '}${tx(rx(lx, ly))} ${ty(ry(lx, ly))} ${i === 0 ? 'm' : 'l'}`;
+      }
+      ops.push(`${pathOp} S`);
+      const x2 = R * Math.sin(h), y2 = R * (1 - Math.cos(h)) * fl;
+      const tvx = Math.cos(h), tvy = Math.sin(h) * fl;
+      const nvx = -tvy, nvy = tvx;
+      ops.push(`${tx(rx(x2 - tvx * 9 - nvx * 5, y2 - tvy * 9 - nvy * 5))} ${ty(ry(x2 - tvx * 9 - nvx * 5, y2 - tvy * 9 - nvy * 5))} m ${tx(rx(x2, y2))} ${ty(ry(x2, y2))} l ${tx(rx(x2 - tvx * 9 + nvx * 5, y2 - tvy * 9 + nvy * 5))} ${ty(ry(x2 - tvx * 9 + nvx * 5, y2 - tvy * 9 + nvy * 5))} l S`);
+    } else if (note.kind === 'arc_converge') {
+      const fl = note.flip ? -1 : 1;
+      const x0 = -len * 0.82, y0 = -len * 0.56 * fl;
+      const c1x = -len * 0.58, c1y = -len * 0.08 * fl;
+      const c2x = -len * 0.22, c2y = 0;
+      const x2 = len * 0.34, y2 = 0;
+      ops.push(`${tx(rx(x0, y0))} ${ty(ry(x0, y0))} m ${tx(rx(c1x, c1y))} ${ty(ry(c1x, c1y))} ${tx(rx(c2x, c2y))} ${ty(ry(c2x, c2y))} ${tx(rx(x2, y2))} ${ty(ry(x2, y2))} c S`);
+      ops.push(`${tx(rx(x2 - 8, -5))} ${ty(ry(x2 - 8, -5))} m ${tx(rx(x2, 0))} ${ty(ry(x2, 0))} l ${tx(rx(x2 - 8, 5))} ${ty(ry(x2 - 8, 5))} l S`);
+    } else if (note.kind === 'curved' || note.kind === 'fishhook') {
+      const fl = note.flip ? -1 : 1;
+      const ch = Math.max(12, note.cy && note.cy >= 8 && note.cy <= 220 ? note.cy : Math.max(20, len * 0.48));
+      // Convert quadratic Q(0, -ch*fl) to cubic Bezier
+      const c1x = -half / 3, c1y = (-2 * ch * fl) / 3;
+      const c2x = half / 3, c2y = (-2 * ch * fl) / 3;
+      ops.push(`${tx(rx(-half, 0))} ${ty(ry(-half, 0))} m ${tx(rx(c1x, c1y))} ${ty(ry(c1x, c1y))} ${tx(rx(c2x, c2y))} ${ty(ry(c2x, c2y))} ${tx(rx(half, 0))} ${ty(ry(half, 0))} c S`);
+      const mag = Math.hypot(half, ch) || 1;
+      const tvx = half / mag, tvy = (ch * fl) / mag;
+      const nvx = tvy * fl, nvy = -tvx * fl;
+      if (note.kind === 'fishhook') {
+        ops.push(`${tx(rx(half, 0))} ${ty(ry(half, 0))} m ${tx(rx(half - tvx * 9.5 + nvx * 5.5, -tvy * 9.5 + nvy * 5.5))} ${ty(ry(half - tvx * 9.5 + nvx * 5.5, -tvy * 9.5 + nvy * 5.5))} l S`);
+      } else {
+        ops.push(`${tx(rx(half - tvx * 8.5 - nvx * 4.5, -tvy * 8.5 - nvy * 4.5))} ${ty(ry(half - tvx * 8.5 - nvx * 4.5, -tvy * 8.5 - nvy * 4.5))} m ${tx(rx(half, 0))} ${ty(ry(half, 0))} l ${tx(rx(half - tvx * 8.5 + nvx * 4.5, -tvy * 8.5 + nvy * 4.5))} ${ty(ry(half - tvx * 8.5 + nvx * 4.5, -tvy * 8.5 + nvy * 4.5))} l S`);
+      }
+    } else if (note.kind === 'bracket' || note.kind === 'polymer') {
+      const bw = note.kind === 'polymer' ? 27 : 20, bh = note.kind === 'polymer' ? 28 : 24, arm = 8;
+      ops.push(`${tx(rx(-bw + arm, -bh))} ${ty(ry(-bw + arm, -bh))} m ${tx(rx(-bw, -bh))} ${ty(ry(-bw, -bh))} l ${tx(rx(-bw, bh))} ${ty(ry(-bw, bh))} l ${tx(rx(-bw + arm, bh))} ${ty(ry(-bw + arm, bh))} l S`);
+      ops.push(`${tx(rx(bw - arm, -bh))} ${ty(ry(bw - arm, -bh))} m ${tx(rx(bw, -bh))} ${ty(ry(bw, -bh))} l ${tx(rx(bw, bh))} ${ty(ry(bw, bh))} l ${tx(rx(bw - arm, bh))} ${ty(ry(bw - arm, bh))} l S`);
+      if (note.kind === 'polymer') pushFormattedText(note.subscript ?? 'n', rx(bw + 6, bh - 2), ry(bw + 6, bh - 2), subFontSize, nHex, 'left');
+    } else if (note.kind === 'lone_pair' || note.kind === 'radical') {
+      const dotR = 2.4 * scale;
+      const drawDot = (lx: number, ly: number) => {
+        const cx = (rx(lx, ly) - minX) * scale, cy = H - (ry(lx, ly) - minY) * scale, k = dotR * 0.5523;
+        ops.push(`${(cx + dotR).toFixed(2)} ${cy.toFixed(2)} m ${(cx + dotR).toFixed(2)} ${(cy + k).toFixed(2)} ${(cx + k).toFixed(2)} ${(cy + dotR).toFixed(2)} ${cx.toFixed(2)} ${(cy + dotR).toFixed(2)} c ${(cx - k).toFixed(2)} ${(cy + dotR).toFixed(2)} ${(cx - dotR).toFixed(2)} ${(cy + k).toFixed(2)} ${(cx - dotR).toFixed(2)} ${cy.toFixed(2)} c ${(cx - dotR).toFixed(2)} ${(cy - k).toFixed(2)} ${(cx - k).toFixed(2)} ${(cy - dotR).toFixed(2)} ${cx.toFixed(2)} ${(cy - dotR).toFixed(2)} c ${(cx + k).toFixed(2)} ${(cy - dotR).toFixed(2)} ${(cx + dotR).toFixed(2)} ${(cy - k).toFixed(2)} ${(cx + dotR).toFixed(2)} ${cy.toFixed(2)} c f`);
+      };
+      if (note.kind === 'radical') drawDot(0, 0);
+      else { const sp = Math.max(3, (note.size ?? 10) * 0.5); drawDot(-sp, 0); drawDot(sp, 0); }
+    } else if (note.kind.startsWith('orbital_')) {
+      const os = note.size ?? 28;
+      const drawPdfLobe = (degOff: number, lr: number) => {
+        const a = rad + (degOff * Math.PI) / 180;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const lrx = (lx: number, ly: number) => note.x + lx * ca - ly * sa;
+        const lry = (lx: number, ly: number) => note.y + lx * sa + ly * ca;
+        const w = lr * 0.56;
+        ops.push(`${tx(lrx(0, 0))} ${ty(lry(0, 0))} m ${tx(lrx(-w, -lr * 0.44))} ${ty(lry(-w, -lr * 0.44))} ${tx(lrx(-w, -lr))} ${ty(lry(-w, -lr))} ${tx(lrx(0, -lr))} ${ty(lry(0, -lr))} c ${tx(lrx(w, -lr))} ${ty(lry(w, -lr))} ${tx(lrx(w, -lr * 0.44))} ${ty(lry(w, -lr * 0.44))} ${tx(lrx(0, 0))} ${ty(lry(0, 0))} c S`);
+      };
+      if (note.kind === 'orbital_s' || note.kind === 'orbital_s_empty') {
+        const sr = os * 0.65 * scale, cx = (note.x - minX) * scale, cy = H - (note.y - minY) * scale, k = sr * 0.5523;
+        ops.push(`${(cx + sr).toFixed(2)} ${cy.toFixed(2)} m ${(cx + sr).toFixed(2)} ${(cy + k).toFixed(2)} ${(cx + k).toFixed(2)} ${(cy + sr).toFixed(2)} ${cx.toFixed(2)} ${(cy + sr).toFixed(2)} c ${(cx - k).toFixed(2)} ${(cy + sr).toFixed(2)} ${(cx - sr).toFixed(2)} ${(cy + k).toFixed(2)} ${(cx - sr).toFixed(2)} ${cy.toFixed(2)} c ${(cx - sr).toFixed(2)} ${(cy - k).toFixed(2)} ${(cx - k).toFixed(2)} ${(cy - sr).toFixed(2)} ${cx.toFixed(2)} ${(cy - sr).toFixed(2)} c ${(cx + k).toFixed(2)} ${(cy - sr).toFixed(2)} ${(cx + sr).toFixed(2)} ${(cy - k).toFixed(2)} ${(cx + sr).toFixed(2)} ${cy.toFixed(2)} c S`);
+      } else if (note.kind === 'orbital_p' || note.kind === 'orbital_p_shaded' || note.kind === 'orbital_p_empty') {
+        drawPdfLobe(0, os); drawPdfLobe(180, os);
+      } else if (note.kind === 'orbital_sp3' || note.kind === 'orbital_sp3_inv') {
+        drawPdfLobe(0, os * 1.05); drawPdfLobe(180, os * 0.38);
+      } else if (note.kind === 'orbital_dx2y2') {
+        [0, 90, 180, 270].forEach((d) => drawPdfLobe(d, os));
+      } else if (note.kind === 'orbital_dxy') {
+        [45, 135, 225, 315].forEach((d) => drawPdfLobe(d, os));
+      } else if (note.kind === 'orbital_fxyz') {
+        [0, 60, 120, 180, 240, 300].forEach((d) => drawPdfLobe(d, os * 0.96));
+      } else {
+        drawPdfLobe(0, os);
+      }
+    } else if (note.kind === 'newman_circle') {
+      const nr = (note.size ?? 24) * scale, cx = (note.x - minX) * scale, cy = H - (note.y - minY) * scale, k = nr * 0.5523;
+      ops.push(`${(cx + nr).toFixed(2)} ${cy.toFixed(2)} m ${(cx + nr).toFixed(2)} ${(cy + k).toFixed(2)} ${(cx + k).toFixed(2)} ${(cy + nr).toFixed(2)} ${cx.toFixed(2)} ${(cy + nr).toFixed(2)} c ${(cx - k).toFixed(2)} ${(cy + nr).toFixed(2)} ${(cx - nr).toFixed(2)} ${(cy + k).toFixed(2)} ${(cx - nr).toFixed(2)} ${cy.toFixed(2)} c ${(cx - nr).toFixed(2)} ${(cy - k).toFixed(2)} ${(cx - k).toFixed(2)} ${(cy - nr).toFixed(2)} ${cx.toFixed(2)} ${(cy - nr).toFixed(2)} c ${(cx + k).toFixed(2)} ${(cy - nr).toFixed(2)} ${(cx + nr).toFixed(2)} ${(cy - k).toFixed(2)} ${(cx + nr).toFixed(2)} ${cy.toFixed(2)} c S`);
     } else if (note.kind === 'energy_level') {
       ops.push(`${(style.bondWidth * scale * 1.8).toFixed(2)} w ${tx(note.x - 32)} ${ty(note.y)} m ${tx(note.x + 32)} ${ty(note.y)} l S`);
       if (note.text) pushFormattedText(note.text, note.x + 42, note.y, fontSize * 0.85, nHex, 'left');
     } else if (note.kind === 'plus') {
       ops.push(`${tx(note.x - 8)} ${ty(note.y)} m ${tx(note.x + 8)} ${ty(note.y)} l S`);
       ops.push(`${tx(note.x)} ${ty(note.y - 8)} m ${tx(note.x)} ${ty(note.y + 8)} l S`);
-    } else if (note.kind === 'text' && note.text) {
-      pushFormattedText(note.text, note.x, note.y, (note.fontSize ?? style.labelSize * 0.92) * scale, nHex, 'left');
+    } else if ((note.kind === 'text' || note.kind === 'latex') && note.text) {
+      const pdfAlign = note.textAlign === 'middle' ? 'center' : note.textAlign === 'end' ? 'right' : 'left';
+      pushFormattedText(note.text, note.x, note.y, (note.fontSize ?? style.labelSize * 0.92) * scale, nHex, pdfAlign);
     }
   }
 
@@ -1624,6 +1723,19 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
   return new TextEncoder().encode(pdf);
 }
 
+export type NmrShieldingEntry = {
+  atomIndex: number;
+  element: string;
+  isotropic: number;
+  anisotropy?: number;
+};
+
+export type VibrationalModeEntry = {
+  freq: number;
+  intensity: number;
+  displacements?: Array<[number, number, number]>;
+};
+
 export type CompChemOutputAnalysis = {
   program: 'Gaussian' | 'ORCA' | 'CompChem';
   converged?: boolean;
@@ -1632,14 +1744,22 @@ export type CompChemOutputAnalysis = {
   gibbsHartree?: number;
   homoLumoGapEv?: number;
   imaginaryCount: number;
-  frequencies: Array<{ freq: number; intensity: number }>;
+  atoms3D?: Atom3D[];
+  frequencies: VibrationalModeEntry[];
   tddftStates: Array<{ label: string; energyEv: number; nm: number; osc: number }>;
+  nmrShieldings: NmrShieldingEntry[];
 };
 
 export function parseCompChemOutputAnalysis(content: string): CompChemOutputAnalysis {
   const isOrca = /\* O   R   C   A \*|ORCA TERMINATED NORMALLY|FINAL SINGLE POINT ENERGY/i.test(content);
   const isGaussian = /Gaussian,\s*Inc|SCF Done:|Normal termination of Gaussian/i.test(content);
   const program: CompChemOutputAnalysis['program'] = isOrca ? 'ORCA' : isGaussian ? 'Gaussian' : 'CompChem';
+
+  let atoms3D: Atom3D[] | undefined;
+  try {
+    const parsed3d = parseCompChemOutputTo3D(content);
+    if (parsed3d.length > 0) atoms3D = parsed3d;
+  } catch { /* optional 3D geometry */ }
 
   let converged: boolean | undefined;
   if (/Normal termination of Gaussian|ORCA TERMINATED NORMALLY/i.test(content)) converged = true;
@@ -1679,40 +1799,112 @@ export function parseCompChemOutputAnalysis(content: string): CompChemOutputAnal
     }
   }
 
-  // Frequencies + IR intensities
-  const frequencies: Array<{ freq: number; intensity: number }> = [];
+  // Frequencies + IR intensities + 3D normal-mode displacement vectors
+  const frequencies: VibrationalModeEntry[] = [];
   if (isGaussian) {
     const lines = content.split(/\r?\n/);
     for (let i = 0; i < lines.length; i += 1) {
       if (/^\s*Frequencies --/.test(lines[i])) {
         const fs = lines[i].replace(/^\s*Frequencies --/, '').trim().split(/\s+/).map(Number).filter(Number.isFinite);
         let ints: number[] = [];
-        for (let k = i + 1; k < Math.min(lines.length, i + 6); k += 1) {
+        let atomHeaderRow = -1;
+        for (let k = i + 1; k < Math.min(lines.length, i + 10); k += 1) {
           if (/^\s*IR Inten\s+--/.test(lines[k])) {
             ints = lines[k].replace(/^\s*IR Inten\s+--/, '').trim().split(/\s+/).map(Number).filter(Number.isFinite);
+          } else if (/^\s*Atom\s+AN\s+X\s+Y\s+Z/.test(lines[k])) {
+            atomHeaderRow = k;
             break;
           }
         }
-        fs.forEach((f, idx) => frequencies.push({ freq: f, intensity: ints[idx] ?? 10 }));
+        const dispPerCol: Array<Array<[number, number, number]>> = fs.map(() => []);
+        if (atomHeaderRow !== -1) {
+          let r = atomHeaderRow + 1;
+          while (r < lines.length) {
+            const parts = lines[r].trim().split(/\s+/);
+            if (parts.length < 2 + fs.length * 3 || !/^\d+$/.test(parts[0]) || !/^\d+$/.test(parts[1])) break;
+            for (let c = 0; c < fs.length; c += 1) {
+              const dx = Number(parts[2 + c * 3]);
+              const dy = Number(parts[3 + c * 3]);
+              const dz = Number(parts[4 + c * 3]);
+              if (Number.isFinite(dx) && Number.isFinite(dy) && Number.isFinite(dz)) {
+                dispPerCol[c].push([dx, dy, dz]);
+              }
+            }
+            r += 1;
+          }
+        }
+        fs.forEach((f, idx) =>
+          frequencies.push({
+            freq: f,
+            intensity: ints[idx] ?? 10,
+            ...(dispPerCol[idx]?.length ? { displacements: dispPerCol[idx] } : {}),
+          }),
+        );
       }
     }
   } else if (isOrca) {
-    const irBlock = content.match(/IR SPECTRUM[\s\S]*?-+\s*\n([\s\S]*?)(?:\n\s*\n|The first frequency)/);
-    if (irBlock) {
-      for (const line of irBlock[1].split(/\r?\n/)) {
-        const m = line.match(/^\s*\d+:\s+(-?\d+\.\d+)\s+\d+\.\d+\s+(\d+\.\d+)/);
-        if (m) frequencies.push({ freq: Number(m[1]), intensity: Number(m[2]) });
-      }
-    }
-    if (!frequencies.length) {
-      const vibBlock = content.match(/VIBRATIONAL FREQUENCIES[\s\S]*?-+\s*\n([\s\S]*?)\n\s*\n/);
-      if (vibBlock) {
-        for (const line of vibBlock[1].split(/\r?\n/)) {
-          const m = line.match(/^\s*\d+:\s+(-?\d+\.\d+)\s+cm\*\*-1/);
-          if (m && Math.abs(Number(m[1])) > 0.5) frequencies.push({ freq: Number(m[1]), intensity: 10 });
+    // Parse all vibrational frequencies (including imaginary modes < 0 which ORCA omits from IR SPECTRUM)
+    const allOrcaModes: Array<{ modeIdx: number; freq: number; intensity: number; displacements?: Array<[number, number, number]> }> = [];
+    const vibBlock = content.match(/VIBRATIONAL FREQUENCIES[\s\S]*?-+\s*\n([\s\S]*?)\n\s*\n/);
+    if (vibBlock) {
+      for (const line of vibBlock[1].split(/\r?\n/)) {
+        const m = line.match(/^\s*(\d+):\s+(-?\d+\.\d+)\s+cm\*\*-1/);
+        if (m) {
+          const idx = Number(m[1]);
+          const fq = Number(m[2]);
+          if (Math.abs(fq) > 0.5) allOrcaModes.push({ modeIdx: idx, freq: fq, intensity: fq < 0 ? 0 : 8 });
         }
       }
     }
+    const irBlock = content.match(/IR SPECTRUM[\s\S]*?-+\s*\n([\s\S]*?)(?:\n\s*\n|The first frequency)/);
+    if (irBlock) {
+      for (const line of irBlock[1].split(/\r?\n/)) {
+        // ORCA 5/6 IR SPECTRUM lines: "  6:   412.34   0.00123   24.56  ..."
+        const m = line.match(/^\s*(\d+):\s+(-?\d+\.\d+)\s+(?:\d+\.\d+\s+)?(\d+\.\d+)/);
+        if (m) {
+          const mIdx = Number(m[1]);
+          const fq = Number(m[2]);
+          const inten = Number(m[3]);
+          const existing = allOrcaModes.find((x) => x.modeIdx === mIdx || Math.abs(x.freq - fq) < 0.15);
+          if (existing) existing.intensity = inten;
+          else allOrcaModes.push({ modeIdx: mIdx, freq: fq, intensity: inten });
+        }
+      }
+    }
+    // Parse ORCA NORMAL MODES matrix if present
+    const nmMatch = content.match(/NORMAL MODES[\s\S]*?these modes are the cartesian displacements[\s\S]*?\n\s*\n([\s\S]*?)\n\s*\n(?:-|[A-Z])/i);
+    if (nmMatch && atoms3D && atoms3D.length > 0) {
+      const nAtoms = atoms3D.length;
+      const modeCols = new Map<number, number[]>();
+      const nmLines = nmMatch[1].split(/\r?\n/);
+      let curColIds: number[] = [];
+      for (const raw of nmLines) {
+        const trim = raw.trim();
+        if (!trim) continue;
+        const toks = trim.split(/\s+/);
+        if (toks.every((t) => /^\d+$/.test(t))) {
+          curColIds = toks.map(Number);
+          curColIds.forEach((cid) => { if (!modeCols.has(cid)) modeCols.set(cid, []); });
+        } else if (curColIds.length > 0 && /^\d+$/.test(toks[0]) && toks.length >= 1 + curColIds.length) {
+          const rowIdx = Number(toks[0]);
+          for (let c = 0; c < curColIds.length; c += 1) {
+            const arr = modeCols.get(curColIds[c]);
+            if (arr) arr[rowIdx] = Number(toks[1 + c]);
+          }
+        }
+      }
+      for (const m of allOrcaModes) {
+        const flat = modeCols.get(m.modeIdx);
+        if (flat && flat.length >= nAtoms * 3) {
+          const vecs: Array<[number, number, number]> = [];
+          for (let a = 0; a < nAtoms; a += 1) {
+            vecs.push([flat[a * 3] ?? 0, flat[a * 3 + 1] ?? 0, flat[a * 3 + 2] ?? 0]);
+          }
+          m.displacements = vecs;
+        }
+      }
+    }
+    allOrcaModes.forEach((m) => frequencies.push({ freq: m.freq, intensity: m.intensity, displacements: m.displacements }));
   }
   const imaginaryCount = frequencies.filter((f) => f.freq < -5).length;
 
@@ -1731,16 +1923,42 @@ export function parseCompChemOutputAnalysis(content: string): CompChemOutputAnal
     const absBlock = content.match(/ABSORPTION SPECTRUM VIA TRANSITION ELECTRIC DIPOLE MOMENTS[\s\S]*?-+\s*\n([\s\S]*?)\n\s*\n/);
     if (absBlock) {
       for (const line of absBlock[1].split(/\r?\n/)) {
-        // ORCA 5/6 formats: state  energy(cm-1)  wavelength(nm)  fosc ... OR state energy(eV) ...
         const m = line.match(/^\s*(\d+(?:-\d+[A-Z])?)\s+(\d+\.\d+)\s+(\d+\.\d+)\s+(\d+\.\d+)/);
         if (m) {
           const v1 = Number(m[2]);
           const v2 = Number(m[3]);
           const osc = Number(m[4]);
-          // v1 > 100 => cm-1 & v2 = nm; else v1 = eV & v2 = nm
           const nm = v1 > 100 ? v2 : v2 > 50 ? v2 : 1239.8419 / Math.max(0.01, v1);
           const energyEv = 1239.8419 / Math.max(1, nm);
           tddftStates.push({ label: `S${tddftStates.length + 1}`, energyEv, nm, osc });
+        }
+      }
+    }
+  }
+
+  // GIAO NMR Isotropic Chemical Shieldings (Gaussian & ORCA)
+  const nmrShieldings: NmrShieldingEntry[] = [];
+  if (isGaussian) {
+    for (const m of content.matchAll(/^\s*(\d+)\s+([A-Z][a-z]?)\s+Isotropic\s*=\s*(-?\d+\.\d+)(?:\s+Anisotropy\s*=\s*(-?\d+\.\d+))?/gm)) {
+      nmrShieldings.push({
+        atomIndex: Number(m[1]),
+        element: m[2],
+        isotropic: Number(m[3]),
+        ...(m[4] !== undefined ? { anisotropy: Number(m[4]) } : {}),
+      });
+    }
+  } else if (isOrca) {
+    const nmrBlock = content.match(/CHEMICAL SHIELDING SUMMARY \(ppm\)[\s\S]*?-+\s*\n([\s\S]*?)(?:\n\s*\n|$)/i);
+    if (nmrBlock) {
+      for (const line of nmrBlock[1].split(/\r?\n/)) {
+        const m = line.match(/^\s*(\d+)\s+([A-Z][a-z]?)\s+(-?\d+\.\d+)(?:\s+(-?\d+\.\d+))?/);
+        if (m) {
+          nmrShieldings.push({
+            atomIndex: Number(m[1]) + 1,
+            element: m[2],
+            isotropic: Number(m[3]),
+            ...(m[4] !== undefined ? { anisotropy: Number(m[4]) } : {}),
+          });
         }
       }
     }
@@ -1754,8 +1972,10 @@ export function parseCompChemOutputAnalysis(content: string): CompChemOutputAnal
     gibbsHartree,
     homoLumoGapEv,
     imaginaryCount,
+    atoms3D,
     frequencies,
     tddftStates,
+    nmrShieldings,
   };
 }
 

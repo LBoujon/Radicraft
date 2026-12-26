@@ -17,6 +17,11 @@
 .shortcut-key-btn.recording{border-color:#5d6ee5;background:#5d6ee5;color:#fff;box-shadow:0 0 0 3px #5d6ee533}
 .shortcut-clear-btn{width:22px;height:25px;border:1px solid var(--line);border-radius:5px;background:transparent;color:var(--muted);display:grid;place-items:center;font-size:13px;line-height:1}
 .shortcut-clear-btn:hover{color:#e11d48;border-color:#e11d4855}
+.canvas-context-menu{position:absolute;z-index:30;min-width:205px;padding:5px;border:1px solid var(--line);border-radius:9px;background:var(--side);box-shadow:0 12px 32px rgba(15,23,42,.22);display:grid;gap:2px}
+.canvas-context-menu button{height:29px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:var(--ink);font-size:11.5px;font-weight:500;text-align:left;display:flex;align-items:center;gap:7px;white-space:nowrap}
+.canvas-context-menu button:hover{background:var(--soft);color:#5d6ee5}
+.canvas-context-menu button.ctx-danger:hover{background:rgba(225,29,72,.1);color:#e11d48}
+.canvas-context-menu .ctx-sep{height:1px;background:var(--line);margin:3px 4px}
 .doc-tab{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border:1px solid var(--line);border-radius:6px;background:var(--soft);color:var(--muted);font-size:10px;font-weight:600;white-space:nowrap}
 .doc-tab.active{background:var(--paper);color:var(--ink);border-color:#c6cdfc}
 .doc-tab .tab-x{font-size:12px;line-height:1;opacity:.6;padding:0 1px}

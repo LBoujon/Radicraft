@@ -133,10 +133,10 @@ export function QuickImportModal({ lang = 'es', offlineMode = false, hasExisting
         )}
 
         <label className="file-drop">
-          {bi(lang, 'Abrir archivo (.mol, .sdf multi-mol, .cdxml, .xyz, .cif, .pdb, .log/.out Gaussian/ORCA, .json)', 'Open file (.mol, multi-mol .sdf, .cdxml, .xyz, .cif, .pdb, Gaussian/ORCA .log/.out, .json)')}
+          {bi(lang, 'Abrir archivo (.mol, .sdf, .cdxml, .xyz, .cif, .pdb, .log/.out, .cube, .json)', 'Open file (.mol, .sdf, .cdxml, .xyz, .cif, .pdb, .log/.out, .cube, .json)')}
           <input
             type="file"
-            accept=".mol,.sdf,.cdxml,.xyz,.cif,.pdb,.log,.out,.com,.gjf,.inp,.json"
+            accept=".mol,.sdf,.cdxml,.xyz,.cif,.pdb,.log,.out,.com,.gjf,.inp,.cube,.cub,.json"
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) void onImportFile(f, mode);
