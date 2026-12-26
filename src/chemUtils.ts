@@ -1,4 +1,5 @@
 import * as OCL from 'openchemlib';
+import { getCustomMacroTemplate } from './macroTemplates';
 
 export type Atom = {
   id: string;
@@ -360,6 +361,8 @@ export type RingLibraryItem = {
   name: string;
   category:
     | 'Aromáticos / PAH'
+    | 'Fullerenos y Nanocarbono'
+    | 'Macromoléculas y Supramolecular'
     | 'Heterociclos'
     | 'Fusionados'
     | 'Azúcares y Ciclos'
@@ -385,6 +388,32 @@ export const RING_LIBRARY: RingLibraryItem[] = [
   { name: 'E-Estilbeno', category: 'Aromáticos / PAH', smiles: 'c1ccc(/C=C/c2ccccc2)cc1' },
   { name: 'Z-Estilbeno', category: 'Aromáticos / PAH', smiles: 'c1ccc(/C=C\\c2ccccc2)cc1' },
   { name: 'BODIPY', category: 'Aromáticos / PAH', smiles: 'F[B-]1(F)n2cccc2c(c3ccc[n+]13)' },
+  // Fullerenos, Nanocarbono y Jaulas 3D
+  { name: 'Fullereno C₆₀', category: 'Fullerenos y Nanocarbono', smiles: 'custom:c60', meta: 'Ih · 60 C · 90 enlaces' },
+  { name: 'Fullereno C₇₀', category: 'Fullerenos y Nanocarbono', smiles: 'custom:c70', meta: 'D5h · 70 C · 105 enlaces' },
+  { name: 'Nanotubo SWCNT (5,5)', category: 'Fullerenos y Nanocarbono', smiles: 'custom:swcnt55', meta: 'Armchair · C₆₀H₂₀' },
+  { name: 'Coranuleno (C₂₀H₁₀)', category: 'Fullerenos y Nanocarbono', smiles: 'custom:corannulene', meta: 'Buckybowl · C₅v' },
+  { name: 'Coroneno (C₂₄H₁₂)', category: 'Fullerenos y Nanocarbono', smiles: 'c1cc2ccc3ccc4ccc5ccc6ccc1c7c2c3c4c5c67', meta: 'D₆h · 7 anillos' },
+  { name: 'Hexabenzocoroneno (HBC)', category: 'Fullerenos y Nanocarbono', smiles: 'custom:hbc', meta: 'C₄₂H₁₈ · Nanografeno' },
+  { name: 'Nano-grafeno (C₅₄H₁₈)', category: 'Fullerenos y Nanocarbono', smiles: 'custom:circumcoronene', meta: 'Circumcoroneno · 19 anillos' },
+  { name: 'Cubano (C₈H₈)', category: 'Fullerenos y Nanocarbono', smiles: 'custom:cubane', meta: 'Oh · Jaula' },
+  { name: 'Dodecaedrano (C₂₀H₂₀)', category: 'Fullerenos y Nanocarbono', smiles: 'custom:dodecahedrane', meta: 'Ih · Jaula' },
+  { name: 'Tripticeno (C₂₀H₁₄)', category: 'Fullerenos y Nanocarbono', smiles: 'c1ccc2c(c1)C3c4ccccc4C2c5ccccc35', meta: 'D₃h · 3 hojas' },
+  // Macromoléculas, Macrociclos y Supramolecular
+  { name: 'Porfirina', category: 'Macromoléculas y Supramolecular', smiles: 'c1cc2cc3ccc(cc4ccc(cc5ccc(cc1[nH]2)n5)[nH]4)n3', meta: 'C₂₀H₁₄N₄' },
+  { name: 'Ftalocianina', category: 'Macromoléculas y Supramolecular', smiles: 'c1ccc2c(c1)c3nc4c5ccccc5c([nH]4)nc6c7ccccc7c(n6)nc8c9ccccc9c([nH]8)nc2n3', meta: 'C₃₂H₁₈N₈' },
+  { name: 'Corrol', category: 'Macromoléculas y Supramolecular', smiles: 'c1cc2cc3ccc(cc4ccc(c5ccc(c1[nH]2)[nH]5)n4)[nH]3', meta: 'Macrociclo N₄' },
+  { name: '18-Corona-6', category: 'Macromoléculas y Supramolecular', smiles: 'C1COCCOCCOCCOCCOCCO1', meta: 'K⁺ host · C₁₂H₂₄O₆' },
+  { name: '15-Corona-5', category: 'Macromoléculas y Supramolecular', smiles: 'C1COCCOCCOCCOCCO1', meta: 'Na⁺ host · C₁₀H₂₀O₅' },
+  { name: '12-Corona-4', category: 'Macromoléculas y Supramolecular', smiles: 'C1COCCOCCOCCO1', meta: 'Li⁺ host · C₈H₁₆O₄' },
+  { name: 'Cicleno (Cyclen)', category: 'Macromoléculas y Supramolecular', smiles: 'C1CNCCNCCNCCN1', meta: 'C₈H₂₀N₄ · Quelante' },
+  { name: '[2.2.2]Criptando', category: 'Macromoléculas y Supramolecular', smiles: 'C1COCCOCCN2CCOCCOCCN1CCOCCOCC2', meta: 'C₁₈H₃₆N₂O₆' },
+  { name: 'Calix[4]areno', category: 'Macromoléculas y Supramolecular', smiles: 'Oc1c2Cc3cccc(c3O)Cc4cccc(c4O)Cc5cccc(c5O)Cc1ccc2', meta: 'C₂₈H₂₄O₄ · Host' },
+  { name: 'Pillar[5]areno', category: 'Macromoléculas y Supramolecular', smiles: 'COc1cc2Cc3cc(OC)c(cc3OC)Cc4cc(OC)c(cc4OC)Cc5cc(OC)c(cc5OC)Cc6cc(OC)c(cc6OC)Cc1cc2OC', meta: 'C₄₅H₅₀O₁₀' },
+  { name: 'β-Ciclodextrina', category: 'Macromoléculas y Supramolecular', smiles: 'OC[C@H]1O[C@H]2O[C@H]3[C@@H](O)[C@H](O)[C@@H](O[C@H]4[C@@H](O)[C@H](O)[C@@H](O[C@H]5[C@@H](O)[C@H](O)[C@@H](O[C@H]6[C@@H](O)[C@H](O)[C@@H](O[C@H]7[C@@H](O)[C@H](O)[C@@H](O[C@H]8[C@@H](O)[C@H](O)[C@@H](O[C@H]1[C@@H](O)[C@H]2O)O[C@@H]8CO)O[C@@H]7CO)O[C@@H]6CO)O[C@@H]5CO)O[C@@H]4CO)O[C@@H]3CO', meta: '7 glucosas · C₄₂H₇₀O₃₅' },
+  { name: '[2.2]Paraciclofano', category: 'Macromoléculas y Supramolecular', smiles: 'C1Cc2ccc(CCc3ccc1cc3)cc2', meta: 'C₁₆H₁₆' },
+  { name: 'Diimida de perileno (PDI)', category: 'Macromoléculas y Supramolecular', smiles: 'O=C1NC(=O)c2ccc3c4ccc5c6c(ccc(c7ccc1c2c73)c64)C(=O)NC5=O', meta: 'C₂₄H₁₀N₂O₄ · Fotofísica' },
+  { name: 'Dendrímero PAMAM (G0)', category: 'Macromoléculas y Supramolecular', smiles: 'N(CCC(=O)NCCN)(CCC(=O)NCCN)CCN(CCC(=O)NCCN)CCC(=O)NCCN', meta: 'C₂₂H₄₈N₁₀O₄' },
   // Heterociclos 5/6
   { name: 'Piridina', category: 'Heterociclos', smiles: 'c1ccncc1' },
   { name: 'Pirimidina', category: 'Heterociclos', smiles: 'c1cncnc1' },
@@ -528,6 +557,12 @@ export function buildTemplateFromSmiles(
 ): { atoms: Atom[]; bonds: Bond[] } | null {
   try {
     let cached = smilesTemplateCache.get(smiles);
+    if (!cached && smiles.startsWith('custom:')) {
+      const custom = getCustomMacroTemplate(smiles);
+      if (!custom) return null;
+      cached = custom;
+      smilesTemplateCache.set(smiles, cached);
+    }
     if (!cached) {
       const mol = OCL.Molecule.fromSmiles(smiles) as unknown as OclMolLike & { ensureHelperArrays?: (n: number) => void; getBondType?: (b: number) => number };
       mol.inventCoordinates({ keepHydrogens: false, seed: 1 });
