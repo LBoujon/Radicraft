@@ -3274,21 +3274,51 @@ export default function App() {
     });
     try {
       const remapped = new Map<string, { x: number; y: number }>();
+      const remappedStereo = new Map<string, { a: string; b: string; kind: string }>();
+      const cUp = readMember(OCL.Molecule, 'cBondTypeUp');
+      const cDown = readMember(OCL.Molecule, 'cBondTypeDown');
+      const cCross = readMember(OCL.Molecule, 'cBondTypeCross');
       components.forEach(({ atoms: component, originals }) => {
         const componentIds = new Set(component.map((atom) => atom.id));
         const componentBonds = workBonds.filter((bond) => componentIds.has(bond.a) && componentIds.has(bond.b));
         const molecule = OCL.Molecule.fromMolfile(molfileOf({ atoms: component, bonds: componentBonds, notes: [] }, true));
         readCall(molecule, 'inventCoordinates', [{ keepHydrogens: true, seed: 1 }]);
+        readCall(molecule, 'ensureHelperArrays', [7]);
         const count = readCall(molecule, 'getAllAtoms');
         if (typeof count !== 'number' || count !== component.length) throw new Error('OpenChemLib no pudo recalcular los átomos.');
         // Map coordinates back using V2000 atomMapNo so OCL atom reordering (e.g. explicit H) never swaps atoms
         const cleanById = new Map<string, { id: string; x: number; y: number }>();
+        const oclIdxToId = new Map<number, string>();
         for (let i = 0; i < count; i += 1) {
           const x = readCall(molecule, 'getAtomX', [i]), y = readCall(molecule, 'getAtomY', [i]);
           const mapNo = readCall(molecule, 'getAtomMapNo', [i]);
           if (typeof x !== 'number' || typeof y !== 'number') throw new Error('Coordenadas 2D no disponibles.');
           const origAtom = (typeof mapNo === 'number' && mapNo >= 1 && mapNo <= component.length) ? component[mapNo - 1] : component[i];
           cleanById.set(origAtom.id, { id: origAtom.id, x, y });
+          oclIdxToId.set(i, origAtom.id);
+        }
+        // Sync recomputed 2D stereo wedges/hashes & bond direction with the newly invented 2D coordinates
+        const bCount = readCall(molecule, 'getAllBonds');
+        if (typeof bCount === 'number') {
+          const bondByPair = new Map<string, Bond>();
+          componentBonds.forEach((b) => bondByPair.set([b.a, b.b].sort().join(':'), b));
+          for (let i = 0; i < bCount; i += 1) {
+            const aIdx = readCall(molecule, 'getBondAtom', [0, i]);
+            const bIdx = readCall(molecule, 'getBondAtom', [1, i]);
+            if (typeof aIdx !== 'number' || typeof bIdx !== 'number') continue;
+            const idA = oclIdxToId.get(aIdx), idB = oclIdxToId.get(bIdx);
+            if (!idA || !idB) continue;
+            const origBond = bondByPair.get([idA, idB].sort().join(':'));
+            if (!origBond) continue;
+            if (origBond.kind === 'dative' || origBond.kind === 'hbond') continue;
+            const bType = readCall(molecule, 'getBondType', [i]);
+            if (bType === cUp) remappedStereo.set(origBond.id, { a: idA, b: idB, kind: 'wedge' });
+            else if (bType === cDown) remappedStereo.set(origBond.id, { a: idA, b: idB, kind: 'hash' });
+            else if (bType === cCross) remappedStereo.set(origBond.id, { a: idA, b: idB, kind: 'wavy' });
+            else if (origBond.kind === 'wedge' || origBond.kind === 'hash' || origBond.kind === 'wavy') {
+              remappedStereo.set(origBond.id, { a: idA, b: idB, kind: 'single' });
+            }
+          }
         }
         const points = component.map((atom) => cleanById.get(atom.id)!);
         const originalCenter = component.reduce((center, atom) => {
@@ -3307,7 +3337,7 @@ export default function App() {
           const original = originals.get(atom.id)!;
           const pX = original.x - originalCenter.x, pY = original.y - originalCenter.y;
           const qX = (points[i].x - cleanCenter.x) * scale;
-          const qY = -(points[i].y - cleanCenter.y) * scale;
+          const qY = (points[i].y - cleanCenter.y) * scale;
           cross += qX * pY - qY * pX;
           dot += qX * pX + qY * pY;
         });
@@ -3315,7 +3345,7 @@ export default function App() {
         const cos = Math.cos(rotation), sin = Math.sin(rotation);
         component.forEach((atom, i) => {
           const qX = (points[i].x - cleanCenter.x) * scale;
-          const qY = -(points[i].y - cleanCenter.y) * scale;
+          const qY = (points[i].y - cleanCenter.y) * scale;
           remapped.set(atom.id, {
             x: qX * cos - qY * sin + originalCenter.x,
             y: qX * sin + qY * cos + originalCenter.y,
@@ -3324,7 +3354,8 @@ export default function App() {
       });
 
       const nextAtoms = drawing.atoms.map((atom) => remapped.has(atom.id) ? { ...atom, ...remapped.get(atom.id)! } : atom);
-      commit(kekulizeAromatic({ ...drawing, atoms: nextAtoms }));
+      const nextBonds = drawing.bonds.map((bond) => remappedStereo.has(bond.id) ? { ...bond, ...remappedStereo.get(bond.id)! } : bond);
+      commit(kekulizeAromatic({ ...drawing, atoms: nextAtoms, bonds: nextBonds }));
       setNotice(selectedSet.size ? 'Fragmento optimizado con OpenChemLib' : 'Estructura optimizada con OpenChemLib');
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'OpenChemLib no pudo optimizar la estructura.');
