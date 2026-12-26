@@ -1,11 +1,22 @@
-import { useMemo, useState } from 'react';
-import { Atom3D, COVALENT_RADII, calcDefaultMultiplicity } from './chemUtils';
+import { useEffect, useMemo, useState } from 'react';
+import { Atom3D, calcDefaultMultiplicity } from './chemUtils';
+import {
+  BASIS_SETS,
+  type Engine,
+  type FragmentChargeMult,
+  type JobType,
+  METHOD_GROUPS,
+  NO_DISP_METHODS,
+  ORCA_ONLY_METHODS,
+  SOLVENTS,
+  type SolventModel,
+  type SpinStates,
+  buildCompChemInput,
+  buildDefaultFragmentStates,
+  detect3DFragments,
+  isMethodSupportedByEngine,
+} from './compChemBuilder';
 import { type AppLang, bi } from './i18n';
-
-type Engine = 'gaussian' | 'orca';
-type JobType = 'opt_freq' | 'opt' | 'sp' | 'tddft' | 'opt_s1' | 'nmr' | 'nbo';
-type SolventModel = 'none' | 'smd' | 'pcm';
-type SpinStates = 'singlets' | 'triplets' | '50-50';
 
 type Props = {
   lang?: AppLang;
@@ -17,82 +28,11 @@ type Props = {
   onCopy: (content: string) => void;
 };
 
-const METHOD_GROUPS: Array<{ labelEs: string; labelEn: string; methods: string[] }> = [
-  {
-    labelEs: 'DFT (Funcionales)',
-    labelEn: 'DFT (Functionals)',
-    methods: ['B3LYP', 'CAM-B3LYP', 'wB97X-D', 'M06-2X', 'PBE0', 'TPSSh', 'BLYP', 'M06-L', 'B2PLYP'],
-  },
-  {
-    labelEs: 'Hartree–Fock',
-    labelEn: 'Hartree–Fock',
-    methods: ['HF'],
-  },
-  {
-    labelEs: 'Perturbacionales (MPn)',
-    labelEn: 'Perturbation Theory (MPn)',
-    methods: ['MP2', 'SCS-MP2'],
-  },
-  {
-    labelEs: 'Coupled Cluster',
-    labelEn: 'Coupled Cluster',
-    methods: ['CCSD', 'CCSD(T)', 'DLPNO-CCSD(T)'],
-  },
-];
-
-const NO_DISP_METHODS = new Set(['HF', 'MP2', 'SCS-MP2', 'CCSD', 'CCSD(T)', 'DLPNO-CCSD(T)', 'wB97X-D', 'M06-2X', 'M06-L']);
-
-const BASIS_SETS = [
-  '6-31G(d,p)', '6-311+G(d,p)', '6-311++G(d,p)', 'def2-SVP', 'def2-TZVP', 'def2-TZVPP', 'cc-pVDZ', 'cc-pVTZ', 'aug-cc-pVDZ', 'aug-cc-pVTZ',
-];
-
-/** Infers connected molecular fragments (1-indexed) from 3D covalent radii for Counterpoise BSSE. */
-function detect3DFragments(atoms: Atom3D[]): number[] {
-  const n = atoms.length;
-  const adj: number[][] = Array.from({ length: n }, () => []);
-  for (let i = 0; i < n; i += 1) {
-    for (let j = i + 1; j < n; j += 1) {
-      const a = atoms[i], b = atoms[j];
-      const d = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
-      const rSum = (COVALENT_RADII[a.element] ?? 0.77) + (COVALENT_RADII[b.element] ?? 0.77);
-      if (d > 0.35 && d <= rSum + 0.42) {
-        adj[i].push(j);
-        adj[j].push(i);
-      }
-    }
-  }
-  const frag = new Array<number>(n).fill(0);
-  let fId = 0;
-  for (let i = 0; i < n; i += 1) {
-    if (frag[i] !== 0) continue;
-    fId += 1;
-    const q = [i];
-    frag[i] = fId;
-    while (q.length) {
-      const cur = q.shift()!;
-      for (const nb of adj[cur]) {
-        if (frag[nb] === 0) { frag[nb] = fId; q.push(nb); }
-      }
-    }
-  }
-  return frag;
-}
-
-const SOLVENTS: Array<{ labelEs: string; labelEn: string; gaussian: string; orca: string }> = [
-  { labelEs: 'Acetonitrilo (MeCN)', labelEn: 'Acetonitrile (MeCN)', gaussian: 'Acetonitrile', orca: 'Acetonitrile' },
-  { labelEs: 'Agua (H₂O)', labelEn: 'Water (H₂O)', gaussian: 'Water', orca: 'Water' },
-  { labelEs: 'DMSO', labelEn: 'DMSO', gaussian: 'DimethylSulfoxide', orca: 'DMSO' },
-  { labelEs: 'Diclorometano (DCM)', labelEn: 'Dichloromethane (DCM)', gaussian: 'Dichloromethane', orca: 'CH2Cl2' },
-  { labelEs: 'THF', labelEn: 'THF', gaussian: 'TetraHydroFuran', orca: 'THF' },
-  { labelEs: 'Tolueno', labelEn: 'Toluene', gaussian: 'Toluene', orca: 'Toluene' },
-  { labelEs: 'Metanol (MeOH)', labelEn: 'Methanol (MeOH)', gaussian: 'Methanol', orca: 'Methanol' },
-  { labelEs: 'Cloroformo (CHCl₃)', labelEn: 'Chloroform (CHCl₃)', gaussian: 'Chloroform', orca: 'Chloroform' },
-];
-
 export function CompChemModal({ lang = 'es', atoms, defaultCharge, title, onClose, onDownload, onCopy }: Props) {
   const [engine, setEngine] = useState<Engine>('gaussian');
   const [jobType, setJobType] = useState<JobType>('tddft');
   const [functional, setFunctional] = useState('CAM-B3LYP');
+  const [engineNotice, setEngineNotice] = useState<string | null>(null);
   const [basis, setBasis] = useState('def2-TZVP');
   const [dispersion, setDispersion] = useState(true);
   const [counterpoise, setCounterpoise] = useState(false);
@@ -114,143 +54,73 @@ export function CompChemModal({ lang = 'es', atoms, defaultCharge, title, onClos
   const isTd = jobType === 'tddft' || jobType === 'opt_s1';
   const fragIds = useMemo(() => detect3DFragments(atoms), [atoms]);
   const detectedFragCount = useMemo(() => Math.max(1, ...fragIds), [fragIds]);
-
-  const generated = useMemo(() => {
-    const formatCoordLine = (a: Atom3D, frag?: number, ghost = false) => {
-      const elPart = frag !== undefined
-        ? `${a.element}(Fragment=${frag})`.padEnd(14)
-        : ghost
-          ? `${a.element} :`.padEnd(4)
-          : a.element.padEnd(2);
-      return ` ${elPart}  ${a.x.toFixed(6).padStart(12)}  ${a.y.toFixed(6).padStart(12)}  ${a.z.toFixed(6).padStart(12)}`;
-    };
-    const nFrags = Math.max(2, detectedFragCount);
+  const nFrags = Math.max(2, detectedFragCount);
+  const fragAtomCounts = useMemo(() => {
     const assignFrag = (idx: number) => (detectedFragCount >= 2 ? fragIds[idx] : (idx < Math.ceil(atoms.length / 2) ? 1 : 2));
-    const coords = atoms.map((a) => formatCoordLine(a)).join('\n');
-    const solvent = SOLVENTS[solventIdx] ?? SOLVENTS[0];
-    const dispAllowed = dispersion && !NO_DISP_METHODS.has(functional);
+    return Array.from({ length: nFrags }, (_, fIdx) => atoms.filter((_, idx) => assignFrag(idx) === fIdx + 1).length);
+  }, [atoms, fragIds, detectedFragCount, nFrags]);
 
-    if (engine === 'gaussian') {
-      const gFunc = functional === 'wB97X-D'
-        ? 'wB97XD'
-        : functional === 'M06-2X'
-          ? 'M062X'
-          : functional === 'M06-L'
-            ? 'M06L'
-            : functional === 'SCS-MP2'
-              ? 'MP2'
-              : functional === 'DLPNO-CCSD(T)'
-                ? 'CCSD(T)'
-                : functional === 'B2PLYP' && dispersion
-                  ? 'B2PLYPD3'
-                  : functional;
-      const gBasis = basis.replace('def2-', 'Def2');
-      const dispKw = dispAllowed && gFunc !== 'B2PLYPD3' ? ' EmpiricalDispersion=GD3BJ' : '';
-      const scrfKw = solventModel === 'none'
-        ? ''
-        : solventModel === 'smd'
-          ? ` SCRF=(SMD,Solvent=${solvent.gaussian})`
-          : ` SCRF=(PCM,Solvent=${solvent.gaussian})`;
-      const cpKw = counterpoise ? ` Counterpoise=${nFrags}` : '';
+  const [fragmentStates, setFragmentStates] = useState<FragmentChargeMult[]>(() =>
+    buildDefaultFragmentStates(atoms, fragIds),
+  );
 
-      let jobKw = '';
-      if (jobType === 'opt_freq') jobKw = 'Opt Freq';
-      else if (jobType === 'opt') jobKw = 'Opt';
-      else if (jobType === 'sp') jobKw = '';
-      else if (jobType === 'nmr') jobKw = 'NMR=GIAO';
-      else if (jobType === 'nbo') jobKw = 'Pop=NBO';
-      else if (isTd) {
-        const tdMode = useTda ? 'TDA' : 'TD';
-        const spinKw = spinStates === 'triplets' ? 'Triplets,' : spinStates === '50-50' ? '50-50,' : 'Singlets,';
-        const optPart = jobType === 'opt_s1' ? ' Opt' : '';
-        const ntoPart = wantNto ? ' Density=Current Pop=(Full,NTO)' : '';
-        jobKw = `${tdMode}=(${spinKw}NStates=${nstates},Root=${root})${optPart}${ntoPart}`;
-      }
+  useEffect(() => {
+    setFragmentStates(buildDefaultFragmentStates(atoms, fragIds));
+  }, [atoms, fragIds]);
 
-      const route = `#p ${gFunc}/${gBasis}${dispKw}${scrfKw}${cpKw}${jobKw ? ` ${jobKw}` : ''}`.replace(/\s+/g, ' ').trim();
-      const chgMultLine = counterpoise
-        ? `${charge} ${mult} ${Array.from({ length: nFrags }, () => '0 1').join(' ')}`
-        : `${charge} ${mult}`;
-      const gCoords = counterpoise
-        ? atoms.map((a, idx) => formatCoordLine(a, assignFrag(idx))).join('\n')
-        : coords;
-      const cpNote = counterpoise && detectedFragCount < 2
-        ? ' (Check Fragment=1/2 assignments)'
-        : '';
-      return `%chk=${safeTitle}.chk\n%nprocshared=${nprocs}\n%mem=${memGb}GB\n${route}\n\n${safeTitle} - generated by Radicraft${cpNote}\n\n${chgMultLine}\n${gCoords}\n\n`;
+  const handleEngineSwitch = (nextEngine: Engine) => {
+    setEngine(nextEngine);
+    setCustomText(null);
+    if (nextEngine === 'gaussian' && ORCA_ONLY_METHODS.has(functional)) {
+      const fallback = functional === 'DLPNO-CCSD(T)' ? 'CCSD(T)' : 'MP2';
+      setEngineNotice(
+        bi(
+          lang,
+          `${functional} es exclusivo de ORCA (no existe en Gaussian 16). Se ha cambiado automáticamente a ${fallback}.`,
+          `${functional} is ORCA-only (not supported in Gaussian 16). Automatically switched to ${fallback}.`,
+        ),
+      );
+      setFunctional(fallback);
+    } else {
+      setEngineNotice(null);
     }
+  };
 
-    // ORCA 5/6 input
-    const isWfMethod = ['MP2', 'SCS-MP2', 'CCSD', 'CCSD(T)', 'DLPNO-CCSD(T)'].includes(functional);
-    const oFunc = functional === 'wB97X-D'
-      ? 'wB97X-D3'
-      : functional === 'MP2'
-        ? 'RI-MP2'
-        : functional === 'SCS-MP2'
-          ? 'RI-SCS-MP2'
-          : functional === 'DLPNO-CCSD(T)'
-            ? 'DLPNO-CCSD(T) TightPNO'
-            : functional;
-    const dispKw = dispAllowed ? ' D3BJ' : '';
-    const riKw = isWfMethod
-      ? (basis.startsWith('def2') ? ` RIJCOSX def2/J ${basis}/C` : ' RIJCOSX AutoAux')
-      : (basis.startsWith('def2') ? ' RIJCOSX def2/J' : ' RIJCOSX AutoAux');
-    const solvKw = solventModel === 'none' ? '' : ` CPCM(${solvent.orca})`;
-    let jobKw = '';
-    if (jobType === 'opt_freq') jobKw = ' Opt Freq';
-    else if (jobType === 'opt' || jobType === 'opt_s1') jobKw = ' Opt';
-    else if (jobType === 'nmr') jobKw = ' NMR';
-    else if (jobType === 'nbo') jobKw = ' NBO';
-
-    const maxcoreMb = Math.max(500, Math.floor((memGb * 1024 * 0.75) / Math.max(1, nprocs)));
-    const headerLine = `! ${oFunc} ${basis}${dispKw}${riKw}${solvKw}${jobKw} TightSCF`.replace(/\s+/g, ' ').trim();
-    const blocks: string[] = [
-      headerLine,
-      `%pal nprocs ${nprocs} end`,
-      `%maxcore ${maxcoreMb}`,
-    ];
-
-    if (solventModel === 'smd') {
-      blocks.push(`%cpcm\n  smd true\n  SMDsolvent "${solvent.orca}"\nend`);
-    }
-
-    if (isTd) {
-      const tdLines = [
-        `%tddft`,
-        `  nroots ${nstates}`,
-        `  iroot ${root}`,
-        `  tda ${useTda ? 'true' : 'false'}`,
-      ];
-      if (spinStates === 'triplets' || spinStates === '50-50' || wantSoc) {
-        tdLines.push(`  triplets true`);
+  const updateFragmentState = (idx: number, patch: Partial<FragmentChargeMult>) => {
+    setFragmentStates((prev) => {
+      const next = prev.map((f, i) => {
+        if (i !== idx) return f;
+        const nextCharge = patch.charge !== undefined ? patch.charge : f.charge;
+        let nextMult = patch.mult !== undefined ? Math.max(1, patch.mult) : f.mult;
+        if (patch.charge !== undefined && patch.mult === undefined) {
+          const assignFrag = (aIdx: number) => (detectedFragCount >= 2 ? fragIds[aIdx] : (aIdx < Math.ceil(atoms.length / 2) ? 1 : 2));
+          const fAtoms = atoms.filter((_, aIdx) => assignFrag(aIdx) === i + 1);
+          nextMult = calcDefaultMultiplicity(fAtoms, nextCharge);
+        }
+        return { charge: nextCharge, mult: nextMult };
+      });
+      // Keep total complex charge consistent with sum of fragment charges when editing fragment charges
+      if (patch.charge !== undefined) {
+        const totalQ = next.reduce((s, f) => s + f.charge, 0);
+        setCharge(totalQ);
+        setMult(calcDefaultMultiplicity(atoms, totalQ));
       }
-      if (wantSoc) {
-        tdLines.push(`  dosoc true`);
-      }
-      if (wantNto) {
-        tdLines.push(`  DoNTO true`);
-        tdLines.push(`  NTOStates ${root}`);
-      }
-      tdLines.push(`end`);
-      blocks.push(tdLines.join('\n'));
-    }
+      return next;
+    });
+    setCustomText(null);
+  };
 
-    if (counterpoise) {
-      // ORCA Boys-Bernardi Counterpoise BSSE multi-job: AB complex + A(ghost B) + B(ghost A)
-      const spHeader = `! ${oFunc} ${basis}${dispKw}${riKw}${solvKw} TightSCF`.replace(/\s+/g, ' ').trim();
-      const coordsA = atoms.map((a, idx) => formatCoordLine(a, undefined, assignFrag(idx) !== 1)).join('\n');
-      const coordsB = atoms.map((a, idx) => formatCoordLine(a, undefined, assignFrag(idx) !== 2)).join('\n');
-      blocks.push(`# Counterpoise BSSE Job 1: Full complex (A + B)\n* xyz ${charge} ${mult}\n${coords}\n*`);
-      blocks.push(`$new_job\n# Counterpoise BSSE Job 2: Fragment 1 with Fragment 2 ghost atoms (:)\n${spHeader}\n* xyz 0 1\n${coordsA}\n*`);
-      blocks.push(`$new_job\n# Counterpoise BSSE Job 3: Fragment 2 with Fragment 1 ghost atoms (:)\n${spHeader}\n* xyz 0 1\n${coordsB}\n*`);
-      return `${blocks.join('\n\n')}\n`;
-    }
+  const built = useMemo(() => buildCompChemInput({
+    engine, jobType, functional, basis, dispersion, counterpoise,
+    solventModel, solventIdx, nstates, root, spinStates, useTda, wantNto, wantSoc,
+    charge, mult, nprocs, memGb, title, atoms, fragmentStates,
+  }), [
+    engine, jobType, functional, basis, dispersion, counterpoise,
+    solventModel, solventIdx, nstates, root, spinStates, useTda, wantNto, wantSoc,
+    charge, mult, nprocs, memGb, title, atoms, fragmentStates,
+  ]);
 
-    blocks.push(`* xyz ${charge} ${mult}\n${coords}\n*`);
-    return `${blocks.join('\n\n')}\n`;
-  }, [atoms, engine, jobType, functional, basis, dispersion, counterpoise, solventModel, solventIdx, nstates, root, spinStates, useTda, wantNto, wantSoc, charge, mult, nprocs, memGb, safeTitle, isTd, fragIds, detectedFragCount]);
-
-  const textValue = customText ?? generated;
+  const textValue = customText ?? built.input;
   const ext = engine === 'gaussian' ? 'com' : 'inp';
 
   return (
@@ -265,9 +135,16 @@ export function CompChemModal({ lang = 'es', atoms, defaultCharge, title, onClos
         </div>
 
         <div className="cc-tabs">
-          <button className={engine === 'gaussian' ? 'active' : ''} onClick={() => { setEngine('gaussian'); setCustomText(null); }}>Gaussian 16 (.com)</button>
-          <button className={engine === 'orca' ? 'active' : ''} onClick={() => { setEngine('orca'); setCustomText(null); }}>ORCA 5/6 (.inp)</button>
+          <button className={engine === 'gaussian' ? 'active' : ''} onClick={() => handleEngineSwitch('gaussian')}>Gaussian 16 (.com)</button>
+          <button className={engine === 'orca' ? 'active' : ''} onClick={() => handleEngineSwitch('orca')}>ORCA 5/6 (.inp)</button>
         </div>
+
+        {engineNotice && (
+          <div className="struct-warn-box" style={{ marginBottom: 10 }}>
+            <strong>{bi(lang, 'Aviso de compatibilidad de método', 'Method compatibility notice')}</strong>
+            <span>{engineNotice}</span>
+          </div>
+        )}
 
         <div className="cc-grid">
           <label>
@@ -285,12 +162,20 @@ export function CompChemModal({ lang = 'es', atoms, defaultCharge, title, onClos
 
           <label>
             {bi(lang, 'Método (DFT / HF / MPn / CC)', 'Method (DFT / HF / MPn / CC)')}
-            <select value={functional} onChange={(e) => { setFunctional(e.target.value); setCustomText(null); }}>
-              {METHOD_GROUPS.map((grp) => (
-                <optgroup key={grp.labelEn} label={bi(lang, grp.labelEs, grp.labelEn)}>
-                  {grp.methods.map((m) => <option key={m} value={m}>{m}</option>)}
-                </optgroup>
-              ))}
+            <select value={functional} onChange={(e) => { setFunctional(e.target.value); setEngineNotice(null); setCustomText(null); }}>
+              {METHOD_GROUPS.map((grp) => {
+                const supported = grp.methods.filter((m) => isMethodSupportedByEngine(m, engine));
+                if (!supported.length) return null;
+                return (
+                  <optgroup key={grp.labelEn} label={bi(lang, grp.labelEs, grp.labelEn)}>
+                    {supported.map((m) => (
+                      <option key={m} value={m}>
+                        {ORCA_ONLY_METHODS.has(m) ? `${m} (ORCA)` : m}
+                      </option>
+                    ))}
+                  </optgroup>
+                );
+              })}
             </select>
           </label>
 
@@ -358,6 +243,38 @@ export function CompChemModal({ lang = 'es', atoms, defaultCharge, title, onClos
           </div>
         </div>
 
+        {counterpoise && (
+          <div className="cc-td-box">
+            <div className="cc-td-title">
+              {bi(lang, `Carga y multiplicidad por fragmento (Counterpoise BSSE · ${nFrags} fragmentos)`, `Per-fragment charge & multiplicity (Counterpoise BSSE · ${nFrags} fragments)`)}
+            </div>
+            <div className="cc-grid">
+              {fragmentStates.slice(0, nFrags).map((fState, idx) => (
+                <div key={idx} className="cc-inline-pair">
+                  <label>
+                    {bi(lang, `Frag. ${idx + 1} (${fragAtomCounts[idx]} át.) Carga`, `Frag. ${idx + 1} (${fragAtomCounts[idx]} at.) Charge`)}
+                    <input
+                      type="number"
+                      value={fState.charge}
+                      onChange={(e) => updateFragmentState(idx, { charge: Number(e.target.value) || 0 })}
+                    />
+                  </label>
+                  <label>
+                    {bi(lang, `Mult.`, `Mult.`)}
+                    <input
+                      type="number"
+                      min={1}
+                      max={9}
+                      value={fState.mult}
+                      onChange={(e) => updateFragmentState(idx, { mult: Math.max(1, Number(e.target.value) || 1) })}
+                    />
+                  </label>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {isTd && (
           <div className="cc-td-box">
             <div className="cc-td-title">{bi(lang, 'Opciones de Estados Excitados (TD-DFT)', 'Excited State Options (TD-DFT)')}</div>
@@ -375,7 +292,7 @@ export function CompChemModal({ lang = 'es', atoms, defaultCharge, title, onClos
                 <select value={spinStates} onChange={(e) => { setSpinStates(e.target.value as SpinStates); setCustomText(null); }}>
                   <option value="singlets">{bi(lang, 'Singletes (Sₙ)', 'Singlets (Sₙ)')}</option>
                   <option value="triplets">{bi(lang, 'Tripletes (Tₙ)', 'Triplets (Tₙ)')}</option>
-                  <option value="50-50">{bi(lang, 'Singletes + Tripletes (50-50)', 'Singlets + Triplets (50-50)')}</option>
+                  <option value="50-50">{bi(lang, 'Singletes + Tripletes (50-50)', 'Singlets + Tripletes (50-50)')}</option>
                 </select>
               </label>
               <label className="cc-check">

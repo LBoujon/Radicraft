@@ -35,8 +35,15 @@ export function CompChemResultsModal({
   const has1H = analysis.nmrShieldings.some((s) => s.element === 'H');
   const has13C = analysis.nmrShieldings.some((s) => s.element === 'C');
   const [nmrNucleus, setNmrNucleus] = useState<'H' | 'C'>(has1H ? 'H' : 'C');
-  const [tmsRefH, setTmsRefH] = useState(31.8);
-  const [tmsRefC, setTmsRefC] = useState(184.1);
+  const [tmsPreset, setTmsPreset] = useState('b3lyp_6311gdp');
+  const [tmsRefH, setTmsRefH] = useState(31.88);
+  const [tmsRefC, setTmsRefC] = useState(182.47);
+  const TMS_PRESETS: Array<{ id: string; label: string; h: number; c: number }> = [
+    { id: 'b3lyp_6311gdp', label: 'B3LYP/6-311+G(2d,p)', h: 31.88, c: 182.47 },
+    { id: 'mpw1pw91_6311gdp', label: 'mPW1PW91/6-311+G(2d,p)', h: 31.78, c: 186.37 },
+    { id: 'pbe0_def2tzvp', label: 'PBE0/def2-TZVP', h: 31.75, c: 189.20 },
+    { id: 'wb97xd_def2tzvp', label: 'ωB97X-D/def2-TZVP', h: 31.80, c: 187.50 },
+  ];
   const [nmrWidthPpm, setNmrWidthPpm] = useState(0.08);
 
   // Build broadened IR spectrum path (4000 -> 400 cm^-1)
@@ -343,13 +350,27 @@ export function CompChemResultsModal({
                     <button type="button" className={nmrNucleus === 'H' ? 'active' : ''} disabled={!has1H} onClick={() => setNmrNucleus('H')}>¹H RMN</button>
                     <button type="button" className={nmrNucleus === 'C' ? 'active' : ''} disabled={!has13C} onClick={() => setNmrNucleus('C')}>¹³C RMN</button>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12, flexWrap: 'wrap' }}>
+                    <select
+                      className="text-input"
+                      style={{ height: 26, fontSize: 11.5, width: 'auto', padding: '0 6px' }}
+                      value={tmsPreset}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setTmsPreset(val);
+                        const pr = TMS_PRESETS.find((p) => p.id === val);
+                        if (pr) { setTmsRefH(pr.h); setTmsRefC(pr.c); }
+                      }}
+                    >
+                      {TMS_PRESETS.map((p) => <option key={p.id} value={p.id}>TMS: {p.label}</option>)}
+                      <option value="custom">{bi(lang, 'TMS: Personalizado', 'TMS: Custom')}</option>
+                    </select>
                     <span>
                       σ<sub>ref</sub>(TMS):{' '}
                       {nmrNucleus === 'H' ? (
-                        <EditableNumber lang={lang} value={tmsRefH} min={20} max={45} step={0.1} decimals={2} suffix=" ppm" onChange={setTmsRefH} />
+                        <EditableNumber lang={lang} value={tmsRefH} min={20} max={45} step={0.1} decimals={2} suffix=" ppm" onChange={(v) => { setTmsRefH(v); setTmsPreset('custom'); }} />
                       ) : (
-                        <EditableNumber lang={lang} value={tmsRefC} min={150} max={220} step={0.2} decimals={1} suffix=" ppm" onChange={setTmsRefC} />
+                        <EditableNumber lang={lang} value={tmsRefC} min={150} max={220} step={0.2} decimals={2} suffix=" ppm" onChange={(v) => { setTmsRefC(v); setTmsPreset('custom'); }} />
                       )}
                     </span>
                     <span>
@@ -357,6 +378,13 @@ export function CompChemResultsModal({
                       <EditableNumber lang={lang} value={nmrWidthPpm} min={0.02} max={0.5} step={0.02} decimals={2} onChange={setNmrWidthPpm} />
                     </span>
                   </div>
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 6 }}>
+                  {bi(
+                    lang,
+                    '⚠ Nota: σ_ref(TMS) depende del funcional, conjunto de base y disolvente. Para precisión de publicación, calcula el TMS al mismo nivel de teoría e introduce su σ_iso.',
+                    '⚠ Note: σ_ref(TMS) depends on functional, basis set, and solvent model. For publication accuracy, compute TMS at the exact same level of theory and enter its σ_iso.',
+                  )}
                 </div>
                 <svg viewBox={`0 0 ${nmrSpectrum.W} ${nmrSpectrum.H}`} width="100%" className="spectrum-svg" style={{ marginTop: 8 }}>
                   <line x1={nmrSpectrum.padL} y1={nmrSpectrum.H - nmrSpectrum.padB} x2={nmrSpectrum.W - nmrSpectrum.padR} y2={nmrSpectrum.H - nmrSpectrum.padB} stroke="currentColor" strokeOpacity="0.3" />

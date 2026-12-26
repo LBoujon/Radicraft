@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "test": "node --test --experimental-strip-types tests/*.test.ts",
     "preview": "vite preview",
     "desktop:dev": "RADICRAFT_DEV_URL=http://localhost:5173 electron .",
     "desktop:build:linux": "npm run build && electron-builder --linux AppImage deb --publish never",

@@ -487,7 +487,7 @@ function loadUserPrefs(): StoredUserPrefs {
     gridAngle: 0,
     smartGuidesEnabled: true,
     restoreSession: true,
-    autoLookupIupac: true,
+    autoLookupIupac: false,
     offlineMode: false,
     customShortcuts: {},
   };
@@ -697,6 +697,7 @@ export default function App() {
     try { localStorage.setItem(CUSTOM_TEMPLATES_KEY, JSON.stringify(customTemplates)); } catch { /* ignore */ }
   }, [customTemplates]);
   const [iupacName, setIupacName] = useState<{ smiles: string; value: string; inchiKey: string; loading: boolean }>({ smiles: '', value: '', inchiKey: '', loading: false });
+  const [iupacManualSmiles, setIupacManualSmiles] = useState('');
   const iupacCacheRef = useRef<Map<string, { name: string; inchiKey: string }>>(new Map());
   const [calcBusy, setCalcBusy] = useState<{ label: string } | null>(null);
   const conformerWorkerRef = useRef<Worker | null>(null);
@@ -949,9 +950,10 @@ export default function App() {
     return detectIsomerRelation(comps[0], comps[1], lang);
   }, [selectionAtoms, drawing.atoms, drawing.bonds, lang]);
 
-  // Automatic IUPAC name + InChIKey lookup (PubChem -> NCI Cactus fallback) with debounce & in-memory cache
+  // IUPAC name + InChIKey lookup (PubChem -> NCI Cactus fallback): opt-in by default (autoLookupIupac=false) or on-demand
   useEffect(() => {
-    const smi = !offlineMode && autoLookupIupac && showMolecularAnalysis ? activeCanonicalSmiles.trim() : '';
+    const canLookup = autoLookupIupac || (iupacManualSmiles !== '' && iupacManualSmiles === activeCanonicalSmiles.trim());
+    const smi = !offlineMode && canLookup && showMolecularAnalysis ? activeCanonicalSmiles.trim() : '';
     if (!smi) {
       setIupacName({ smiles: '', value: '', inchiKey: '', loading: false });
       return;
@@ -998,7 +1000,7 @@ export default function App() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [offlineMode, autoLookupIupac, showMolecularAnalysis, activeCanonicalSmiles]);
+  }, [offlineMode, autoLookupIupac, iupacManualSmiles, showMolecularAnalysis, activeCanonicalSmiles]);
   const activeCalc = useMemo(() => selectionAtoms.length ? calcFormula(selectionDrawing.atoms, selectionDrawing.bonds) : fallbackProperties, [selectionAtoms.length, selectionDrawing, fallbackProperties]);
   const elementalAnalysis = useMemo(() => calcElementalAnalysis(activeCalc.counts), [activeCalc.counts]);
   const physChem = useMemo(() => calcPhysChemProperties(selectionAtoms.length ? selectionEngine : engineMolecule), [selectionAtoms.length, selectionEngine, engineMolecule]);
@@ -5314,7 +5316,7 @@ export default function App() {
               </div>
             </div>
           )}
-          <div className="identifier"><div className="field-label">{t('iupacName')} <span className="iupac-actions">{iupacName.value && <span className="copy" onClick={() => { const maxY = Math.max(...drawing.atoms.map((a) => a.y)); const cx = drawing.atoms.reduce((s, a) => s + a.x, 0) / (drawing.atoms.length || 1); commit({ ...drawing, notes: [...drawing.notes, { id: id(), x: cx - 70, y: maxY + 38, kind: 'text', text: iupacName.value }] }); setNotice(L('Nombre IUPAC insertado en el lienzo', 'IUPAC name inserted on canvas')); }}>{t('toCanvas')}</span>}{iupacName.value && <span className="copy" onClick={() => { navigator.clipboard?.writeText(iupacName.value); setNotice(L('Nombre IUPAC copiado', 'IUPAC name copied')); }}>{t('copy')}</span>}</span></div><div className={`code-box ${!iupacName.value ? 'muted' : ''}`}>{iupacName.loading ? t('calculatingIupac') : (iupacName.value || t('notAvailable'))}</div></div>
+          <div className="identifier"><div className="field-label">{t('iupacName')} <span className="iupac-actions">{!autoLookupIupac && !offlineMode && !iupacName.value && !iupacName.loading && activeCanonicalSmiles && <span className="copy" onClick={() => setIupacManualSmiles(activeCanonicalSmiles.trim())}>{L('Consultar PubChem', 'Lookup PubChem')}</span>}{iupacName.value && <span className="copy" onClick={() => { const maxY = Math.max(...drawing.atoms.map((a) => a.y)); const cx = drawing.atoms.reduce((s, a) => s + a.x, 0) / (drawing.atoms.length || 1); commit({ ...drawing, notes: [...drawing.notes, { id: id(), x: cx - 70, y: maxY + 38, kind: 'text', text: iupacName.value }] }); setNotice(L('Nombre IUPAC insertado en el lienzo', 'IUPAC name inserted on canvas')); }}>{t('toCanvas')}</span>}{iupacName.value && <span className="copy" onClick={() => { navigator.clipboard?.writeText(iupacName.value); setNotice(L('Nombre IUPAC copiado', 'IUPAC name copied')); }}>{t('copy')}</span>}</span></div><div className={`code-box ${!iupacName.value ? 'muted' : ''}`}>{iupacName.loading ? t('calculatingIupac') : (iupacName.value || (!autoLookupIupac && !offlineMode ? L('Búsqueda automática desactivada (privacidad)', 'Auto-lookup off (privacy)') : t('notAvailable')))}</div></div>
           {iupacName.inchiKey && <div className="identifier"><div className="field-label">INCHIKEY <span className="copy" onClick={() => { navigator.clipboard?.writeText(iupacName.inchiKey); setNotice(L('InChIKey copiado', 'InChIKey copied')); }}>{t('copy')}</span></div><div className="code-box">{iupacName.inchiKey}</div></div>}
           <div className="identifier"><div className="field-label">{t('canonicalSmiles')} <span className="copy" onClick={() => { if (activeCanonicalSmiles) { navigator.clipboard?.writeText(activeCanonicalSmiles); setNotice(L('SMILES copiado', 'SMILES copied')); } }}>{t('copy')}</span></div><div className="code-box">{activeCanonicalSmiles || t('notAvailable')}</div></div>
           <div className="identifier"><div className="field-label">{t('elementalAnalysis')} <span className="copy" onClick={insertAnalysisBox}>{t('insertOnCanvas')}</span></div><div className="code-box">{elementalAnalysis.text}</div></div>
