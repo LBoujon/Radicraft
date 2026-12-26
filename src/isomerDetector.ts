@@ -11,11 +11,12 @@ export type IsomerRelation = {
 function drawingToMolfile(d: Drawing): string {
   const expanded = expandSuperatomsForEngine(d);
   const atomIndex = new Map(expanded.atoms.map((a, i) => [a.id, i + 1]));
+  const hasStereo = expanded.bonds.some((b) => b.kind === 'wedge' || b.kind === 'hash');
   const lines = [
     'Radicraft',
     '  Radicraft Isomer Detector',
     '',
-    `${String(expanded.atoms.length).padStart(3)}${String(expanded.bonds.length).padStart(3)}  0  0  0  0            999 V2000`,
+    `${String(expanded.atoms.length).padStart(3)}${String(expanded.bonds.length).padStart(3)}  0  0${hasStereo ? '  1' : '  0'}  0            999 V2000`,
   ];
   expanded.atoms.forEach((a) => {
     const safeEl = a.element.slice(0, 3);
