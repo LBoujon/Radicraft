@@ -31,31 +31,31 @@
 
 ## ¿Por qué Radicraft?
 
-La mayoría de los editores químicos arrastran los mismos problemas: licencias caras, barras de herramientas recargadas ancladas en los años 2000 y nula conexión con la química computacional.
+La mayoría de los editores químicos tienen licencias caras, barras de herramientas recargadas de aspecto anticuado y ninguna conexión con la química computacional.
 
-Radicraft apuesta por otro enfoque. Es open-source, ligero y está diseñado para sentirse moderno e intuitivo desde el primer clic. En lugar de saturar la pantalla, mantiene una interfaz minimalista integrando las herramientas que de verdad aceleran un flujo computacional: pasa de un boceto 2D a archivos de entrada, análisis de resultados y figuras de publicación en un solo lugar.
+Radicraft es open source y ligero, con una interfaz moderna e intuitiva. La pantalla se mantiene despejada y las herramientas que necesitas para trabajo computacional vienen integradas, así que puedes pasar de un boceto 2D a archivos de entrada, análisis de resultados y figuras de publicación en un solo lugar.
 
 ---
 
 ## Qué puedes hacer con él
 
 ### Dibujo 2D listo para publicación
-Dibuja estructuras limpias con estilos ACS, RSC y Wiley listos desde el primer momento, junto a ecuaciones LaTeX (`\ce{}`) nativas, orbitales atómicos y moleculares, y una biblioteca de plantillas que puedes ampliar con tus propios esqueletos. Exporta directamente a SVG vectorial, PDF, PNG a 600 DPI o formatos estándar como CDXML y SMILES.
+Dibuja estructuras usando los estilos ACS, RSC y Wiley incluidos. Puedes añadir anotaciones LaTeX (`\ce{}`), orbitales atómicos o moleculares y ampliar la biblioteca de plantillas con tus propios esqueletos. Exporta a SVG, PDF, PNG a 600 DPI, CDXML o SMILES.
 
 ### Importación inteligente y calco de fondo
-Radicraft te permite traer estructuras complejas al lienzo en segundos. Pulsa `Ctrl+K` para importar compuestos por nombre, número CAS, SMILES o InChI con autocompletado en vivo desde PubChem, o arrastra archivos `.mol`, `.sdf`, `.pdb`, `.cif`, `.xyz` y `.cdxml` directamente a tu espacio de trabajo. Al recrear un esquema borroso de un artículo antiguo o una foto de pizarra, `Calcar` te deja colocar la imagen debajo como guía semitransparente, redibujarla en vectorial nítido y exportar limpio: la imagen de referencia se excluye automáticamente.
+Pulsa `Ctrl+K` para importar compuestos por nombre, número CAS, SMILES o InChI, con autocompletado de PubChem. También puedes soltar archivos `.mol`, `.sdf`, `.pdb`, `.cif`, `.xyz` y `.cdxml` en tu espacio de trabajo. Para redibujar un esquema borroso de un artículo antiguo o una foto de pizarra, usa `Calcar` para colocar la imagen debajo como guía semitransparente. La imagen de referencia se omite al exportar.
 
 ### Propiedades en vivo y estereoquímica
-Radicraft calcula fórmula, masa exacta, aductos ESI-MS, nombre IUPAC y descriptores CIP (*R*/*S*, *E*/*Z*) mientras dibujas. Refleja cualquier molécula respecto a un plano en un solo clic para generar su enantiómero, o selecciona dos estructuras para comprobar al instante si son idénticas, enantiómeros, diastereómeros o isómeros constitucionales.
+La fórmula, masa exacta, aductos ESI-MS, nombre IUPAC y etiquetas CIP (*R*/*S*, *E*/*Z*) se actualizan mientras dibujas. Puedes reflejar una molécula respecto a un plano para obtener su enantiómero, o seleccionar dos estructuras para comprobar si son idénticas, enantiómeros, diastereómeros o isómeros constitucionales.
 
 ### Del boceto 2D a Gaussian y ORCA
-Olvídate del ciclo habitual de exportar y reconstruir. Genera inputs de Gaussian 16 (`.com`) y ORCA 5/6 (`.inp`) directamente desde tu dibujo 2D —con opciones de dispersión, solvatación y TD-DFT— o inspecciona confórmeros 3D MMFF94 y matrices Z generados en segundo plano.
+Genera inputs de Gaussian 16 (`.com`) y ORCA 5/6 (`.inp`) desde tu dibujo 2D, con opciones de dispersión, solvatación y TD-DFT. También puedes inspeccionar los confórmeros 3D MMFF94 y matrices Z generados en segundo plano.
 
 ### Análisis de resultados y espectros vectoriales
-Cuando termine un cálculo, arrastra el archivo `.log` o `.out` directamente al lienzo. Consulta energías SCF y de Gibbs, detecta frecuencias imaginarias de un vistazo y convierte tus resultados en espectros IR y UV-Vis (TD-DFT) vectoriales listos para exportar.
+Cuando termine un cálculo, suelta el archivo `.log` o `.out` sobre el lienzo. Puedes consultar energías SCF y de Gibbs, encontrar frecuencias imaginarias y exportar espectros IR y UV-Vis (TD-DFT) como gráficos vectoriales.
 
 ### Fotoquímica y perfiles de energía
-Prepara figuras para mecanismos y estados excitados sin cambiar a otro programa de gráficos. Radicraft incluye diagramas de Jablonski editables y un generador de perfiles de coordenada de reacción compatible con `kcal/mol`, `kJ/mol` y `eV`.
+Radicraft incluye diagramas de Jablonski editables y un generador de coordenada de reacción compatible con `kcal/mol`, `kJ/mol` y `eV`.
 
 ---
 

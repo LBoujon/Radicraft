@@ -31,31 +31,31 @@
 
 ## Why Radicraft?
 
-Most chemical editors share the same drawbacks: expensive licenses, bloated toolbars stuck in the early 2000s, and zero connection to computational chemistry.
+Most chemical editors have expensive licenses, crowded toolbars that look dated and no link to computational chemistry.
 
-Radicraft takes a different approach. It is open-source, lightweight, and designed to feel modern and intuitive from the first click. Rather than cluttering the screen, it keeps the interface minimalist while integrating the tools that actually speed up a computational workflow: go from a 2D sketch to input files, output analysis, and publication figures in one place.
+Radicraft is open source and lightweight, with a modern and intuitive interface. The screen stays uncluttered, and the tools you need for computational work are built in, so you can go from a 2D sketch to input files, output analysis and publication figures in one place.
 
 ---
 
 ## What you can do with it
 
 ### Publication-ready 2D drawing
-Draw clean structures with ACS, RSC, and Wiley presets ready out of the box, alongside native LaTeX (`\ce{}`) annotations, atomic and molecular orbitals, and a template library you can extend with your own scaffolds. Export straight to vector SVG, PDF, 600 DPI PNG, or standard formats like CDXML and SMILES.
+Draw structures using the included ACS, RSC and Wiley presets. You can add LaTeX (`\ce{}`) annotations and atomic or molecular orbitals, and extend the template library with your own scaffolds. Export to SVG, PDF, 600 DPI PNG, CDXML or SMILES.
 
-### Smart import & background tracing
-Radicraft lets you pull complex structures onto the canvas in seconds. Press `Ctrl+K` to import compounds by name, CAS number, SMILES, or InChI with live PubChem autocomplete, or drop `.mol`, `.sdf`, `.pdb`, `.cif`, `.xyz`, and `.cdxml` files straight into your workspace. When recreating a blurry scheme from an older paper or a whiteboard photo, `Trace` allows you to place the image underneath as a semi-transparent guide, redraw it in razor-sharp vector, and export cleanly—the reference image is excluded automatically.
+### Smart import and background tracing
+Press `Ctrl+K` to import compounds by name, CAS number, SMILES or InChI, with PubChem autocomplete. You can also drop `.mol`, `.sdf`, `.pdb`, `.cif`, `.xyz` and `.cdxml` files into your workspace. To redraw a blurry scheme from an old paper or a whiteboard photo, use `Trace` to place the image underneath as a semi-transparent guide. The reference image is left out when you export.
 
-### Live properties & stereochemistry
-Radicraft tracks formula, exact mass, ESI-MS adducts, IUPAC names, and CIP (*R*/*S*, *E*/*Z*) labels as you draw. Reflect any molecule across a plane in one click to generate its enantiomer, or select two structures to immediately check if they are identical, enantiomers, diastereomers, or constitutional isomers.
+### Live properties and stereochemistry
+Formula, exact mass, ESI-MS adducts, IUPAC name and CIP (*R*/*S*, *E*/*Z*) labels update as you draw. You can reflect a molecule across a plane to get its enantiomer, or select two structures to check whether they are identical, enantiomers, diastereomers or constitutional isomers.
 
-### From 2D sketch to Gaussian & ORCA
-Skip the usual export-and-rebuild routine. Generate Gaussian 16 (`.com`) and ORCA 5/6 (`.inp`) inputs directly from your 2D drawing—with dispersion, solvation, and TD-DFT options—or inspect 3D MMFF94 conformers and Z-Matrices generated in the background.
+### From 2D sketch to Gaussian and ORCA
+Generate Gaussian 16 (`.com`) and ORCA 5/6 (`.inp`) inputs from your 2D drawing, with dispersion, solvation and TD-DFT options. You can also inspect the MMFF94 3D conformers and Z-matrices generated in the background.
 
-### Output analysis & vector spectra
-When a job finishes, drop the `.log` or `.out` file straight onto the canvas. Check SCF and Gibbs energies, spot imaginary frequencies at a glance, and turn your calculations into clean, exportable vector IR and TD-DFT UV-Vis spectra.
+### Output analysis and vector spectra
+When a job finishes, drop the `.log` or `.out` file onto the canvas. You can check SCF and Gibbs energies, find imaginary frequencies and export IR and TD-DFT UV-Vis spectra as vector graphics.
 
-### Photochemistry & energy profiles
-Build figures for mechanistic and excited-state work without switching to a separate plotting tool. Radicraft includes editable Jablonski diagrams and a reaction coordinate generator supporting `kcal/mol`, `kJ/mol`, and `eV`.
+### Photochemistry and energy profiles
+Radicraft includes editable Jablonski diagrams and a reaction coordinate generator that supports `kcal/mol`, `kJ/mol` and `eV`.
 
 ---
 
