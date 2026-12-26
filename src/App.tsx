@@ -46,18 +46,9 @@ type RingTemplate = { name: string; n: number; el: string; aromatic?: boolean; f
 type DocTab = { id: string; name: string; drawing: Drawing };
 
 const initialDrawing: Drawing = {
-  atoms: [
-    { id: 'a1', x: 340, y: 235, element: 'C' }, { id: 'a2', x: 387, y: 208, element: 'C' },
-    { id: 'a3', x: 434, y: 235, element: 'C' }, { id: 'a4', x: 434, y: 289, element: 'C' },
-    { id: 'a5', x: 387, y: 316, element: 'C' }, { id: 'a6', x: 340, y: 289, element: 'C' },
-    { id: 'a7', x: 481, y: 208, element: 'O' }, { id: 'a8', x: 528, y: 235, element: 'C' },
-  ],
-  bonds: [
-    { id: 'b1', a: 'a1', b: 'a2', kind: 'double' }, { id: 'b2', a: 'a2', b: 'a3', kind: 'single' },
-    { id: 'b3', a: 'a3', b: 'a4', kind: 'double' }, { id: 'b4', a: 'a4', b: 'a5', kind: 'single' },
-    { id: 'b5', a: 'a5', b: 'a6', kind: 'double' }, { id: 'b6', a: 'a6', b: 'a1', kind: 'single' },
-    { id: 'b7', a: 'a3', b: 'a7', kind: 'single' }, { id: 'b8', a: 'a7', b: 'a8', kind: 'single' },
-  ], notes: [],
+  atoms: [],
+  bonds: [],
+  notes: [],
 };
 
 const elements = ['C', 'H', 'N', 'O', 'F', 'Cl', 'Br', 'I', 'S', 'P', 'B', 'Si'];
