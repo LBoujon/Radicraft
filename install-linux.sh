@@ -33,7 +33,7 @@ cp "$APP_DIR/build/icon.png" "$PIXMAPS_DIR/radicraft.png"
 
 cat > "$BIN_DIR/radicraft" <<EOF
 #!/usr/bin/env bash
-exec "$APP_DIR/node_modules/.bin/electron" --class=radicraft --disable-features=Vulkan "$APP_DIR" "\$@"
+exec "$APP_DIR/node_modules/.bin/electron" --class=radicraft --disable-features=Vulkan,DefaultANGLEVulkan,VulkanFromANGLE --use-angle=gl "$APP_DIR" "\$@"
 EOF
 chmod +x "$BIN_DIR/radicraft"
 ln -sf "$BIN_DIR/radicraft" "$BIN_DIR/chemraw"
