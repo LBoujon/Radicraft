@@ -16,7 +16,7 @@
 **Radicraft** is a 2D chemical editor and computational chemistry workspace that runs 100% locally in your browser or as a native app on Linux and Windows. No accounts, no subscriptions, no cloud lock-in.
 
 <p align="center">
-  <img src="./assets/radicraft-demo.gif" alt="Animated demo of building 5-nitrosalicylic acid in Radicraft with live formula, exact mass, MS adducts, SMILES, and elemental analysis" width="100%" />
+  <img src="./assets/radicraft-demo-v2.gif" alt="Animated demo of building 5-nitrosalicylic acid in Radicraft with live formula, exact mass, MS adducts, SMILES, and elemental analysis" width="100%" />
 </p>
 
 | Koenigs-Knorr glycosylation in dark mode | Gaussian 16 / ORCA input builder |
