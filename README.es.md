@@ -49,7 +49,7 @@ Pulsa `Ctrl+K` para importar compuestos por nombre, número CAS, SMILES o InChI,
 La fórmula, masa exacta, aductos ESI-MS y etiquetas CIP (*R*/*S*, *E*/*Z*) se actualizan en local mientras dibujas. También puedes consultar el nombre IUPAC y el InChIKey en PubChem bajo demanda o activando la búsqueda automática en Ajustes. Puedes reflejar una molécula respecto a un plano para obtener su enantiómero, o seleccionar dos estructuras para comprobar si son idénticas, enantiómeros, diastereómeros o isómeros constitucionales.
 
 ### Del boceto 2D a Gaussian y ORCA
-Genera inputs de Gaussian 16 (`.com`) y ORCA 5/6 (`.inp`) desde tu dibujo 2D, con soporte para DFT, métodos post-HF y *coupled-cluster* (`HF`, `MP2`/`SCS-MP2`, `B2PLYP`, `CCSD`/`CCSD(T)`/`DLPNO-CCSD(T)`), dispersión, solvatación, TD-DFT y corrección BSSE por fragmento. También puedes inspeccionar los confórmeros 3D MMFF94 y matrices Z generados en segundo plano. Para analizar resultados cuánticos (`.log`, `.out`) y archivos volumétricos `.cube`, recomendamos **Eigenblick**.
+Genera inputs de Gaussian 16 (`.com`) y ORCA 5/6 (`.inp`) desde tu dibujo 2D, con soporte para DFT, métodos post-HF y *coupled-cluster* (`HF`, `MP2`/`SCS-MP2`, `B2PLYP`, `CCSD`/`CCSD(T)`/`DLPNO-CCSD(T)`), dispersión, solvatación, TD-DFT y corrección BSSE por fragmento. También puedes inspeccionar los confórmeros 3D MMFF94 y matrices Z generados en segundo plano. Para analizar resultados cuánticos (`.log`, `.out`) y archivos volumétricos `.cube`, recomendamos [**Eigenblick**](https://github.com/LBoujon/eigenblick).
 
 ### Fotoquímica y perfiles de energía
 Radicraft incluye diagramas de Jablonski editables y un generador de coordenada de reacción compatible con `kcal/mol`, `kJ/mol` y `eV`.

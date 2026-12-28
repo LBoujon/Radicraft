@@ -63,7 +63,7 @@ You can also mirror a molecule to get its enantiomer, or select two structures t
 
 Your 2D drawing can become a Gaussian 16 or ORCA 5/6 input file, with options ranging from DFT to coupled-cluster methods, including dispersion, solvation and TD-DFT. If you want to check the starting geometry, you can inspect the 3D conformers and Z-matrices.
 
-For analyzing quantum chemistry outputs (`.log`, `.out`) and volumetric `.cube` files, we recommend **Eigenblick**.
+For analyzing quantum chemistry outputs (`.log`, `.out`) and volumetric `.cube` files, we recommend [**Eigenblick**](https://github.com/LBoujon/eigenblick).
 
 ### Photochemistry and energy profiles
 
