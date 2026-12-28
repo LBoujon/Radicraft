@@ -7,9 +7,8 @@ export const ORBITAL_TOOLS: Array<{
   title: string;
   group: 'pares' | 'sp' | 'df' | 'charges';
 }> = [
-  { id: 'lone_pair', short: 'Par :', title: 'Par electrónico solitario (:)', group: 'pares' },
-  { id: 'radical', short: 'Rad •', title: 'Electrón desapareado / Radical (•)', group: 'pares' },
-
+  { id: 'radical', short: 'Rad •', title: 'Electrón desapareado / Radical (•)', group: 'charges' },
+  { id: 'lone_pair', short: 'Par :', title: 'Par electrónico solitario (:)', group: 'charges' },
   { id: 'lone_pair_bar', short: 'Par —', title: 'Par solitario en barra (—)', group: 'charges' },
   { id: 'radical_cation', short: '⊕•', title: 'Catión radical (⊕•)', group: 'charges' },
   { id: 'radical_anion', short: '⊖•', title: 'Anión radical (⊖•)', group: 'charges' },
@@ -28,8 +27,10 @@ export const ORBITAL_TOOLS: Array<{
   { id: 'orbital_p', short: 'p ±', title: 'Orbital p (2 lóbulos con fases + / −)', group: 'sp' },
   { id: 'orbital_p_shaded', short: 'p ++', title: 'Orbital p (ambos lóbulos sombreados)', group: 'sp' },
   { id: 'orbital_p_empty', short: 'p −−', title: 'Orbital p (ambos lóbulos vacíos)', group: 'sp' },
+  { id: 'orbital_p_pair', short: 'p :', title: 'Orbital p con par de electrones (••)', group: 'sp' },
   { id: 'orbital_sp3', short: 'sp³', title: 'Orbital híbrido sp³ / sp² / sp', group: 'sp' },
   { id: 'orbital_sp3_inv', short: 'sp³ (−)', title: 'Orbital híbrido sp³ (fase invertida)', group: 'sp' },
+  { id: 'orbital_sp3_pair', short: 'sp³ :', title: 'Orbital híbrido sp³ / sp² / sp con par solitario (••)', group: 'sp' },
   { id: 'orbital_lobe', short: 'σ (+)', title: 'Lóbulo simple sombreado (solapamiento σ)', group: 'sp' },
   { id: 'orbital_lobe_empty', short: 'σ (−)', title: 'Lóbulo simple vacío (solapamiento σ*)', group: 'sp' },
   { id: 'orbital_pi', short: 'π', title: 'Nube π deslocalizada / doble nube', group: 'sp' },
@@ -287,6 +288,30 @@ export function renderOrbitalSvg(
           {renderLobe(180, false, 1, 1, '−')}
         </>
       );
+    case 'orbital_p_pair': {
+      const dotR = Math.max(1.4, r * 0.11);
+      const dotSp = Math.max(2.2, r * 0.18);
+      const dotY = -r * 0.56;
+      return (
+        <>
+          {renderLobe(0, true, 1, 0, undefined)}
+          {renderLobe(180, false, 1, 1, '−')}
+          <circle cx={-dotSp} cy={dotY} r={dotR} fill={strokeCol} stroke="none" />
+          <circle cx={dotSp} cy={dotY} r={dotR} fill={strokeCol} stroke="none" />
+          {showSigns && (
+            <text
+              x="0"
+              y={-r * 0.8}
+              textAnchor="middle"
+              dominantBaseline="central"
+              style={{ fontSize: Math.max(8, r * 0.3), fontWeight: 700, fill: strokeCol, stroke: 'none' }}
+            >
+              +
+            </text>
+          )}
+        </>
+      );
+    }
 
     case 'orbital_sp3':
       return (
@@ -302,6 +327,30 @@ export function renderOrbitalSvg(
           {renderLobe(0, false, 1.05, 0, '−')}
         </>
       );
+    case 'orbital_sp3_pair': {
+      const dotR = Math.max(1.4, r * 0.11);
+      const dotSp = Math.max(2.2, r * 0.19);
+      const dotY = -r * 0.6;
+      return (
+        <>
+          {renderLobe(180, false, 0.38, 1, '−')}
+          {renderLobe(0, true, 1.05, 0, undefined)}
+          <circle cx={-dotSp} cy={dotY} r={dotR} fill={strokeCol} stroke="none" />
+          <circle cx={dotSp} cy={dotY} r={dotR} fill={strokeCol} stroke="none" />
+          {showSigns && (
+            <text
+              x="0"
+              y={-r * 0.84}
+              textAnchor="middle"
+              dominantBaseline="central"
+              style={{ fontSize: Math.max(8, r * 0.3), fontWeight: 700, fill: strokeCol, stroke: 'none' }}
+            >
+              +
+            </text>
+          )}
+        </>
+      );
+    }
 
     case 'orbital_lobe':
       return renderLobe(0, true, 1, 0, '+');

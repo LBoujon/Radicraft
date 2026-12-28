@@ -386,9 +386,9 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
       if (note.kind === 'orbital_s' || note.kind === 'orbital_s_empty') {
         const sr = os * 0.65 * scale, cx = (note.x - minX) * scale, cy = H - (note.y - minY) * scale, k = sr * 0.5523;
         ops.push(`${(cx + sr).toFixed(2)} ${cy.toFixed(2)} m ${(cx + sr).toFixed(2)} ${(cy + k).toFixed(2)} ${(cx + k).toFixed(2)} ${(cy + sr).toFixed(2)} ${cx.toFixed(2)} ${(cy + sr).toFixed(2)} c ${(cx - k).toFixed(2)} ${(cy + sr).toFixed(2)} ${(cx - sr).toFixed(2)} ${(cy + k).toFixed(2)} ${(cx - sr).toFixed(2)} ${cy.toFixed(2)} c ${(cx - sr).toFixed(2)} ${(cy - k).toFixed(2)} ${(cx - k).toFixed(2)} ${(cy - sr).toFixed(2)} ${cx.toFixed(2)} ${(cy - sr).toFixed(2)} c ${(cx + k).toFixed(2)} ${(cy - sr).toFixed(2)} ${(cx + sr).toFixed(2)} ${(cy - k).toFixed(2)} ${(cx + sr).toFixed(2)} ${cy.toFixed(2)} c S`);
-      } else if (note.kind === 'orbital_p' || note.kind === 'orbital_p_shaded' || note.kind === 'orbital_p_empty') {
+      } else if (note.kind === 'orbital_p' || note.kind === 'orbital_p_shaded' || note.kind === 'orbital_p_empty' || note.kind === 'orbital_p_pair') {
         drawPdfLobe(0, os); drawPdfLobe(180, os);
-      } else if (note.kind === 'orbital_sp3' || note.kind === 'orbital_sp3_inv') {
+      } else if (note.kind === 'orbital_sp3' || note.kind === 'orbital_sp3_inv' || note.kind === 'orbital_sp3_pair') {
         drawPdfLobe(0, os * 1.05); drawPdfLobe(180, os * 0.38);
       } else if (note.kind === 'orbital_dx2y2') {
         [0, 90, 180, 270].forEach((d) => drawPdfLobe(d, os));

@@ -16,8 +16,8 @@ export type Tool =
   | 'mirror'
   | 'lone_pair' | 'lone_pair_bar' | 'radical' | 'radical_cation' | 'radical_anion' | 'ts_dagger' | 'aromatic_ring'
   | 'orbital_s' | 'orbital_s_empty'
-  | 'orbital_p' | 'orbital_p_shaded' | 'orbital_p_empty'
-  | 'orbital_sp3' | 'orbital_sp3_inv'
+  | 'orbital_p' | 'orbital_p_shaded' | 'orbital_p_empty' | 'orbital_p_pair'
+  | 'orbital_sp3' | 'orbital_sp3_inv' | 'orbital_sp3_pair'
   | 'orbital_lobe' | 'orbital_lobe_empty' | 'orbital_pi'
   | 'orbital_dz2' | 'orbital_dx2y2' | 'orbital_dxy'
   | 'orbital_fz3' | 'orbital_fxyz';

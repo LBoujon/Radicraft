@@ -5097,44 +5097,6 @@ export default function App() {
               <button className="section-more-btn" onClick={() => toggleSection('groupsMore')}>{openSections.groupsMore ? t('lessGroups') : t('moreGroups')}</button>
             </>}
           </div>
-          <div className="tool-group">
-            <button className="group-toggle" onClick={() => toggleSection('charges')}><span>{t('secCharges')}</span><span className="chev">{openSections.charges ? '▾' : '▸'}</span></button>
-            {openSections.charges && (
-              <>
-                <div className="orbital-subhead">{L('Cargas (clic en átomo o libre)', 'Charges (atom or free click)')}</div>
-                <div className="tool-grid">
-                  {([
-                    { id: 'charge_plus', title: L('Carga positiva plana (+)', 'Plain positive charge (+)') },
-                    { id: 'charge_minus', title: L('Carga negativa plana (−)', 'Plain negative charge (−)') },
-                    { id: 'charge_plus_circle', title: L('Carga positiva en círculo (⊕)', 'Circled positive charge (⊕)') },
-                    { id: 'charge_minus_circle', title: L('Carga negativa en círculo (⊖)', 'Circled negative charge (⊖)') },
-                    { id: 'partial_plus', title: L('Carga parcial positiva (δ+)', 'Partial positive charge (δ+)') },
-                    { id: 'partial_minus', title: L('Carga parcial negativa (δ−)', 'Partial negative charge (δ−)') },
-                    { id: 'excited_star', title: L('Estado excitado (*)', 'Excited state (*)') },
-                  ] as Array<{ id: Tool; title: string }>).map((ct) => (
-                    <button key={ct.id} type="button" title={ct.title} className={`tool-button ${tool === ct.id ? 'active' : ''}`} onClick={() => setTool(ct.id)}><Icon name={ct.id}/></button>
-                  ))}
-                </div>
-                <div className="orbital-subhead" style={{ marginTop: 6 }}>{L('Electrones, TS y dipolo', 'Electrons, TS & dipole')}</div>
-                <div className="tool-grid">
-                  {([
-                    { id: 'lone_pair_bar', title: L('Par solitario en barra (—)', 'Lone pair bar (—)') },
-                    { id: 'radical_cation', title: L('Catión radical (⊕•)', 'Radical cation (⊕•)') },
-                    { id: 'radical_anion', title: L('Anión radical (⊖•)', 'Radical anion (⊖•)') },
-                    { id: 'ts_dagger', title: L('Estado de transición (‡)', 'Transition state (‡)') },
-                    { id: 'dipole_arrow', title: L('Flecha de momento dipolar (+→)', 'Dipole moment arrow (+→)') },
-                    { id: 'aromatic_ring', title: L('Círculo de aromaticidad (benceno / Cp⁻)', 'Aromaticity circle (benzene / Cp⁻)') },
-                  ] as Array<{ id: Tool; title: string }>).map((st) => (
-                    <button key={st.id} type="button" title={st.title} className={`tool-button ${tool === st.id ? 'active' : ''}`} onClick={() => setTool(st.id)}><Icon name={st.id}/></button>
-                  ))}
-                </div>
-                <label className="check-row" style={{ fontSize: 11, display: 'flex', alignItems: 'center', gap: 6, marginTop: 7, color: 'var(--muted)' }}>
-                  <input type="checkbox" checked={Boolean(documentStyle.circledCharges)} onChange={(e) => setDocumentStyle((s) => ({ ...s, circledCharges: e.target.checked }))} />
-                  {L('Cargas en círculo (⊕/⊖)', 'Circled charges (⊕/⊖)')}
-                </label>
-              </>
-            )}
-          </div>
           <div className="tool-group ring-group">
             <button className="group-toggle" onClick={() => toggleSection('rings')}><span>{t('secRings')}</span><span className="chev">{openSections.rings ? '▾' : '▸'}</span></button>
             {openSections.rings && <>
@@ -5214,6 +5176,46 @@ export default function App() {
                   <span>LaTeX</span>
                 </button>
               </div>
+            )}
+          </div>
+          <div className="tool-group">
+            <button className="group-toggle" onClick={() => toggleSection('charges')}><span>{t('secCharges')}</span><span className="chev">{openSections.charges ? '▾' : '▸'}</span></button>
+            {openSections.charges && (
+              <>
+                <div className="orbital-subhead">{L('Cargas (clic en átomo o libre)', 'Charges (atom or free click)')}</div>
+                <div className="tool-grid">
+                  {([
+                    { id: 'charge_plus', title: L('Carga positiva plana (+)', 'Plain positive charge (+)') },
+                    { id: 'charge_minus', title: L('Carga negativa plana (−)', 'Plain negative charge (−)') },
+                    { id: 'charge_plus_circle', title: L('Carga positiva en círculo (⊕)', 'Circled positive charge (⊕)') },
+                    { id: 'charge_minus_circle', title: L('Carga negativa en círculo (⊖)', 'Circled negative charge (⊖)') },
+                    { id: 'partial_plus', title: L('Carga parcial positiva (δ+)', 'Partial positive charge (δ+)') },
+                    { id: 'partial_minus', title: L('Carga parcial negativa (δ−)', 'Partial negative charge (δ−)') },
+                    { id: 'excited_star', title: L('Estado excitado (*)', 'Excited state (*)') },
+                  ] as Array<{ id: Tool; title: string }>).map((ct) => (
+                    <button key={ct.id} type="button" title={ct.title} className={`tool-button ${tool === ct.id ? 'active' : ''}`} onClick={() => setTool(ct.id)}><Icon name={ct.id}/></button>
+                  ))}
+                </div>
+                <div className="orbital-subhead" style={{ marginTop: 6 }}>{L('Electrones, TS y dipolo', 'Electrons, TS & dipole')}</div>
+                <div className="tool-grid">
+                  {([
+                    { id: 'lone_pair', title: L('Par electrónico solitario (:)', 'Lone electron pair (:)') },
+                    { id: 'lone_pair_bar', title: L('Par solitario en barra (—)', 'Lone pair bar (—)') },
+                    { id: 'radical', title: L('Electrón desapareado / Radical (•)', 'Unpaired electron / Radical (•)') },
+                    { id: 'radical_cation', title: L('Catión radical (⊕•)', 'Radical cation (⊕•)') },
+                    { id: 'radical_anion', title: L('Anión radical (⊖•)', 'Radical anion (⊖•)') },
+                    { id: 'ts_dagger', title: L('Estado de transición (‡)', 'Transition state (‡)') },
+                    { id: 'dipole_arrow', title: L('Flecha de momento dipolar (+→)', 'Dipole moment arrow (+→)') },
+                    { id: 'aromatic_ring', title: L('Círculo de aromaticidad (benceno / Cp⁻)', 'Aromaticity circle (benzene / Cp⁻)') },
+                  ] as Array<{ id: Tool; title: string }>).map((st) => (
+                    <button key={st.id} type="button" title={st.title} className={`tool-button ${tool === st.id ? 'active' : ''}`} onClick={() => setTool(st.id)}><Icon name={st.id}/></button>
+                  ))}
+                </div>
+                <label className="check-row" style={{ fontSize: 11, display: 'flex', alignItems: 'center', gap: 6, marginTop: 7, color: 'var(--muted)' }}>
+                  <input type="checkbox" checked={Boolean(documentStyle.circledCharges)} onChange={(e) => setDocumentStyle((s) => ({ ...s, circledCharges: e.target.checked }))} />
+                  {L('Cargas en círculo (⊕/⊖)', 'Circled charges (⊕/⊖)')}
+                </label>
+              </>
             )}
           </div>
           <div className="tool-group">
