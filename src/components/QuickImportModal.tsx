@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import * as OCL from 'openchemlib';
-import { detectImportKind, type ImportKind } from './chemUtils';
-import { type AppLang, bi } from './i18n';
+import { detectImportKind, type ImportKind } from '../parsers/importDetect';
+import { type AppLang, bi } from '../i18n';
 
 type Props = {
   lang?: AppLang;

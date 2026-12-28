@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { NoteKind } from './chemUtils';
+import type { NoteKind } from '../types';
 
 export const ORBITAL_TOOLS: Array<{
   id: NoteKind;

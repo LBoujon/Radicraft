@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Atom3D, COVALENT_RADII, CPK_COLORS, type VibrationalModeEntry, buildGaussianCom, buildZMatrix } from './chemUtils';
-import { type CubeVolume, extractCubeIsosurface } from './cubeParser';
+import type { Atom3D } from '../types';
+import { COVALENT_RADII, CPK_COLORS } from '../chemistry/elements';
+import { buildGaussianCom, buildZMatrix } from '../chemistry/zmatrix';
+import type { VibrationalModeEntry } from '../parsers/compChemParser';
+import { type CubeVolume, extractCubeIsosurface } from '../parsers/cubeParser';
 import { EditableNumber } from './EditableNumber';
-import { type AppLang, bi } from './i18n';
+import { type AppLang, bi } from '../i18n';
 
 type Props = {
   lang?: AppLang;

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ColorPickerRow } from './ColorPickerRow';
 import { EditableNumber } from './EditableNumber';
-import { type AppLang, bi } from './i18n';
+import { type AppLang, bi } from '../i18n';
 
 export type EnergyStatePoint = {
   id: string;

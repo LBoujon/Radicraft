@@ -1,4 +1,4 @@
-import type { Atom3D } from './chemUtils';
+import type { Atom3D } from '../types';
 
 const PERIODIC_SYMBOLS = [
   'H','He','Li','Be','B','C','N','O','F','Ne','Na','Mg','Al','Si','P','S','Cl','Ar',

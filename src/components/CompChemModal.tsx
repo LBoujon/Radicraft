@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Atom3D, calcDefaultMultiplicity } from './chemUtils';
+import type { Atom3D } from '../types';
+import { calcDefaultMultiplicity } from '../chemistry/properties';
 import {
   BASIS_SETS,
   type Engine,
@@ -15,8 +16,8 @@ import {
   buildDefaultFragmentStates,
   detect3DFragments,
   isMethodSupportedByEngine,
-} from './compChemBuilder';
-import { type AppLang, bi } from './i18n';
+} from '../chemistry/compChemBuilder';
+import { type AppLang, bi } from '../i18n';
 
 type Props = {
   lang?: AppLang;

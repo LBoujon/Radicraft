@@ -1,626 +1,96 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import * as OCL from 'openchemlib';
+import type { Atom, Atom3D, Bond, DocumentStyle, Drawing, Note, NoteKind } from './types';
+import { ATOMIC_NUMBERS, STANDARD_ATOMIC_WEIGHT } from './chemistry/elements';
+import { findBondRingCentroid, getAtomDisplayInfo, getDecoratorOffset } from './chemistry/displayHelpers';
+import { GROUP_DEFINITIONS, RING_LIBRARY, buildExpandedGroupSubstructure, buildTemplateFromSmiles, expandSuperatomsForEngine, normalizeGroupKey } from './chemistry/templates';
+import { calcElementalAnalysis, calcMsAdducts, calcPhysChemProperties, validateDrawingStructure } from './chemistry/properties';
+import { coords3DToMolfile } from './chemistry/zmatrix';
+import { detectIsomerRelation } from './chemistry/isomerDetector';
 import {
-  type Atom, type Atom3D, type Bond, type CompChemOutputAnalysis, type DocumentStyle, type Drawing, type Note, type NoteKind, type VibrationalModeEntry,
-  ATOMIC_NUMBERS, GROUP_DEFINITIONS, RING_LIBRARY, STANDARD_ATOMIC_WEIGHT, buildExpandedGroupSubstructure, buildTemplateFromSmiles, calcElementalAnalysis, calcMsAdducts, calcPhysChemProperties,
-  coords3DToMolfile, detectImportKind, expandSuperatomsForEngine, exportCdxml, findBondRingCentroid,
-  generateVectorPdf, getAtomDisplayInfo, getDecoratorOffset, normalizeGroupKey, parseCdxml, parseCifToMolfile,
-  parseCompChemOutputAnalysis, parseCompChemOutputTo3D, parsePdbToMolfile, parseSdfMulti, parseXyzToMolfile, validateDrawingStructure,
-} from './chemUtils';
-import { Viewer3DModal } from './Viewer3DModal';
-import { type CubeVolume, parseCubeFile } from './cubeParser';
-import { CompChemModal } from './CompChemModal';
-import { CompChemResultsModal } from './CompChemResultsModal';
-import { EnergyProfileModal, type EnergyStatePoint } from './EnergyProfileModal';
-import { QuickImportModal } from './QuickImportModal';
-import { ColorPickerRow } from './ColorPickerRow';
-import { LatexModal } from './LatexModal';
-import { TextModal, renderRichTextSpans } from './TextModal';
-import { EditableNumber } from './EditableNumber';
-import { SettingsModal, type CustomThemes, type ThemeMode } from './SettingsModal';
+  type CompChemOutputAnalysis,
+  type CubeVolume,
+  type VibrationalModeEntry,
+  detectImportKind,
+  parseCdxml,
+  parseCifToMolfile,
+  parseCompChemOutputAnalysis,
+  parseCompChemOutputTo3D,
+  parseCubeFile,
+  parsePdbToMolfile,
+  parseSdfMulti,
+  parseXyzToMolfile,
+} from './parsers';
+import { exportCdxml } from './export/cdxmlExport';
+import { generateVectorPdf } from './export/pdfExport';
+import { getCachedLatexSvg, renderLatexToSvgAsync } from './export/latexSvg';
+import { ORBITAL_KIND_SET, ORBITAL_TOOLS, renderOrbitalSvg, renderOrbitalToolIcon } from './renderer/orbitalRenderer';
+import { Viewer3DModal } from './components/Viewer3DModal';
+import { CompChemModal } from './components/CompChemModal';
+import { CompChemResultsModal } from './components/CompChemResultsModal';
+import { EnergyProfileModal, type EnergyStatePoint } from './components/EnergyProfileModal';
+import { QuickImportModal } from './components/QuickImportModal';
+import { ColorPickerRow } from './components/ColorPickerRow';
+import { LatexModal } from './components/LatexModal';
+import { TextModal, renderRichTextSpans } from './components/TextModal';
+import { EditableNumber } from './components/EditableNumber';
+import { SettingsModal, type CustomThemes, type ThemeMode } from './components/SettingsModal';
+import { CheatsheetModal } from './components/CheatsheetModal';
+import { EditNoteModal } from './components/EditNoteModal';
 import { type AppLang, type I18nKey, bi, tr, trCategory, trOrbitalShort, trOrbitalTitle, trPresetName, trRingName, trSwatches } from './i18n';
 import { DEFAULT_SHORTCUTS, eventToShortcutCombo } from './shortcuts';
-import { getCachedLatexSvg, renderLatexToSvgAsync } from './latexSvg';
-import { detectIsomerRelation } from './isomerDetector';
-import { ORBITAL_KIND_SET, ORBITAL_TOOLS, renderOrbitalSvg, renderOrbitalToolIcon } from './orbitalRenderer';
 
-type Tool =
-  | 'select' | 'lasso' | 'pan' | 'bond' | 'double' | 'triple' | 'wedge' | 'hash' | 'wavy' | 'aromatic' | 'dative' | 'hbond'
-  | 'ring' | 'atom' | 'chain' | 'text' | 'latex' | 'arrow' | 'equilibrium' | 'retro'
-  | 'hv_arrow' | 'emission_arrow' | 'nonrad_arrow' | 'dashed_arrow' | 'energy_level' | 'level_jump' | 'highlight_box' | 'photochem_chip'
-  | 'shape_rect' | 'shape_rounded' | 'shape_diamond' | 'shape_ellipse' | 'shape_triangle' | 'shape_callout'
-  | 'curved' | 'fishhook' | 'arc_arrow' | 'arc_converge' | 'arc_inout' | 'catalytic_cycle' | 'stereo_proj' | 'plus' | 'bracket' | 'polymer' | 'erase' | 'cip'
-  | 'mirror'
-  | 'lone_pair' | 'radical'
-  | 'orbital_s' | 'orbital_s_empty'
-  | 'orbital_p' | 'orbital_p_shaded' | 'orbital_p_empty'
-  | 'orbital_sp3' | 'orbital_sp3_inv'
-  | 'orbital_lobe' | 'orbital_lobe_empty' | 'orbital_pi'
-  | 'orbital_dz2' | 'orbital_dx2y2' | 'orbital_dxy'
-  | 'orbital_fz3' | 'orbital_fxyz';
-
-const SHAPE_TOOLS = ['shape_rect', 'shape_rounded', 'shape_diamond', 'shape_ellipse', 'shape_triangle', 'shape_callout'] as const;
-const SHAPE_TOOL_SET = new Set<string>(SHAPE_TOOLS);
-const isBoxLikeKind = (k: string) => k === 'highlight_box' || k === 'polymer' || k === 'bracket' || SHAPE_TOOL_SET.has(k);
-const getNoteDefaultBox = (kind: string) => {
-  if (kind === 'polymer') return { w: 64, h: 60 };
-  if (kind === 'bracket') return { w: 52, h: 52 };
-  if (kind === 'highlight_box') return { w: 110, h: 76 };
-  if (kind === 'shape_diamond') return { w: 96, h: 76 };
-  if (kind === 'shape_triangle') return { w: 96, h: 84 };
-  if (kind === 'shape_rounded') return { w: 124, h: 52 };
-  if (kind === 'shape_callout') return { w: 140, h: 64 };
-  return { w: 124, h: 64 };
-};
-function buildCalloutPathD(w: number, h: number, cr: number, flip = false) {
-  const hw = w / 2, hh = h / 2;
-  const tailH = Math.min(18, h * 0.28);
-  const bodyB = hh - tailH;
-  const r = Math.max(0, Math.min(cr, hw, (h - tailH) / 2));
-  const fl = flip ? -1 : 1;
-  const tx1 = fl * Math.min(hw - r - 6, Math.max(8, w * 0.2));
-  const tx2 = fl * Math.min(hw - r - 2, Math.max(20, w * 0.34));
-  const tipX = fl * Math.min(hw - r, Math.max(24, w * 0.38));
-  const minTx = Math.min(tx1, tx2), maxTx = Math.max(tx1, tx2);
-  return `M${(-hw + r).toFixed(1)} ${(-hh).toFixed(1)} H${(hw - r).toFixed(1)} Q${hw.toFixed(1)} ${(-hh).toFixed(1)} ${hw.toFixed(1)} ${(-hh + r).toFixed(1)} V${(bodyB - r).toFixed(1)} Q${hw.toFixed(1)} ${bodyB.toFixed(1)} ${(hw - r).toFixed(1)} ${bodyB.toFixed(1)} H${maxTx.toFixed(1)} L${tipX.toFixed(1)} ${hh.toFixed(1)} L${minTx.toFixed(1)} ${bodyB.toFixed(1)} H${(-hw + r).toFixed(1)} Q${(-hw).toFixed(1)} ${bodyB.toFixed(1)} ${(-hw).toFixed(1)} ${(bodyB - r).toFixed(1)} V${(-hh + r).toFixed(1)} Q${(-hw).toFixed(1)} ${(-hh).toFixed(1)} ${(-hw + r).toFixed(1)} ${(-hh).toFixed(1)} Z`;
-}
-type CustomTemplateData = {
-  id: string;
-  name: string;
-  atoms: Array<{ dx: number; dy: number; element: string; charge?: number }>;
-  bonds: Array<[number, number, string]>;
-};
-type RingTemplate = { name: string; n: number; el: string; aromatic?: boolean; fused?: boolean; special?: 'chair' | 'indole' | 'biphenyl' | 'anthracene' | 'quinoline' | 'coumarin'; smiles?: string; custom?: CustomTemplateData };
-type DocTab = { id: string; name: string; drawing: Drawing };
-
-const initialDrawing: Drawing = {
-  atoms: [],
-  bonds: [],
-  notes: [],
-};
-
-const elements = ['C', 'H', 'N', 'O', 'F', 'Cl', 'Br', 'I', 'S', 'P', 'B', 'Si'];
-const customLabels = ['OH', 'NH₂', 'NMe₂', 'NO₂', 'COOH', 'CO₂Et', 'CF₃', 'OMe', 'CN', 'Ph', 'Ac', 'Boc', 'tBu', 'Ts', 'TMS', 'Bpin'];
-const photochemChips = ['hν', 'S₀', 'S₁', 'T₁', 'M*', '¹(π,π*)', '³(n,π*)', 'ICT', 'ISC', 'IC', '↑↓', '↑↑', 'Δ'];
-const colorSwatches = [
-  { label: 'Por defecto', value: '' },
-  { label: 'Rojo', value: '#dc2626' },
-  { label: 'Azul', value: '#2563eb' },
-  { label: 'Verde', value: '#16a34a' },
-  { label: 'Naranja', value: '#ea580c' },
-  { label: 'Morado', value: '#7c3aed' },
-];
-const ringTemplates: RingTemplate[] = [
-  { name: 'Benceno', n: 6, el: '', aromatic: true },
-  { name: 'Ciclohexano', n: 6, el: 'cyclo', aromatic: false },
-  { name: 'Ciclohexano (silla)', n: 6, el: 'cyclo', aromatic: false, special: 'chair' },
-  { name: 'Ciclopentano', n: 5, el: 'cyclo', aromatic: false },
-  { name: 'Ciclobutano', n: 4, el: 'cyclo', aromatic: false },
-  { name: 'Ciclopropano', n: 3, el: 'cyclo', aromatic: false },
-  { name: 'Cicloheptano', n: 7, el: 'cyclo', aromatic: false },
-  { name: 'Ciclooctano', n: 8, el: 'cyclo', aromatic: false },
-  { name: 'Naftaleno', n: 6, el: '', aromatic: true, fused: true },
-  { name: 'Antraceno', n: 6, el: '', aromatic: true, special: 'anthracene' },
-  { name: 'Bifenilo', n: 6, el: '', aromatic: true, special: 'biphenyl' },
-  { name: 'Piridina', n: 6, el: 'N', aromatic: true },
-  { name: 'Quinolina', n: 6, el: 'N', aromatic: true, special: 'quinoline' },
-  { name: 'Pirrol', n: 5, el: 'NH', aromatic: true },
-  { name: 'Furano', n: 5, el: 'O', aromatic: true },
-  { name: 'Tiofeno', n: 5, el: 'S', aromatic: true },
-  { name: 'Imidazol', n: 5, el: 'imid', aromatic: true },
-  { name: 'Indol', n: 6, el: 'N', aromatic: true, special: 'indole' },
-];
-const toolGroups: { title: string; tools: { id: Tool; label: string; icon: string }[] }[] = [
-  { title: 'SELECCIÓN', tools: [{ id: 'select', label: 'Seleccionar', icon: 'cursor' }, { id: 'erase', label: 'Borrar', icon: 'eraser' }] },
-  { title: 'ENLACES', tools: [{ id: 'bond', label: 'Enlace sencillo', icon: 'bond' }, { id: 'double', label: 'Enlace doble', icon: 'double' }, { id: 'triple', label: 'Enlace triple', icon: 'triple' }, { id: 'wedge', label: 'Cuña sólida', icon: 'wedge' }, { id: 'hash', label: 'Cuña discontinua', icon: 'hash' }, { id: 'wavy', label: 'Enlace ondulado', icon: 'wavy' }, { id: 'aromatic', label: 'Aromático', icon: 'aromatic' }, { id: 'dative', label: 'Enlace coordinado / dativo (→)', icon: 'dative' }, { id: 'hbond', label: 'Puente de H / interacción no covalente (⋯)', icon: 'hbond' }] },
-];
-const valence: Record<string, number> = { C: 4, N: 3, O: 2, F: 1, Cl: 1, Br: 1, I: 1, S: 2, P: 3, B: 3, Si: 4, H: 1 };
-const CANVAS_BG_SWATCHES = [
-  { label: 'Blanco puro', value: '#ffffff' },
-  { label: 'Papel suave', value: '#f6f6f2' },
-  { label: 'Crema cálido', value: '#f7f3e8' },
-  { label: 'Gris claro', value: '#e9ecf1' },
-  { label: 'Pizarra', value: '#3b4252' },
-  { label: 'Gris oscuro', value: '#20222c' },
-  { label: 'Negro', value: '#0d0f14' },
-];
-function isHexDark(hex: string): boolean {
-  const clean = hex.replace('#', '');
-  const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
-  if (full.length !== 6) return false;
-  const r = parseInt(full.slice(0, 2), 16) / 255;
-  const g = parseInt(full.slice(2, 4), 16) / 255;
-  const b = parseInt(full.slice(4, 6), 16) / 255;
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.45;
-}
-const ARROW_TOOL_SET = new Set<string>(['arrow', 'equilibrium', 'retro', 'hv_arrow', 'emission_arrow', 'nonrad_arrow', 'dashed_arrow', 'curved', 'fishhook', 'arc_arrow', 'arc_converge', 'arc_inout']);
-const getElectronArrowGeometry = (len: number, flip: boolean, curveHeight: number | undefined, isFishhook: boolean) => {
-  const half = Math.max(12, len / 2);
-  const fl = flip ? -1 : 1; // 1 = arch above (-Y), -1 = arch below (+Y)
-  const h = Math.max(12, curveHeight ?? Math.max(20, len * 0.48));
-  const pathD = `M${(-half).toFixed(1)} 0 Q0 ${(-h * fl).toFixed(1)} ${half.toFixed(1)} 0`;
-  const mag = Math.hypot(half, h) || 1;
-  const tx = half / mag;
-  const ty = (h * fl) / mag;
-  const nx = ty * fl;
-  const ny = -tx * fl;
-  const headD = isFishhook
-    ? `M${half.toFixed(1)} 0 L${(half - tx * 9.5 + nx * 5.5).toFixed(1)} ${(0 - ty * 9.5 + ny * 5.5).toFixed(1)}`
-    : `M${(half - tx * 8.5 - nx * 4.5).toFixed(1)} ${(0 - ty * 8.5 - ny * 4.5).toFixed(1)} L${half.toFixed(1)} 0 L${(half - tx * 8.5 + nx * 4.5).toFixed(1)} ${(0 - ty * 8.5 + ny * 4.5).toFixed(1)}`;
-  return { half, h, fl, pathD, headD };
-};
-const getArcInOutGeometry = (len: number, flip: boolean) => {
-  const fl = flip ? -1 : 1; // 1 = curves outward away from cycle (-Y), -1 = curves inward (+Y)
-  const r = Math.max(20, len * 0.52);
-  const h = (62 * Math.PI) / 180; // 124° total sweep
-  const x1 = -r * Math.sin(h);
-  const y1 = -r * (1 - Math.cos(h)) * fl;
-  const x2 = r * Math.sin(h);
-  const y2 = y1;
-  const tx = Math.cos(h);
-  const ty = -Math.sin(h) * fl;
-  const nx = -ty;
-  const ny = tx;
-  const sweepFlag = fl > 0 ? 0 : 1;
-  const arcD = `M${x1.toFixed(1)} ${y1.toFixed(1)} A${r.toFixed(1)} ${r.toFixed(1)} 0 0 ${sweepFlag} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
-  const headD = `M${(x2 - tx * 9 - nx * 5).toFixed(1)} ${(y2 - ty * 9 - ny * 5).toFixed(1)} L${x2.toFixed(1)} ${y2.toFixed(1)} L${(x2 - tx * 9 + nx * 5).toFixed(1)} ${(y2 - ty * 9 + ny * 5).toFixed(1)}`;
-  return { r, x1, y1, x2, y2, arcD, headD };
-};
-const documentPresets: DocumentStyle[] = [
-  { id: 'acs', name: 'ACS Document 1996', font: 'Arial, Helvetica, sans-serif', labelSize: 18, bondWidth: 1.6, doubleGap: 18, cpk: true, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: false },
-  { id: 'rsc', name: 'RSC / CrystEngComm', font: 'Arial, Helvetica, sans-serif', labelSize: 16, bondWidth: 1.4, doubleGap: 16, cpk: false, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: false },
-  { id: 'wiley', name: 'Wiley / Angewandte', font: 'Helvetica, Arial, sans-serif', labelSize: 19, bondWidth: 1.8, doubleGap: 20, cpk: false, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: false },
-  { id: 'presentation', name: 'Presentación / Diapositivas', font: 'Arial, Helvetica, sans-serif', labelSize: 22, bondWidth: 2.6, doubleGap: 20, cpk: true, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: true },
-  { id: 'dark', name: 'Presentación Oscura', font: 'Arial, Helvetica, sans-serif', labelSize: 22, bondWidth: 2.4, doubleGap: 20, cpk: true, darkCanvas: true, transparent: false, pngResolution: 600, showMethyl: true },
-  { id: 'textbook', name: 'Libro de texto clásico', font: 'Times New Roman, Georgia, serif', labelSize: 20, bondWidth: 1.7, doubleGap: 18, cpk: false, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: true },
-];
-const id = () => `n${Math.random().toString(36).slice(2, 9)}`;
-const snapAngle = (angle: number) => Math.round(angle / (Math.PI / 6)) * (Math.PI / 6);
-const BOND_LENGTH = 54;
-
-function polygon(cx: number, cy: number, count: number, r: number, offset = -Math.PI / 2) {
-  return Array.from({ length: count }, (_, i) => ({ x: cx + Math.cos(offset + i * Math.PI * 2 / count) * r, y: cy + Math.sin(offset + i * Math.PI * 2 / count) * r }));
-}
-const subscriptDigits: Record<string, string> = { '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄', '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉' };
-function withChemicalSubscripts(text: string) {
-  return text.replace(/(\d+)/g, (digits) => [...digits].map((digit) => subscriptDigits[digit] ?? digit).join(''));
-}
-function formulaWithSubscripts(formula: string) {
-  return formula.replace(/([A-Z][a-z]?)(\d+)/g, (_, element: string, count: string) => `${element}${[...count].map((digit) => subscriptDigits[digit] ?? digit).join('')}`);
-}
-function renderColoredChemicalLabel(raw: string, useCpk: boolean, defaultFill: string): ReactNode {
-  const formatted = withChemicalSubscripts(raw);
-  if (!useCpk) return formatted;
-  const cpkMap: Record<string, string> = {
-    O: '#d94f4f', N: '#4167d8', S: '#c6a63e', Cl: '#2d9b63', F: '#4fb85e',
-    P: '#c58a38', Br: '#9e4c32', I: '#7653a8', B: '#d97878', Si: '#b58d67',
-  };
-  const tokenRegex = /(Boc|tBu|iPr|Me|Et|Ph|Ac|Cl|Br|Si|[A-Z][a-z]?)([₀-₉]*)/g;
-  const nodes: ReactNode[] = [];
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-  let keyIdx = 0;
-  while ((match = tokenRegex.exec(formatted)) !== null) {
-    if (match[0].length === 0) { tokenRegex.lastIndex += 1; continue; }
-    if (match.index > lastIndex) {
-      nodes.push(<tspan key={keyIdx++} fill={defaultFill}>{formatted.slice(lastIndex, match.index)}</tspan>);
-    }
-    const sym = match[1];
-    const sub = match[2] ?? '';
-    const fill = cpkMap[sym] ?? defaultFill;
-    nodes.push(<tspan key={keyIdx++} fill={fill}>{sym}{sub}</tspan>);
-    lastIndex = match.index + match[0].length;
-  }
-  if (lastIndex < formatted.length) {
-    nodes.push(<tspan key={keyIdx++} fill={defaultFill}>{formatted.slice(lastIndex)}</tspan>);
-  }
-  return nodes.length ? nodes : formatted;
-}
-function Icon({ name, size = 18 }: { name: string; size?: number }) {
-  const paths: Record<string, ReactNode> = {
-    cursor: <><path d="m5 3 13 10-6 1-3 6z"/><path d="m12 14 4 5"/></>,
-    lasso: <><path d="M7 14c-3-1.5-4.5-4.5-3-7.5C5.5 3.5 10.5 3 15 4.5s6.5 5 5 8c-1.3 2.5-5.5 3.5-9.5 2.5" strokeDasharray="2.5 2"/><circle cx="7.5" cy="15.5" r="2"/><path d="M8.5 17.3c1 1.5 2.5 2.7 4.5 2.7"/></>,
-    hand: <><path d="M18 11V6a2 2 0 0 0-4 0v4"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2a8 8 0 0 1-7-4l-2.2-4.4a2 2 0 0 1 3.4-2L8 14"/></>,
-    eraser: <><path d="m7 4 12 12-5 5H6l-4-4z"/><path d="m11 8 6 6M8 20h13"/></>,
-    bond: <path d="m5 17 14-10"/>, double: <><path d="m4 14 14-9M6 19l14-9"/></>, triple: <><path d="m4 12 14-9M5 17l15-9M7 21l14-9"/></>,
-    wedge: <path d="m5 17 14-10" strokeWidth="6"/>, hash: <><path d="m5 17 14-10"/>{[0, 1, 2, 3].map((n) => <path key={n} d={`M${8 + n * 2} ${15 - n * 1.43}l1.2 1.5`}/>)}</>,
-    wavy: <path d="M4 16c3-8 5 8 8 0s5 8 8-1"/>, aromatic: <><path d="m5 17 14-10"/><circle cx="12" cy="12" r="7" strokeDasharray="2 2"/></>,
-    dative: <><path d="m4 17 15-10"/><path d="m14 6 5 1-2 5"/></>,
-    hbond: <path d="m4 17 16-10" strokeDasharray="2.2 3.2" strokeLinecap="round"/>,
-    ring: <><path d="m12 3 8 5v8l-8 5-8-5V8z"/><path d="m12 3v18" opacity=".35"/></>, atom: <><circle cx="12" cy="12" r="8"/><path d="M12 8v8m-4-4h8"/></>, text: <><path d="M4 6V4h16v2M12 4v16m-4 0h8"/></>,
-    arrow: <><path d="M3 12h18M16 7l5 5-5 5"/></>,
-    hv_arrow: <><path d="M9 20V4M5 8l4-4 4 4"/><text x="17.5" y="14.5" textAnchor="middle" fontSize="7.5" fill="currentColor" stroke="none" fontWeight="700">hν</text></>,
-    emission_arrow: <><path d="M9 4v16M5 16l4 4 4-4"/><text x="17.5" y="14" textAnchor="middle" fontSize="7" fill="currentColor" stroke="none" fontWeight="700">hν′</text></>,
-    nonrad_arrow: <><path d="M12 3c-4 2 4 4 0 6s4 4 0 6c-2 1 0 3 0 4"/><path d="m8 16 4 4 4-4"/></>,
-    dashed_arrow: <><path d="M3 12h16" strokeDasharray="3 3"/><path d="m16 7 5 5-5 5"/></>,
-    energy_level: <><path d="M3 12h11" strokeWidth="2.4"/><text x="18.5" y="15" textAnchor="middle" fontSize="8" fill="currentColor" stroke="none" fontWeight="700">S₁</text></>,
-    level_jump: <><path d="M4 18h16M4 6h16" strokeWidth="2.2"/><path d="M12 18V7.5M9.5 10 12 7.5 14.5 10" strokeWidth="1.5"/></>,
-    highlight_box: <><rect x="4" y="6" width="16" height="12" rx="3" strokeDasharray="3 2"/></>,
-    shape_rect: <rect x="3.5" y="6" width="17" height="12" rx="2"/>,
-    shape_rounded: <rect x="3" y="6.5" width="18" height="11" rx="5.5"/>,
-    shape_diamond: <polygon points="12,3.5 20.5,12 12,20.5 3.5,12"/>,
-    shape_ellipse: <ellipse cx="12" cy="12" rx="9" ry="6"/>,
-    shape_triangle: <polygon points="12,4 20.5,19 3.5,19"/>,
-    shape_callout: <path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-5l-4 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/>,
-    mirror: <><line x1="12" y1="3" x2="12" y2="21" strokeDasharray="3 2.5"/><path d="M9 8 4 12l5 4z"/><path d="M15 8l5 4-5 4z" opacity=".55"/></>,
-    lone_pair: <><circle cx="8" cy="12" r="2.2" fill="currentColor" stroke="none"/><circle cx="16" cy="12" r="2.2" fill="currentColor" stroke="none"/></>,
-    radical: <circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none"/>,
-    orbital_p: <><path d="M12 12c-4.5-3.5-4.5-9 0-9s4.5 5.5 0 9z" fill="currentColor" fillOpacity=".3"/><path d="M12 12c-4.5 3.5-4.5 9 0 9s4.5-5.5 0-9z" fill="none"/></>,
-    orbital_sp3: <><path d="M12 16c-5-4-5-11 0-11s5 7 0 11z" fill="currentColor" fillOpacity=".2"/><path d="M12 16c-2 2-2 4 0 4s2-2 0-4z" fill="none"/></>,
-    orbital_s: <circle cx="12" cy="12" r="7" fill="currentColor" fillOpacity=".15"/>,
-    equilibrium: <><path d="M3 8h18l-5-4M21 16H3l5 4"/><path d="m16 12 5 4-5 4M8 12 3 8l5-4"/></>,
-    retro: <><path d="M21 12H3m6-6-6 6 6 6"/><path d="M13 7h7M13 17h7"/></>,
-    resonance: <><path d="M3 12h18M16 7l5 5-5 5M8 17l-5-5 5-5"/></>,
-    curved: <><path d="M3 18C8 5 16 5 21 12"/><path d="m15.5 11.5 5.5.5-2.8-4.6"/></>,
-    fishhook: <><path d="M3 18C8 5 16 5 21 12"/><path d="M21 12 19.2 6.8"/></>,
-    arc_arrow: <><path d="M5 17A10 10 0 0 1 19 8"/><path d="m15 5 4 3-3.5 3.5"/></>,
-    arc_converge: <><path d="M4 18A11 11 0 0 1 20 12" opacity=".4" strokeDasharray="2 2"/><path d="M5 6C7 11 11 13 20 13"/><path d="m16 9.5 4 3.5-4 3.5"/></>,
-    arc_inout: <><path d="M3 19Q12 13 21 19" opacity=".4" strokeDasharray="2 2"/><path d="M5 7A8.5 8.5 0 0 0 19 7"/><path d="m15.2 8.2 3.8-1.2.6 4"/></>,
-    plus: <><path d="M12 5v14M5 12h14"/></>, bracket: <><path d="M9 4H5v16h4m6-16h4v16h-4"/></>,
-    undo: <><path d="M9 14 4 9l5-5"/><path d="M4 9h9a6 6 0 0 1 0 12h-2"/></>, redo: <><path d="m15 14 5-5-5-5"/><path d="M20 9h-9a6 6 0 0 0 0 12h2"/></>,
-    download: <><path d="M12 3v12m-5-5 5 5 5-5M4 19v2h16v-2"/></>, moon: <path d="M20 15.5A8 8 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5z"/>,
-    sun: <><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></>,
-    settings: <><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></>,
-    save: <><path d="M5 3h12l4 4v14H3V3z"/><path d="M7 3v6h10V3M7 21v-8h10v8"/></>,
-    zoomIn: <><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5M10.5 7v7m-3.5-3.5h7"/></>,
-    zoomOut: <><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5M7 10.5h7"/></>,
-    rotate: <><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9A7 7 0 0 1 18 6l2 6M4 12l2 6a7 7 0 0 0 12-3"/></>,
-    flip: <><path d="M12 3v18M5 7l4 5-4 5M19 7l-4 5 4 5"/></>,
-    clean: <><path d="m12 3 1.5 5.5L19 10l-5.5 1.5L12 17l-1.5-5.5L5 10l5.5-1.5z"/><path d="m19 15 .8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></>,
-    import: <><path d="M12 16V4m-5 5 5-5 5 5M4 17v4h16v-4"/></>,
-    panelLeft: <><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></>,
-    panelRight: <><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></>,
-    filePlus: <><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 11v6m-3-3h6"/></>,
-    folder: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>,
-    globe: <><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18"/></>,
-    terminal: <><path d="m4 17 6-5-6-5M12 19h8"/></>,
-    plane: <path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>,
-    help: <><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 4.8.8c0 1.7-2.3 2.1-2.3 3.4"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></>,
-  };
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name] ?? paths.atom}</svg>;
-}
-
-function calcFormula(atoms: Atom[], bonds: Bond[]) {
-  const counts: Record<string, number> = {};
-  atoms.forEach((atom) => {
-    if (atom.element in ATOMIC_NUMBERS) {
-      counts[atom.element] = (counts[atom.element] ?? 0) + 1;
-    } else {
-      const gKey = normalizeGroupKey(atom.element);
-      const grp = GROUP_DEFINITIONS[gKey];
-      if (grp) {
-        Object.entries(grp.formulaDelta).forEach(([el, n]) => {
-          counts[el] = (counts[el] ?? 0) + n;
-        });
-      }
-    }
-  });
-  const bondOrderByAtom = new Map<string, number>();
-  bonds.forEach((b) => {
-    const bo = b.kind === 'hbond' ? 0 : b.kind === 'double' ? 2 : b.kind === 'aromatic' ? 1.5 : b.kind === 'triple' ? 3 : 1;
-    bondOrderByAtom.set(b.a, (bondOrderByAtom.get(b.a) ?? 0) + bo);
-    bondOrderByAtom.set(b.b, (bondOrderByAtom.get(b.b) ?? 0) + bo);
-  });
-  const allowedValence = (el: string, charge: number, used: number): { target: number; max: number } => {
-    if (el === 'S') {
-      if (charge === 0) {
-        const target = used <= 2 ? 2 : used <= 4 ? 4 : 6;
-        return { target, max: 6 };
-      }
-      return { target: Math.max(0, 2 + charge), max: 6 + Math.abs(charge) };
-    }
-    if (el === 'P') {
-      if (charge === 0) {
-        const target = used <= 3 ? 3 : 5;
-        return { target, max: 5 };
-      }
-      return { target: Math.max(0, 3 + charge), max: 5 + Math.abs(charge) };
-    }
-    if (el === 'B') {
-      const target = Math.max(0, 3 - charge);
-      return { target, max: Math.max(3, 3 + Math.abs(charge)) };
-    }
-    if (el === 'C' || el === 'Si') {
-      const target = Math.max(0, 4 - Math.abs(charge));
-      return { target, max: 4 };
-    }
-    const base = valence[el] ?? 0;
-    const target = Math.max(0, base + charge);
-    return { target, max: target };
-  };
-  atoms.forEach((atom) => {
-    if (atom.element === 'H' || !(atom.element in valence)) return;
-    const bo = bondOrderByAtom.get(atom.id) ?? 0;
-    const rad = atom.radical ? 1 : 0;
-    const { target } = allowedValence(atom.element, atom.charge ?? 0, bo + rad);
-    const h = Math.max(0, target - bo - rad);
-    if (Number.isFinite(h)) counts.H = (counts.H ?? 0) + Math.floor(h);
-  });
-  const order = ['C', 'H', ...Object.keys(counts).filter((e) => e !== 'C' && e !== 'H').sort()];
-  const formula = formulaWithSubscripts(order.filter((e) => counts[e]).map((e) => `${e}${counts[e] > 1 ? counts[e] : ''}`).join('') || '—');
-  const mass = Object.entries(counts).reduce((sum, [el, n]) => sum + (STANDARD_ATOMIC_WEIGHT[el] ?? 0) * n, 0);
-  const invalid = atoms.filter((atom) => {
-    if (!(atom.element in valence)) return false;
-    const bo = bondOrderByAtom.get(atom.id) ?? 0;
-    const rad = atom.radical ? 1 : 0;
-    const { max } = allowedValence(atom.element, atom.charge ?? 0, bo + rad);
-    return bo + rad > max + 1e-6;
-  }).map((atom) => atom.id);
-  return { formula, mass, counts, invalid };
-}
-function readMember(target: unknown, key: string): unknown {
-  if ((typeof target !== 'object' && typeof target !== 'function') || target === null) return undefined;
-  return Reflect.get(target, key);
-}
-function readCall(target: unknown, name: string, args: unknown[] = []): unknown {
-  const method = readMember(target, name);
-  return typeof method === 'function' ? Reflect.apply(method, target, args) : undefined;
-}
-function isGeneratorConstructor(value: unknown): value is new (...args: unknown[]) => object {
-  return typeof value === 'function';
-}
-function readText(target: unknown, key: string, method: string): string | undefined {
-  const value = readMember(target, key) ?? readCall(target, method);
-  return typeof value === 'string' && value.length ? value : undefined;
-}
-function readNumber(target: unknown, key: string, method: string): number | undefined {
-  const value = readMember(target, key) ?? readCall(target, method);
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
-}
-function engineMetrics(molecule: object) {
-  const formula = readCall(molecule, 'getMolecularFormula');
-  return {
-    formula: readText(formula, 'formula', 'getFormula'),
-    exactMass: readNumber(formula, 'absoluteWeight', 'getAbsoluteWeight'),
-    molecularWeight: readNumber(formula, 'relativeWeight', 'getRelativeWeight'),
-  };
-}
-function drawingFromMolecule(molecule: object): Drawing {
-  readCall(molecule, 'ensureHelperArrays', [7]);
-  const count = readCall(molecule, 'getAllAtoms');
-  if (typeof count !== 'number' || !Number.isInteger(count) || count < 1) throw new Error('La molécula no contiene átomos.');
-  const raw = Array.from({ length: count }, (_, i) => ({
-    element: readCall(molecule, 'getAtomLabel', [i]),
-    x: readCall(molecule, 'getAtomX', [i]),
-    y: readCall(molecule, 'getAtomY', [i]),
-    charge: readCall(molecule, 'getAtomCharge', [i]),
-    radical: readCall(molecule, 'getAtomRadical', [i]),
-  }));
-  const hasCoordinates = raw.some((atom) => typeof atom.x === 'number' && typeof atom.y === 'number' && (atom.x !== 0 || atom.y !== 0));
-  const generated = polygon(450, 270, count, Math.min(110, Math.max(42, count * 13)));
-  const atomScale = 54;
-  const usableX = raw.map((atom) => typeof atom.x === 'number' ? atom.x : 0);
-  const usableY = raw.map((atom) => typeof atom.y === 'number' ? atom.y : 0);
-  const centerX = (Math.min(...usableX) + Math.max(...usableX)) / 2;
-  const centerY = (Math.min(...usableY) + Math.max(...usableY)) / 2;
-  const atoms: Atom[] = raw.map((atom, i) => ({
-    id: id(),
-    x: hasCoordinates ? 450 + (usableX[i] - centerX) * atomScale : generated[i].x,
-    y: hasCoordinates ? 270 + (usableY[i] - centerY) * atomScale : generated[i].y,
-    element: typeof atom.element === 'string' && atom.element ? atom.element : 'C',
-    ...(typeof atom.charge === 'number' && atom.charge !== 0 ? { charge: atom.charge } : {}),
-    ...(typeof atom.radical === 'number' && atom.radical > 0 ? { radical: true } : {}),
-  }));
-  const bondCount = readCall(molecule, 'getAllBonds');
-  if (typeof bondCount !== 'number' || !Number.isInteger(bondCount) || bondCount < 0) throw new Error('No se pudieron leer los enlaces.');
-  const kinds: Record<number, string> = { 1: 'single', 2: 'double', 3: 'triple', 4: 'aromatic' };
-  const cUp = readMember(OCL.Molecule, 'cBondTypeUp');
-  const cDown = readMember(OCL.Molecule, 'cBondTypeDown');
-  const cCross = readMember(OCL.Molecule, 'cBondTypeCross');
-  const bonds: Bond[] = Array.from({ length: bondCount }, (_, i) => {
-    const a = readCall(molecule, 'getBondAtom', [0, i]), b = readCall(molecule, 'getBondAtom', [1, i]);
-    if (typeof a !== 'number' || typeof b !== 'number' || !atoms[a] || !atoms[b]) throw new Error('Enlace inválido en la molécula.');
-    const order = readCall(molecule, 'getBondOrder', [i]);
-    const bType = readCall(molecule, 'getBondType', [i]);
-    const kind = bType === cUp
-      ? 'wedge'
-      : bType === cDown
-        ? 'hash'
-        : bType === cCross
-          ? 'wavy'
-          : (typeof order === 'number' ? kinds[order] ?? 'single' : 'single');
-    return { id: id(), a: atoms[a].id, b: atoms[b].id, kind };
-  });
-  const aromaticEdges = bonds.filter((bond) => bond.kind === 'aromatic');
-  const used = new Set<string>();
-  aromaticEdges.forEach((bond) => {
-    const a = atoms.find((atom) => atom.id === bond.a), b = atoms.find((atom) => atom.id === bond.b);
-    if (!a || !b) return;
-    if (!used.has(a.id) && !used.has(b.id)) {
-      bond.kind = 'double';
-      used.add(a.id); used.add(b.id);
-    } else {
-      bond.kind = 'single';
-    }
-  });
-  return { atoms, bonds, notes: [] };
-}
-function applyCipLabels(molecule: object, atoms: Atom[]) {
-  return atoms.map((atom, i) => {
-    const descriptor = readCall(molecule, 'getCIPDescriptor', [i]);
-    if (typeof descriptor === 'string' && /^(R|S|E|Z)$/i.test(descriptor)) return { ...atom, cip: descriptor.toUpperCase() };
-    const symmetry = readCall(molecule, 'getSymmetry', [i]);
-    return typeof symmetry === 'string' && /^(R|S|E|Z)$/i.test(symmetry) ? { ...atom, cip: symmetry.toUpperCase() } : atom;
-  });
-}
-function kekulizeAromatic(drawing: Drawing): Drawing {
-  const aromaticEdges = drawing.bonds.filter((bond) => bond.kind === 'aromatic');
-  if (!aromaticEdges.length) return drawing;
-  const used = new Set<string>();
-  const bonds = drawing.bonds.map((bond) => {
-    if (bond.kind !== 'aromatic') return bond;
-    if (!used.has(bond.a) && !used.has(bond.b)) {
-      used.add(bond.a); used.add(bond.b);
-      return { ...bond, kind: 'double' };
-    }
-    return { ...bond, kind: 'single' };
-  });
-  return { ...drawing, bonds };
-}
-function molfileOf(drawing: Drawing, includeAtomMap = false) {
-  const atomIndex = new Map(drawing.atoms.map((atom, i) => [atom.id, i + 1]));
-  const exportBonds = drawing.bonds.filter((b) => b.kind !== 'hbond');
-  const hasStereo = exportBonds.some((b) => b.kind === 'wedge' || b.kind === 'hash');
-  const lines = ['Radicraft', '  Radicraft Open-Source', '', `${drawing.atoms.length.toString().padStart(3)}${exportBonds.length.toString().padStart(3)}  0  0${hasStereo ? '  1' : '  0'}  0            999 V2000`];
-  drawing.atoms.forEach((a, idx) => {
-    const safeEl = includeAtomMap && !(a.element in ATOMIC_NUMBERS) ? 'C' : a.element.slice(0, 3);
-    const mapCol = includeAtomMap ? String(idx + 1).padStart(3) : '  0';
-    lines.push(`${(a.x / 40).toFixed(4).padStart(10)}${(-a.y / 40).toFixed(4).padStart(10)}${'0.0000'.padStart(10)} ${safeEl.padEnd(3)} 0  0  0  0  0  0  0  0  0${mapCol}  0  0`);
-  });
-  const orders: Record<string, number> = { single: 1, double: 2, triple: 3, aromatic: 4, wedge: 1, hash: 1, wavy: 1, dative: 1 };
-  const stereoCodes: Record<string, number> = { wedge: 1, hash: 6, wavy: 4 };
-  exportBonds.forEach((b) => lines.push(`${String(atomIndex.get(b.a) ?? 1).padStart(3)}${String(atomIndex.get(b.b) ?? 1).padStart(3)}${String(orders[b.kind] ?? 1).padStart(3)}${String(stereoCodes[b.kind] ?? 0).padStart(3)}  0  0  0`));
-  const charged = drawing.atoms.filter((a) => a.charge && a.charge !== 0);
-  for (let i = 0; i < charged.length; i += 8) {
-    const chunk = charged.slice(i, i + 8);
-    const pairs = chunk.map((a) => `${String(atomIndex.get(a.id) ?? 1).padStart(4)}${String(a.charge).padStart(4)}`).join('');
-    lines.push(`M  CHG${String(chunk.length).padStart(3)}${pairs}`);
-  }
-  const radicals = drawing.atoms.filter((a) => a.radical);
-  for (let i = 0; i < radicals.length; i += 8) {
-    const chunk = radicals.slice(i, i + 8);
-    const pairs = chunk.map((a) => `${String(atomIndex.get(a.id) ?? 1).padStart(4)}   2`).join('');
-    lines.push(`M  RAD${String(chunk.length).padStart(3)}${pairs}`);
-  }
-  return `${lines.join('\n')}\nM  END\n`;
-}
-function download(name: string, data: BlobPart, type: string) {
-  const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob([data], { type })); link.download = name; link.click(); window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-}
-
-let oclResourcesPromise: Promise<void> | null = null;
-function ensureOclResources(): Promise<void> {
-  if (!oclResourcesPromise) {
-    const res = readMember(OCL, 'Resources');
-    const regUrl = readMember(res, 'registerFromUrl');
-    if (typeof regUrl === 'function') {
-      oclResourcesPromise = Promise.resolve(Reflect.apply(regUrl, res, []) as Promise<void>).catch((err) => {
-        oclResourcesPromise = null;
-        throw err;
-      });
-    } else {
-      oclResourcesPromise = Promise.resolve();
-    }
-  }
-  return oclResourcesPromise;
-}
-
-const STORAGE_KEY = 'molecula-studio-tabs-v1';
-const USER_PREFS_KEY = 'radicraft-user-prefs-v1';
-const CUSTOM_TEMPLATES_KEY = 'radicraft-custom-templates-v1';
-
-const DEFAULT_OPEN_SECTIONS = {
-  select: true,
-  bonds: true,
-  bondsMore: false,
-  rings: true,
-  ringsMore: false,
-  tools: true,
-  atoms: true,
-  groupsMore: false,
-  reaction: false,
-  excited: false,
-  stereo: false,
-  orbitals: false,
-  shapes: false,
-  rightProps: true,
-  rightIds: true,
-  rightExport: true,
-};
-
-type StoredUserPrefs = {
-  lang: AppLang;
-  themeMode: ThemeMode;
-  customThemes: CustomThemes;
-  uiScale: number;
-  panelOpen: boolean;
-  leftPanelOpen: boolean;
-  cipEnabled: boolean;
-  documentStyle: DocumentStyle;
-  openSections: typeof DEFAULT_OPEN_SECTIONS;
-  gridMode: 'dots' | 'hex' | 'none';
-  gridSnap: boolean;
-  gridScale: number;
-  gridAngle: number;
-  smartGuidesEnabled: boolean;
-  restoreSession: boolean;
-  autoLookupIupac: boolean;
-  offlineMode?: boolean;
-  customShortcuts?: Record<string, string>;
-};
-
-function loadUserPrefs(): StoredUserPrefs {
-  const legacyScale = (() => {
-    try {
-      const v = Number(localStorage.getItem('chemraw-ui-scale-v2'));
-      return Number.isFinite(v) && v >= 80 && v <= 150 ? v : 100;
-    } catch {
-      return 100;
-    }
-  })();
-  const defaults: StoredUserPrefs = {
-    lang: 'es',
-    themeMode: 'system',
-    customThemes: { dark: {}, light: {} },
-    uiScale: legacyScale,
-    panelOpen: true,
-    leftPanelOpen: true,
-    cipEnabled: false,
-    documentStyle: documentPresets[0],
-    openSections: DEFAULT_OPEN_SECTIONS,
-    gridMode: 'dots',
-    gridSnap: true,
-    gridScale: 100,
-    gridAngle: 0,
-    smartGuidesEnabled: true,
-    restoreSession: true,
-    autoLookupIupac: false,
-    offlineMode: false,
-    customShortcuts: {},
-  };
-  try {
-    const raw = localStorage.getItem(USER_PREFS_KEY) ?? localStorage.getItem('chemraw-user-prefs-v1');
-    if (!raw) return defaults;
-    const p = JSON.parse(raw) as Partial<StoredUserPrefs>;
-    return {
-      lang: p.lang === 'en' || p.lang === 'es' ? p.lang : defaults.lang,
-      themeMode: p.themeMode === 'dark' || p.themeMode === 'light' || p.themeMode === 'system' ? p.themeMode : defaults.themeMode,
-      customThemes: p.customThemes && typeof p.customThemes === 'object'
-        ? { dark: { ...(p.customThemes.dark ?? {}) }, light: { ...(p.customThemes.light ?? {}) } }
-        : { dark: {}, light: {} },
-      uiScale: typeof p.uiScale === 'number' && p.uiScale >= 80 && p.uiScale <= 150 ? p.uiScale : defaults.uiScale,
-      panelOpen: typeof p.panelOpen === 'boolean' ? p.panelOpen : defaults.panelOpen,
-      leftPanelOpen: typeof p.leftPanelOpen === 'boolean' ? p.leftPanelOpen : defaults.leftPanelOpen,
-      cipEnabled: typeof p.cipEnabled === 'boolean' ? p.cipEnabled : defaults.cipEnabled,
-      documentStyle: p.documentStyle && typeof p.documentStyle === 'object' ? { ...defaults.documentStyle, ...p.documentStyle } : defaults.documentStyle,
-      openSections: p.openSections && typeof p.openSections === 'object' ? { ...DEFAULT_OPEN_SECTIONS, ...p.openSections } : DEFAULT_OPEN_SECTIONS,
-      gridMode: p.gridMode === 'dots' || p.gridMode === 'hex' || p.gridMode === 'none' ? p.gridMode : defaults.gridMode,
-      gridSnap: typeof p.gridSnap === 'boolean' ? p.gridSnap : defaults.gridSnap,
-      gridScale: typeof p.gridScale === 'number' && p.gridScale >= 25 && p.gridScale <= 400 ? p.gridScale : defaults.gridScale,
-      gridAngle: typeof p.gridAngle === 'number' ? p.gridAngle : defaults.gridAngle,
-      smartGuidesEnabled: typeof p.smartGuidesEnabled === 'boolean' ? p.smartGuidesEnabled : defaults.smartGuidesEnabled,
-      restoreSession: typeof p.restoreSession === 'boolean' ? p.restoreSession : defaults.restoreSession,
-      autoLookupIupac: typeof p.autoLookupIupac === 'boolean' ? p.autoLookupIupac : defaults.autoLookupIupac,
-      offlineMode: typeof p.offlineMode === 'boolean' ? p.offlineMode : false,
-      customShortcuts: p.customShortcuts && typeof p.customShortcuts === 'object' ? { ...p.customShortcuts } : {},
-    };
-  } catch {
-    return defaults;
-  }
-}
-
-function loadInitialTabs(restore = true): DocTab[] {
-  if (restore) {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as DocTab[];
-        if (Array.isArray(parsed) && parsed.length > 0 && parsed[0].drawing?.atoms) return parsed;
-      }
-    } catch { /* ignore */ }
-  }
-  return [{ id: 'tab-1', name: 'Molécula 1', drawing: initialDrawing }];
-}
+import { Icon } from './components/Icon';
+import { renderColoredChemicalLabel, formulaWithSubscripts, withChemicalSubscripts } from './renderer/labelRenderer';
+import {
+  applyCipLabels,
+  calcFormula,
+  drawingFromMolecule,
+  engineMetrics,
+  ensureOclResources,
+  id,
+  isGeneratorConstructor,
+  kekulizeAromatic,
+  molfileOf,
+  polygon,
+  readCall,
+  readMember,
+  valence,
+} from './chemistry/oclHelpers';
+import {
+  ARROW_TOOL_SET,
+  BOND_LENGTH,
+  CANVAS_BG_SWATCHES,
+  CUSTOM_TEMPLATES_KEY,
+  DEFAULT_OPEN_SECTIONS,
+  SHAPE_TOOLS,
+  SHAPE_TOOL_SET,
+  STORAGE_KEY,
+  USER_PREFS_KEY,
+  buildCalloutPathD,
+  colorSwatches,
+  customLabels,
+  documentPresets,
+  download,
+  elements,
+  getArcInOutGeometry,
+  getElectronArrowGeometry,
+  getNoteDefaultBox,
+  initialDrawing,
+  isBoxLikeKind,
+  isHexDark,
+  loadInitialTabs,
+  loadUserPrefs,
+  photochemChips,
+  ringTemplates,
+  snapAngle,
+  toolGroups,
+  type CustomTemplateData,
+  type DocTab,
+  type RingTemplate,
+  type StoredUserPrefs,
+  type Tool,
+} from './appConfig';
 
 export default function App() {
   const initialPrefs = useMemo(loadUserPrefs, []);
@@ -4064,7 +3534,7 @@ export default function App() {
     return new Promise((resolve, reject) => {
       let worker: Worker;
       try {
-        worker = new Worker(new URL('./conformerWorker.ts', import.meta.url), { type: 'module' });
+        worker = new Worker(new URL('./workers/conformerWorker.ts', import.meta.url), { type: 'module' });
       } catch (err) {
         setCalcBusy(null);
         reject(err instanceof Error ? err : new Error('No se pudo iniciar el hilo de cálculo 3D.'));
@@ -6716,295 +6186,21 @@ export default function App() {
       );
     })()}
     {quickImportOpen && <QuickImportModal lang={lang} offlineMode={offlineMode} hasExistingContent={drawing.atoms.length > 0 || drawing.notes.length > 0} onClose={() => setQuickImportOpen(false)} onDisableOffline={() => { setOfflineMode(false); setNotice(L('Modo avión desactivado: búsquedas online disponibles', 'Airplane mode disabled: online lookups available')); }} onImportQuery={handleSmartImportQuery} onImportFile={(f, mode) => openMolFile(f, mode)} />}
-    {cheatsheetOpen && <div className="modal-backdrop" onClick={() => setCheatsheetOpen(false)}><div className="dialog cheatsheet-dialog" onClick={(e) => e.stopPropagation()}><div className="dialog-head"><div><span className="eyebrow">{L('MANUAL RÁPIDO · RADICRAFT', 'QUICK REFERENCE · RADICRAFT')}</span><h2>{L('Atajos de teclado y trucos', 'Keyboard shortcuts & tips')}</h2></div><button onClick={() => setCheatsheetOpen(false)}>×</button></div>
-      <div className="cheatsheet-grid">
-        <div className="cs-section">
-          <h3>{L('Herramientas y dibujo', 'Tools & drawing')}</h3>
-          <div className="cs-row"><span><kbd>V</kbd> / <kbd>Z</kbd> / <kbd>X</kbd></span><span>{L('Selección / Lazo / Borrador continuo', 'Select / Lasso / Continuous eraser')}</span></div>
-          <div className="cs-row"><span><kbd>Q</kbd> / <kbd>E</kbd></span><span>{L('Barra izquierda / derecha (también Ctrl+B)', 'Left / right sidebar (also Ctrl+B)')}</span></div>
-          <div className="cs-row"><span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></span><span>{L('Enlace sencillo / doble / triple', 'Single / double / triple bond')}</span></div>
-          <div className="cs-row"><span><kbd>W</kbd> / <kbd>D</kbd> / <kbd>U</kbd></span><span>{L('Cuña sólida / discontinua / ondulada', 'Solid / hashed / wavy wedge')}</span></div>
-          <div className="cs-row"><span><kbd>A</kbd> · <kbd>6</kbd> <kbd>5</kbd> <kbd>4</kbd></span><span>{L('Benceno · Ciclohexano / 5 / 4', 'Benzene · Cyclohexane / 5 / 4')}</span></div>
-          <div className="cs-row"><span><kbd>G</kbd> / <kbd>T</kbd></span><span>{L('Cadena 2 clics (F/R cis/trans) / Texto', '2-click chain (F/R cis/trans) / Text')}</span></div>
-          <div className="cs-row"><span><kbd>R</kbd> / <kbd>[</kbd> <kbd>]</kbd></span><span>{L('Rotar anillo, flecha, ciclo, orbital o espejo (+30° · Shift 15°)', 'Rotate ring, arrow, cycle, orbital or mirror (+30° · Shift 15°)')}</span></div>
-          <div className="cs-row"><span><kbd>F</kbd></span><span>{L('Invertir flecha catalítica (lado/curvatura) o cis/trans', 'Flip catalytic arrow side/curvature or chain cis/trans')}</span></div>
-          <div className="cs-row"><span><kbd>Tab</kbd></span><span>{L('Ángulo personalizado (anillo, flecha, orbital, espejo o selección)', 'Custom angle dialog (ring, arrow, orbital, mirror or selection)')}</span></div>
-        </div>
-        <div className="cs-section">
-          <h3>{L('Sobre átomo o enlace (Hover)', 'Hover atom or bond')}</h3>
-          <div className="cs-row"><span><kbd>C</kbd> <kbd>N</kbd> <kbd>O</kbd> <kbd>F</kbd> <kbd>S</kbd> <kbd>P</kbd> <kbd>B</kbd> <kbd>I</kbd> <kbd>H</kbd></span><span>{L('Cambiar elemento sin salir de herramienta', 'Change element without switching tools')}</span></div>
-          <div className="cs-row"><span><kbd>L</kbd> / <kbd>R</kbd></span><span>{L('Cloro (Cl) / Bromo (Br)', 'Chlorine (Cl) / Bromine (Br)')}</span></div>
-          <div className="cs-row"><span><kbd>K</kbd></span><span>{L('Añadir carbonilo (=O)', 'Add carbonyl (=O)')}</span></div>
-          <div className="cs-row"><span><kbd>+</kbd> / <kbd>-</kbd></span><span>{L('Carga +1 / −1', 'Charge +1 / −1')}</span></div>
-          <div className="cs-row"><span><kbd>Enter</kbd> / {L('Doble clic', 'Double-click')}</span><span>{L('Escribir grupo libre (COOH, Boc, Ph…)', 'Type custom group (COOH, Boc, Ph…)')}</span></div>
-          <div className="cs-row"><span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> · <kbd>W</kbd> <kbd>D</kbd> <kbd>U</kbd></span><span>{L('Cambiar orden o cuña del enlace', 'Change bond order or stereo wedge')}</span></div>
-          <div className="cs-row"><span><kbd>{L('Supr', 'Del')}</kbd></span><span>{L('Borrar elemento bajo el cursor', 'Delete element under cursor')}</span></div>
-        </div>
-        <div className="cs-section">
-          <h3>{L('Edición y navegación', 'Editing & navigation')}</h3>
-          <div className="cs-row"><span><kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd></span><span>{L('Deshacer / Rehacer', 'Undo / Redo')}</span></div>
-          <div className="cs-row"><span><kbd>Ctrl+C</kbd> / <kbd>Ctrl+V</kbd></span><span>{L('Copiar / Pegar (o añadir SMILES/MOL)', 'Copy / Paste (or append SMILES/MOL)')}</span></div>
-          <div className="cs-row"><span><kbd>Ctrl+D</kbd> / <kbd>Ctrl+A</kbd></span><span>{L('Duplicar / Seleccionar todo', 'Duplicate / Select all')}</span></div>
-          <div className="cs-row"><span><kbd>Ctrl+Shift+K</kbd></span><span>{L('Limpiar / optimizar estructura 2D', 'Clean / optimize 2D structure')}</span></div>
-          <div className="cs-row"><span><kbd>Alt</kbd> + {L('mover', 'move')}</span><span>{L('Desactivar imán (ciclos, orbitales, fusión)', 'Bypass magnetic snap (cycles, orbitals, fusion)')}</span></div>
-          <div className="cs-row"><span><kbd>Space</kbd> + {L('arrastrar', 'drag')}</span><span>{L('Mover el lienzo (Pan) · Ctrl+0 centrar 100%', 'Pan canvas · Ctrl+0 reset 100%')}</span></div>
-          <div className="cs-row"><span><kbd>Ctrl+,</kbd> / <kbd>Esc</kbd></span><span>{L('Opciones (temas/idioma) / Cancelar herramienta o 3D', 'Settings (themes/language) / Cancel tool or 3D')}</span></div>
-          <div className="cs-row"><span>{L('Clic en número', 'Click any number')}</span><span>{L('Teclear valor exacto (px, %, °) · Esquinas escalan', 'Type exact value (px, %, °) · Corners resize')}</span></div>
-        </div>
-        <div className="cs-section">
-          <h3>{L('Química computacional y flujo pro', 'Comp-chem & pro workflow')}</h3>
-          <div className="cs-row"><span><kbd>Ctrl+K</kbd></span><span>{L('Importar Nombre, CAS, SMILES, InChI, PDB, CIF, CDXML', 'Import Name, CAS, SMILES, InChI, PDB, CIF, CDXML')}</span></div>
-          <div className="cs-row"><span>{L('Arrastrar .log/.out', 'Drop .log/.out')}</span><span>{L('Analizar Gaussian/ORCA + espectros IR y UV-Vis SVG', 'Analyze Gaussian/ORCA + vector IR & UV-Vis spectra')}</span></div>
-          <div className="cs-row"><span>{L('Doble clic elemento', 'Double-click item')}</span><span>{L('Editar flecha, orbital, texto enriquecido o LaTeX (\\ce{})', 'Edit arrow, orbital, rich text or LaTeX (\\ce{})')}</span></div>
-          <div className="cs-row"><span><kbd>Ctrl+Shift+C</kbd></span><span>{L('Copiar PNG 600 DPI transparente', 'Copy transparent 600 DPI PNG')}</span></div>
-          <div className="cs-row"><span>{L('Arrastrar imagen', 'Drop image')}</span><span>{L('Calco de fondo (no se exporta) · Doble clic pestaña renombra', 'Tracing overlay (not exported) · Double-click tab renames')}</span></div>
-          <div className="cs-row"><span><kbd>?</kbd> / <kbd>F1</kbd></span><span>{L('Abrir / cerrar este manual', 'Toggle this guide')}</span></div>
-        </div>
-      </div>
-      <div className="dialog-actions"><button className="primary-btn" onClick={() => setCheatsheetOpen(false)}>{L('Entendido', 'Got it')}</button></div>
-    </div></div>}
+    {cheatsheetOpen && <CheatsheetModal lang={lang} onClose={() => setCheatsheetOpen(false)} />}
     {compChemData && <CompChemModal lang={lang} atoms={compChemData.atoms} defaultCharge={compChemData.totalCharge} title={activeTab.name} onClose={() => setCompChemData(null)} onDownload={(filename, content) => { download(filename, content, 'text/plain'); setNotice(L(`Archivo ${filename} descargado`, `Downloaded ${filename}`)); }} onCopy={(content) => { navigator.clipboard?.writeText(content); setNotice(L('Input copiado al portapapeles', 'Input copied to clipboard')); }} />}
-    {editingNote && <div className="modal-backdrop" onClick={() => setEditingNote(null)}><div className="dialog" onClick={(e) => e.stopPropagation()}><div className="dialog-head"><div><span className="eyebrow">{editingNote.kind === 'energy_level' ? L('NIVEL DE ENERGÍA', 'ENERGY LEVEL') : editingNote.kind === 'highlight_box' ? L('RECUADRO DE RESALTADO', 'HIGHLIGHT BOX') : SHAPE_TOOL_SET.has(editingNote.kind) ? L('FORMA / DIAGRAMA', 'SHAPE / DIAGRAM') : editingNote.kind === 'polymer' ? L('CORCHETE DE POLÍMERO', 'POLYMER BRACKET') : editingNote.kind === 'bracket' ? L('CORCHETES', 'BRACKETS') : L('EDITAR ANOTACIÓN / FLECHA', 'EDIT ANNOTATION / ARROW')}</span><h2>{editingNote.kind === 'energy_level' ? L('Editar nivel de energía', 'Edit energy level') : editingNote.kind === 'highlight_box' ? L('Editar recuadro de resaltado', 'Edit highlight box') : SHAPE_TOOL_SET.has(editingNote.kind) ? L('Editar forma', 'Edit shape') : editingNote.kind === 'polymer' ? L('Editar corchete de polímero', 'Edit polymer bracket') : editingNote.kind === 'bracket' ? L('Editar corchetes', 'Edit brackets') : L('Propiedades del elemento', 'Element properties')}</h2></div><button onClick={() => setEditingNote(null)}>×</button></div>
-      {['arrow', 'equilibrium', 'retro', 'hv_arrow', 'nonrad_arrow', 'dashed_arrow', 'curved', 'fishhook', 'arc_arrow', 'arc_converge', 'arc_inout'].includes(editingNote.kind) ? (
-        <div className="note-edit-grid">
-          <label>{L('Texto superior (reactivos / hν / ISC)', 'Top text (reagents / hν / ISC)')}<input className="text-input" value={editingNote.topText ?? ''} onChange={(e) => setEditingNote({ ...editingNote, topText: e.target.value })} placeholder={L('Ej. Pd(PPh3)4, K2CO3 o hν (365 nm)', 'e.g. Pd(PPh3)4, K2CO3 or hν (365 nm)')} autoFocus/></label>
-          <label>{L('Texto inferior (disolvente / T / rendimiento)', 'Bottom text (solvent / T / yield)')}<input className="text-input" value={editingNote.bottomText ?? ''} onChange={(e) => setEditingNote({ ...editingNote, bottomText: e.target.value })} placeholder={L('Ej. THF/H2O, 80 °C, 12 h (92%)', 'e.g. THF/H2O, 80 °C, 12 h (92%)')}/></label>
-          {editingNote.kind === 'arc_arrow' ? (
-            <>
-              <label>
-                <span className="sp-label-row">{L('Radio del arco', 'Arc radius')} <EditableNumber lang={lang} value={editingNote.radius ?? 115} min={40} max={320} suffix=" px" onChange={(v) => setEditingNote({ ...editingNote, radius: v })} /></span>
-                <input type="range" min={50} max={240} step={5} value={Math.min(240, Math.max(50, editingNote.radius ?? 115))} onChange={(e) => setEditingNote({ ...editingNote, radius: Number(e.target.value) })} />
-              </label>
-              <label>
-                <span className="sp-label-row">{L('Amplitud del arco', 'Arc sweep')} <EditableNumber lang={lang} value={editingNote.sweepDeg ?? 75} min={15} max={300} suffix="°" onChange={(v) => setEditingNote({ ...editingNote, sweepDeg: v })} /></span>
-                <input type="range" min={20} max={180} step={5} value={Math.min(180, Math.max(20, editingNote.sweepDeg ?? 75))} onChange={(e) => setEditingNote({ ...editingNote, sweepDeg: Number(e.target.value) })} />
-              </label>
-            </>
-          ) : (
-            <label>
-              <span className="sp-label-row">{L('Largo', 'Length')} <EditableNumber lang={lang} value={editingNote.length ?? 92} min={30} max={360} suffix=" px" onChange={(v) => setEditingNote({ ...editingNote, length: v })} /></span>
-              <input type="range" min={36} max={260} step={4} value={Math.min(260, Math.max(36, editingNote.length ?? 92))} onChange={(e) => setEditingNote({ ...editingNote, length: Number(e.target.value) })} />
-            </label>
-          )}
-          {(editingNote.kind === 'curved' || editingNote.kind === 'fishhook') && (
-            <label>
-              <span className="sp-label-row">{L('Curvatura del arco', 'Arch curvature')} <EditableNumber lang={lang} value={editingNote.cy && editingNote.cy >= 8 && editingNote.cy <= 220 ? editingNote.cy : Math.round(Math.max(18, (editingNote.length ?? 84) * 0.48))} min={10} max={180} suffix=" px" onChange={(v) => setEditingNote({ ...editingNote, cy: v })} /></span>
-              <input type="range" min={12} max={140} step={2} value={Math.min(140, Math.max(12, editingNote.cy && editingNote.cy >= 8 && editingNote.cy <= 220 ? editingNote.cy : Math.round(Math.max(18, (editingNote.length ?? 84) * 0.48))))} onChange={(e) => setEditingNote({ ...editingNote, cy: Number(e.target.value) })} />
-            </label>
-          )}
-          {(editingNote.kind === 'arc_converge' || editingNote.kind === 'arc_inout' || editingNote.kind === 'arc_arrow' || editingNote.kind === 'curved' || editingNote.kind === 'fishhook') && (
-            <label className="check-row" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
-              <input type="checkbox" checked={Boolean(editingNote.flip)} onChange={(e) => setEditingNote({ ...editingNote, flip: e.target.checked })} />
-              {L('Invertir lado / curvatura', 'Flip side / curvature')}
-            </label>
-          )}
-          <label>
-            <span className="sp-label-row">{L('Grosor (ancho)', 'Thickness (width)')} <EditableNumber lang={lang} value={editingNote.strokeWidth ?? 1.8} min={0.8} max={6} step={0.2} decimals={1} suffix=" px" onChange={(v) => setEditingNote({ ...editingNote, strokeWidth: v })} /></span>
-            <input type="range" min={1} max={5} step={0.2} value={Math.min(5, Math.max(1, editingNote.strokeWidth ?? 1.8))} onChange={(e) => setEditingNote({ ...editingNote, strokeWidth: Number(e.target.value) })} />
-          </label>
-          <label>
-            <span className="sp-label-row">{L('Ángulo', 'Angle')} <EditableNumber lang={lang} value={editingNote.angle ?? 0} min={-180} max={360} suffix="°" onChange={(v) => setEditingNote({ ...editingNote, angle: v })} /></span>
-            <input type="range" min={-180} max={180} step={5} value={editingNote.angle ?? 0} onChange={(e) => setEditingNote({ ...editingNote, angle: Number(e.target.value) })} />
-            <div className="gp-chips">{[0, 30, 45, 60, 90, 120, 180, -45, -90].map((deg) => <button key={deg} type="button" className={(editingNote.angle ?? 0) === deg ? 'active' : ''} onClick={() => setEditingNote({ ...editingNote, angle: deg })}>{deg}°</button>)}</div>
-          </label>
-        </div>
-      ) : ORBITAL_KIND_SET.has(editingNote.kind) ? (
-        <div className="note-edit-grid">
-          <label>
-            <span className="sp-label-row">{L('Tamaño', 'Size')} <EditableNumber lang={lang} value={editingNote.size ?? 28} min={3} max={120} suffix=" px" onChange={(v) => setEditingNote({ ...editingNote, size: v })} /></span>
-            <input type="range" min={3} max={90} step={1} value={editingNote.size ?? 28} onChange={(e) => setEditingNote({ ...editingNote, size: Number(e.target.value) })} />
-          </label>
-          <label>
-            <span className="sp-label-row">{L('Ángulo', 'Angle')} <EditableNumber lang={lang} value={editingNote.angle ?? 0} min={-180} max={360} suffix="°" onChange={(v) => setEditingNote({ ...editingNote, angle: v })} /></span>
-            <input type="range" min={-180} max={180} step={5} value={editingNote.angle ?? 0} onChange={(e) => setEditingNote({ ...editingNote, angle: Number(e.target.value) })} />
-            <div className="gp-chips">{[0, 30, 45, 60, 90, 120, 180, -45, -90].map((deg) => <button key={deg} type="button" className={(editingNote.angle ?? 0) === deg ? 'active' : ''} onClick={() => setEditingNote({ ...editingNote, angle: deg })}>{deg}°</button>)}</div>
-          </label>
-          {editingNote.kind !== 'lone_pair' && editingNote.kind !== 'radical' && (
-            <label className="check-row" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
-              <input type="checkbox" checked={Boolean(editingNote.showSigns)} onChange={(e) => setEditingNote({ ...editingNote, showSigns: e.target.checked })} />
-              {L('Mostrar signos de fase (+ / −)', 'Show phase signs (+ / −)')}
-            </label>
-          )}
-        </div>
-      ) : editingNote.kind === 'energy_level' ? (
-        <div className="note-edit-grid">
-          <label>
-            {L('Etiqueta del estado (S₀, S₁, T₁, CT, HOMO…)', 'State label (S₀, S₁, T₁, CT, HOMO…)')}
-            <input className="text-input" value={editingNote.text ?? ''} onChange={(e) => setEditingNote({ ...editingNote, text: e.target.value })} placeholder="S₁" autoFocus/>
-          </label>
-          <div className="gp-chips">
-            {['S₀', 'S₁', 'S₂', 'T₁', 'T₂', 'CT', 'D₀', 'D₁', 'HOMO', 'LUMO'].map((st) => (
-              <button key={st} type="button" className={(editingNote.text ?? '') === st ? 'active' : ''} onClick={() => setEditingNote({ ...editingNote, text: st })}>{st}</button>
-            ))}
-          </div>
-          <div className="gp-chips">
-            <button type="button" className={(editingNote.borderStyle ?? 'solid') === 'solid' ? 'active' : ''} onClick={() => setEditingNote({ ...editingNote, borderStyle: 'solid' })}>{L('Línea continua', 'Solid line')}</button>
-            <button type="button" className={editingNote.borderStyle === 'dashed' ? 'active' : ''} onClick={() => setEditingNote({ ...editingNote, borderStyle: 'dashed' })}>{L('Línea discontinua', 'Dashed line')}</button>
-            <button type="button" className={(editingNote.labelPos ?? 'right') === 'right' ? 'active' : ''} onClick={() => setEditingNote({ ...editingNote, labelPos: 'right' })}>{L('Texto a la derecha', 'Label right')}</button>
-            <button type="button" className={editingNote.labelPos === 'left' ? 'active' : ''} onClick={() => setEditingNote({ ...editingNote, labelPos: 'left' })}>{L('Texto a la izquierda', 'Label left')}</button>
-          </div>
-          <label>
-            <span className="sp-label-row">{L('Ancho del nivel', 'Level width')} <EditableNumber lang={lang} value={editingNote.length ?? 76} min={28} max={280} suffix=" px" onChange={(v) => setEditingNote({ ...editingNote, length: v })} /></span>
-            <input type="range" min={32} max={220} step={4} value={Math.min(220, Math.max(32, editingNote.length ?? 76))} onChange={(e) => setEditingNote({ ...editingNote, length: Number(e.target.value) })} />
-          </label>
-          <div className="cc-inline-pair">
-            <label>
-              <span className="sp-label-row">{L('Grosor', 'Thickness')} <EditableNumber lang={lang} value={editingNote.strokeWidth ?? 2.8} min={1} max={7} step={0.2} decimals={1} suffix=" px" onChange={(v) => setEditingNote({ ...editingNote, strokeWidth: v })} /></span>
-              <input type="range" min={1} max={6} step={0.2} value={Math.min(6, Math.max(1, editingNote.strokeWidth ?? 2.8))} onChange={(e) => setEditingNote({ ...editingNote, strokeWidth: Number(e.target.value) })} />
-            </label>
-            <label>
-              <span className="sp-label-row">{L('Tamaño texto', 'Label size')} <EditableNumber lang={lang} value={editingNote.fontSize ?? 13} min={8} max={32} suffix=" px" onChange={(v) => setEditingNote({ ...editingNote, fontSize: v })} /></span>
-              <input type="range" min={9} max={28} step={1} value={Math.min(28, Math.max(9, editingNote.fontSize ?? 13))} onChange={(e) => setEditingNote({ ...editingNote, fontSize: Number(e.target.value) })} />
-            </label>
-          </div>
-        </div>
-      ) : editingNote.kind === 'highlight_box' ? (
-        <div className="note-edit-grid">
-          <label>{L('Etiqueta (vacío para ocultar)', 'Label (blank to hide)')}<input className="text-input" value={editingNote.text ?? ''} onChange={(e) => setEditingNote({ ...editingNote, text: e.target.value })} placeholder={L('p. ej. Donador, Aceptor, Cromóforo…', 'e.g. Donor, Acceptor, Chromophore…')} autoFocus/></label>
-          <div className="gp-chips">
-            {[
-              { label: L('Donador', 'Donor'), val: L('Donador (D)', 'Donor (D)') },
-              { label: L('Aceptor', 'Acceptor'), val: L('Aceptor (A)', 'Acceptor (A)') },
-              { label: L('Cromóforo', 'Chromophore'), val: L('Cromóforo', 'Chromophore') },
-              { label: L('Ligando', 'Ligand'), val: L('Ligando', 'Ligand') },
-              { label: L('Sitio activo', 'Active site'), val: L('Sitio activo', 'Active site') },
-              { label: L('Sin texto', 'None'), val: '' },
-            ].map((preset) => (
-              <button key={preset.label} type="button" className={(editingNote.text ?? '') === preset.val ? 'active' : ''} onClick={() => setEditingNote({ ...editingNote, text: preset.val })}>{preset.label}</button>
-            ))}
-          </div>
-          <div className="gp-chips">
-            <button type="button" className={(editingNote.borderStyle ?? 'dashed') === 'dashed' ? 'active' : ''} onClick={() => setEditingNote({ ...editingNote, borderStyle: 'dashed' })}>{L('Borde discontinuo', 'Dashed border')}</button>
-            <button type="button" className={editingNote.borderStyle === 'solid' ? 'active' : ''} onClick={() => setEditingNote({ ...editingNote, borderStyle: 'solid' })}>{L('Borde sólido', 'Solid border')}</button>
-            <button type="button" className={(editingNote.labelPos ?? 'top') === 'top' ? 'active' : ''} onClick={() => setEditingNote({ ...editingNote, labelPos: 'top' })}>{L('Arriba', 'Top')}</button>
-            <button type="button" className={editingNote.labelPos === 'inside' ? 'active' : ''} onClick={() => setEditingNote({ ...editingNote, labelPos: 'inside' })}>{L('Dentro', 'Inside')}</button>
-            <button type="button" className={editingNote.labelPos === 'bottom' ? 'active' : ''} onClick={() => setEditingNote({ ...editingNote, labelPos: 'bottom' })}>{L('Abajo', 'Bottom')}</button>
-          </div>
-          <div className="cc-inline-pair">
-            <label>
-              <span className="sp-label-row">{L('Ancho', 'Width')} <EditableNumber lang={lang} value={editingNote.width ?? 110} min={36} max={420} suffix=" px" onChange={(v) => setEditingNote({ ...editingNote, width: v })} /></span>
-              <input type="range" min={40} max={320} step={4} value={Math.min(320, Math.max(40, editingNote.width ?? 110))} onChange={(e) => setEditingNote({ ...editingNote, width: Number(e.target.value) })} />
-            </label>
-            <label>
-              <span className="sp-label-row">{L('Alto', 'Height')} <EditableNumber lang={lang} value={editingNote.height ?? 76} min={28} max={320} suffix=" px" onChange={(v) => setEditingNote({ ...editingNote, height: v })} /></span>
-              <input type="range" min={30} max={260} step={4} value={Math.min(260, Math.max(30, editingNote.height ?? 76))} onChange={(e) => setEditingNote({ ...editingNote, height: Number(e.target.value) })} />
-            </label>
-          </div>
-          <div className="cc-inline-pair">
-            <label>
-              <span className="sp-label-row">{L('Opacidad relleno', 'Fill opacity')} <EditableNumber lang={lang} value={Math.round((editingNote.fillOpacity ?? 0.14) * 100)} min={0} max={60} suffix="%" onChange={(v) => setEditingNote({ ...editingNote, fillOpacity: v / 100 })} /></span>
-              <input type="range" min={0} max={55} step={2} value={Math.round((editingNote.fillOpacity ?? 0.14) * 100)} onChange={(e) => setEditingNote({ ...editingNote, fillOpacity: Number(e.target.value) / 100 })} />
-            </label>
-            <label>
-              <span className="sp-label-row">{L('Radio esquinas', 'Corner radius')} <EditableNumber lang={lang} value={editingNote.cornerRadius ?? 10} min={0} max={40} suffix=" px" onChange={(v) => setEditingNote({ ...editingNote, cornerRadius: v })} /></span>
-              <input type="range" min={0} max={32} step={2} value={Math.min(32, Math.max(0, editingNote.cornerRadius ?? 10))} onChange={(e) => setEditingNote({ ...editingNote, cornerRadius: Number(e.target.value) })} />
-            </label>
-          </div>
-          <label>
-            <span className="sp-label-row">{L('Tamaño etiqueta', 'Label size')} <EditableNumber lang={lang} value={editingNote.fontSize ?? 11} min={8} max={26} suffix=" px" onChange={(v) => setEditingNote({ ...editingNote, fontSize: v })} /></span>
-            <input type="range" min={9} max={24} step={1} value={Math.min(24, Math.max(9, editingNote.fontSize ?? 11))} onChange={(e) => setEditingNote({ ...editingNote, fontSize: Number(e.target.value) })} />
-          </label>
-        </div>
-      ) : SHAPE_TOOL_SET.has(editingNote.kind) ? (
-        <div className="note-edit-grid">
-          <label>{L('Texto interior (multilínea con Enter)', 'Interior text (multiline with Enter)')}<textarea rows={2} value={editingNote.text ?? ''} onChange={(e) => setEditingNote({ ...editingNote, text: e.target.value })} placeholder={L('p. ej. Etapa 1, ¿Condición?, Nota…', 'e.g. Step 1, Condition?, Note…')} autoFocus/></label>
-          <div className="gp-chips">
-            <button type="button" className={(editingNote.borderStyle ?? 'solid') === 'solid' ? 'active' : ''} onClick={() => setEditingNote({ ...editingNote, borderStyle: 'solid' })}>{L('Borde sólido', 'Solid border')}</button>
-            <button type="button" className={editingNote.borderStyle === 'dashed' ? 'active' : ''} onClick={() => setEditingNote({ ...editingNote, borderStyle: 'dashed' })}>{L('Borde discontinuo', 'Dashed border')}</button>
-            {editingNote.kind === 'shape_callout' && (
-              <button type="button" className={editingNote.flip ? 'active' : ''} onClick={() => setEditingNote({ ...editingNote, flip: !editingNote.flip })}>{editingNote.flip ? L('Cola izquierda', 'Left tail') : L('Cola derecha', 'Right tail')}</button>
-            )}
-          </div>
-          <div className="cc-inline-pair">
-            <label>
-              <span className="sp-label-row">{L('Ancho', 'Width')} <EditableNumber lang={lang} value={editingNote.width ?? getNoteDefaultBox(editingNote.kind).w} min={36} max={420} suffix=" px" onChange={(v) => setEditingNote({ ...editingNote, width: v })} /></span>
-              <input type="range" min={40} max={340} step={4} value={Math.min(340, Math.max(40, editingNote.width ?? getNoteDefaultBox(editingNote.kind).w))} onChange={(e) => setEditingNote({ ...editingNote, width: Number(e.target.value) })} />
-            </label>
-            <label>
-              <span className="sp-label-row">{L('Alto', 'Height')} <EditableNumber lang={lang} value={editingNote.height ?? getNoteDefaultBox(editingNote.kind).h} min={28} max={320} suffix=" px" onChange={(v) => setEditingNote({ ...editingNote, height: v })} /></span>
-              <input type="range" min={30} max={260} step={4} value={Math.min(260, Math.max(30, editingNote.height ?? getNoteDefaultBox(editingNote.kind).h))} onChange={(e) => setEditingNote({ ...editingNote, height: Number(e.target.value) })} />
-            </label>
-          </div>
-          <div className="cc-inline-pair">
-            <label>
-              <span className="sp-label-row">{L('Opacidad relleno', 'Fill opacity')} <EditableNumber lang={lang} value={Math.round((editingNote.fillOpacity ?? 0.1) * 100)} min={0} max={80} suffix="%" onChange={(v) => setEditingNote({ ...editingNote, fillOpacity: v / 100 })} /></span>
-              <input type="range" min={0} max={70} step={2} value={Math.round((editingNote.fillOpacity ?? 0.1) * 100)} onChange={(e) => setEditingNote({ ...editingNote, fillOpacity: Number(e.target.value) / 100 })} />
-            </label>
-            <label>
-              <span className="sp-label-row">{L('Grosor borde', 'Stroke width')} <EditableNumber lang={lang} value={editingNote.strokeWidth ?? 1.7} min={0.5} max={6} step={0.1} decimals={1} suffix=" px" onChange={(v) => setEditingNote({ ...editingNote, strokeWidth: v })} /></span>
-              <input type="range" min={0.8} max={5} step={0.1} value={Math.min(5, Math.max(0.8, editingNote.strokeWidth ?? 1.7))} onChange={(e) => setEditingNote({ ...editingNote, strokeWidth: Number(e.target.value) })} />
-            </label>
-          </div>
-          <div className="cc-inline-pair">
-            <label>
-              <span className="sp-label-row">{L('Tamaño texto', 'Text size')} <EditableNumber lang={lang} value={editingNote.fontSize ?? 12.5} min={8} max={36} suffix=" px" onChange={(v) => setEditingNote({ ...editingNote, fontSize: v })} /></span>
-              <input type="range" min={9} max={28} step={1} value={Math.min(28, Math.max(9, editingNote.fontSize ?? 12.5))} onChange={(e) => setEditingNote({ ...editingNote, fontSize: Number(e.target.value) })} />
-            </label>
-            {(editingNote.kind === 'shape_rect' || editingNote.kind === 'shape_callout') && (
-              <label>
-                <span className="sp-label-row">{L('Radio esquinas', 'Corner radius')} <EditableNumber lang={lang} value={editingNote.cornerRadius ?? 8} min={0} max={40} suffix=" px" onChange={(v) => setEditingNote({ ...editingNote, cornerRadius: v })} /></span>
-                <input type="range" min={0} max={28} step={2} value={Math.min(28, Math.max(0, editingNote.cornerRadius ?? 8))} onChange={(e) => setEditingNote({ ...editingNote, cornerRadius: Number(e.target.value) })} />
-              </label>
-            )}
-          </div>
-          <label>
-            <span className="sp-label-row">{L('Ángulo', 'Angle')} <EditableNumber lang={lang} value={editingNote.angle ?? 0} min={-180} max={360} suffix="°" onChange={(v) => setEditingNote({ ...editingNote, angle: ((v % 360) + 360) % 360 })} /></span>
-            <input type="range" min={0} max={355} step={5} value={(((editingNote.angle ?? 0) % 360) + 360) % 360} onChange={(e) => setEditingNote({ ...editingNote, angle: Number(e.target.value) })} />
-          </label>
-        </div>
-      ) : editingNote.kind === 'polymer' || editingNote.kind === 'bracket' ? (
-        <div className="note-edit-grid">
-          {editingNote.kind === 'polymer' ? (
-            <>
-              <label>
-                {L('Índice / número de repetición (n, m, 10, 25…)', 'Repeat count / index (n, m, 10, 25…)')}
-                <input className="text-input" value={editingNote.subscript ?? 'n'} onChange={(e) => setEditingNote({ ...editingNote, subscript: e.target.value })} placeholder="n" autoFocus/>
-              </label>
-              <div className="gp-chips">
-                {['n', 'm', 'x', '2', '3', '5', '10', '20', 'n+1'].map((preset) => (
-                  <button key={preset} type="button" className={(editingNote.subscript ?? 'n') === preset ? 'active' : ''} onClick={() => setEditingNote({ ...editingNote, subscript: preset })}>{preset}</button>
-                ))}
-              </div>
-              <label>
-                <span className="sp-label-row">{L('Tamaño del índice', 'Index font size')} <EditableNumber lang={lang} value={editingNote.fontSize ?? 13} min={8} max={36} suffix=" px" onChange={(v) => setEditingNote({ ...editingNote, fontSize: v })} /></span>
-                <input type="range" min={9} max={30} step={1} value={Math.min(30, Math.max(9, editingNote.fontSize ?? 13))} onChange={(e) => setEditingNote({ ...editingNote, fontSize: Number(e.target.value) })} />
-              </label>
-            </>
-          ) : (
-            <label>
-              {L('Carga / etiqueta opcional (ej. 2+, −, ‡)', 'Optional charge / label (e.g. 2+, −, ‡)')}
-              <input className="text-input" value={editingNote.text ?? ''} onChange={(e) => setEditingNote({ ...editingNote, text: e.target.value })} placeholder="2+, −, ‡" autoFocus/>
-            </label>
-          )}
-          <div className="cc-inline-pair">
-            <label>
-              <span className="sp-label-row">{L('Ancho', 'Width')} <EditableNumber lang={lang} value={editingNote.width ?? (editingNote.kind === 'polymer' ? 64 : 52)} min={24} max={420} suffix=" px" onChange={(v) => setEditingNote({ ...editingNote, width: v })} /></span>
-              <input type="range" min={28} max={300} step={2} value={Math.min(300, Math.max(28, editingNote.width ?? (editingNote.kind === 'polymer' ? 64 : 52)))} onChange={(e) => setEditingNote({ ...editingNote, width: Number(e.target.value) })} />
-            </label>
-            <label>
-              <span className="sp-label-row">{L('Alto', 'Height')} <EditableNumber lang={lang} value={editingNote.height ?? (editingNote.kind === 'polymer' ? 60 : 52)} min={24} max={320} suffix=" px" onChange={(v) => setEditingNote({ ...editingNote, height: v })} /></span>
-              <input type="range" min={28} max={240} step={2} value={Math.min(240, Math.max(28, editingNote.height ?? (editingNote.kind === 'polymer' ? 60 : 52)))} onChange={(e) => setEditingNote({ ...editingNote, height: Number(e.target.value) })} />
-            </label>
-          </div>
-          <label>
-            <span className="sp-label-row">{L('Grosor de línea', 'Line thickness')} <EditableNumber lang={lang} value={editingNote.strokeWidth ?? 1.8} min={0.8} max={6} step={0.2} decimals={1} suffix=" px" onChange={(v) => setEditingNote({ ...editingNote, strokeWidth: v })} /></span>
-            <input type="range" min={1} max={5} step={0.2} value={Math.min(5, Math.max(1, editingNote.strokeWidth ?? 1.8))} onChange={(e) => setEditingNote({ ...editingNote, strokeWidth: Number(e.target.value) })} />
-          </label>
-          <label>
-            <span className="sp-label-row">{L('Ángulo', 'Angle')} <EditableNumber lang={lang} value={editingNote.angle ?? 0} min={-180} max={360} suffix="°" onChange={(v) => setEditingNote({ ...editingNote, angle: v })} /></span>
-            <input type="range" min={-180} max={180} step={5} value={editingNote.angle ?? 0} onChange={(e) => setEditingNote({ ...editingNote, angle: Number(e.target.value) })} />
-            <div className="gp-chips">{[0, 30, 45, 90, -45, -90].map((deg) => <button key={deg} type="button" className={(editingNote.angle ?? 0) === deg ? 'active' : ''} onClick={() => setEditingNote({ ...editingNote, angle: deg })}>{deg}°</button>)}</div>
-          </label>
-        </div>
-      ) : (
-        <div className="note-edit-grid">
-          <label>{L('Texto', 'Text')}<input className="text-input" value={editingNote.text ?? ''} onChange={(e) => setEditingNote({ ...editingNote, text: e.target.value })} autoFocus/></label>
-          <label>{L('Tamaño de fuente', 'Font size')}<input type="number" min={9} max={32} value={editingNote.fontSize ?? 14} onChange={(e) => setEditingNote({ ...editingNote, fontSize: Number(e.target.value) || 14 })}/></label>
-        </div>
-      )}
-      <div style={{ marginTop: 10 }}><ColorPickerRow lang={lang} label="Color" swatches={locColorSwatches} value={editingNote.color ?? ''} onChange={(c) => setEditingNote({ ...editingNote, color: c || undefined })} /></div>
-      <div className="dialog-actions"><button className="outline-btn" onClick={() => setEditingNote(null)}>{L('Cancelar', 'Cancel')}</button><button className="primary-btn" onClick={() => { commit({ ...drawing, notes: drawing.notes.map((n) => n.id === editingNote.id ? editingNote : n) }); setEditingNote(null); }}>{L('Guardar cambios', 'Save changes')}</button></div>
-    </div></div>}
+    {editingNote && (
+      <EditNoteModal
+        lang={lang}
+        note={editingNote}
+        swatches={locColorSwatches}
+        onChange={setEditingNote}
+        onSave={(saved) => {
+          commit({ ...drawing, notes: drawing.notes.map((n) => n.id === saved.id ? saved : n) });
+          setEditingNote(null);
+        }}
+        onClose={() => setEditingNote(null)}
+      />
+    )}
     {dialog && <div className="modal-backdrop" onClick={() => setDialog(null)}><div className="dialog" onClick={(e) => e.stopPropagation()}><div className="dialog-head"><div><span className="eyebrow">{dialog === 'name' ? 'PUBCHEM' : dialog === 'smiles' ? L('IMPORTAR ESTRUCTURA', 'IMPORT STRUCTURE') : L('ANOTACIÓN', 'ANNOTATION')}</span><h2>{dialog === 'name' ? L('Estructura desde nombre', 'Structure from name') : dialog === 'smiles' ? L('Añadir una molécula', 'Add a molecule') : L('Añadir texto', 'Add text')}</h2></div><button onClick={() => setDialog(null)}>×</button></div>{dialog === 'name' ? <><label className="dialog-label">{L('Nombre químico, IUPAC, español o común', 'Chemical, IUPAC, or common name')}</label><input className="text-input" value={dialogText} onChange={(e) => setDialogText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void importFromName(); }} placeholder="e.g. nifedipine, caffeine, aspirin, DMF, 2-methylphenol" autoFocus/></> : dialog === 'smiles' ? <><label className="dialog-label">{L('Pega una cadena SMILES o elige un archivo (.mol, .sdf, .cdxml, .xyz, .cif)', 'Paste a SMILES string or choose a file (.mol, .sdf, .cdxml, .xyz, .cif)')}</label><textarea rows={4} value={dialogText} onChange={(e) => setDialogText(e.target.value)} placeholder="c1ccccc1" autoFocus/><label className="file-drop"><Icon name="import"/> {L('Seleccionar archivo MOL / SDF / CDXML / XYZ / CIF', 'Select MOL / SDF / CDXML / XYZ / CIF file')}<input type="file" accept=".mol,.sdf,.cdxml,.xyz,.cif,.json" onChange={(e) => openMolFile(e.target.files?.[0])}/></label></> : <><label className="dialog-label">{L('Texto que aparecerá en el lienzo', 'Text to display on canvas')}</label><input className="text-input" value={dialogText} onChange={(e) => setDialogText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addTextNote(); }} placeholder={L('p. ej. disolvente, temperatura, hν, S₁…', 'e.g. solvent, temperature, hν, S₁…')} autoFocus/></>}<div className="dialog-actions"><button className="outline-btn" onClick={() => setDialog(null)}>{L('Cancelar', 'Cancel')}</button><button className="primary-btn" onClick={dialog === 'name' ? importFromName : dialog === 'smiles' ? parseSmiles : addTextNote}>{dialog === 'name' ? L('Buscar en PubChem', 'Search PubChem') : dialog === 'smiles' ? L('Importar estructura', 'Import structure') : L('Añadir texto', 'Add text')}</button></div></div></div>}
     {settingsOpen && (
       <SettingsModal

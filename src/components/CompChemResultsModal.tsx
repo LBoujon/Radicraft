@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import type { Atom3D, CompChemOutputAnalysis, VibrationalModeEntry } from './chemUtils';
+import type { Atom3D } from '../types';
+import type { CompChemOutputAnalysis, VibrationalModeEntry } from '../parsers/compChemParser';
 import { EditableNumber } from './EditableNumber';
-import { type AppLang, bi } from './i18n';
+import { type AppLang, bi } from '../i18n';
 
 type Props = {
   lang?: AppLang;

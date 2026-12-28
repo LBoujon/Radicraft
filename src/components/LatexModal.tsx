@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { getCachedLatexSvg, renderLatexToSvgAsync, type LatexSvgResult } from './latexSvg';
+import { getCachedLatexSvg, renderLatexToSvgAsync, type LatexSvgResult } from '../export/latexSvg';
 import { ColorPickerRow } from './ColorPickerRow';
 import { EditableNumber } from './EditableNumber';
-import { type AppLang, bi } from './i18n';
+import { type AppLang, bi } from '../i18n';
 
 type Swatch = { label: string; value: string };
 

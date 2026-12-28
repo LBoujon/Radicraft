@@ -1,5 +1,5 @@
 import * as OCL from 'openchemlib';
-import type { Atom3D } from './chemUtils';
+import type { Atom3D } from '../types';
 
 type WorkerRequest = {
   molfile: string;

@@ -5,7 +5,7 @@ import {
   detect3DFragments,
   isMethodSupportedByEngine,
   type CompChemOptions,
-} from '../src/compChemBuilder.ts';
+} from '../src/chemistry/compChemBuilder.ts';
 
 const WATER_DIMER = [
   // Fragment 1: H2O near origin

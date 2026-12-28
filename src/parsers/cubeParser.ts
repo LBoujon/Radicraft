@@ -1,4 +1,5 @@
-import { type Atom3D, Z_TO_ELEMENT } from './chemUtils';
+import type { Atom3D } from '../types';
+import { Z_TO_ELEMENT } from '../chemistry/elements';
 
 const BOHR_TO_ANGSTROM = 0.529177210903;
 

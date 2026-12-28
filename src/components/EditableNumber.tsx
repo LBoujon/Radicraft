@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { AppLang } from './i18n';
+import type { AppLang } from '../i18n';
 
 type Props = {
   value: number;

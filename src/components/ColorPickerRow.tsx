@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { AppLang } from './i18n';
+import type { AppLang } from '../i18n';
 
 type Swatch = { label: string; value: string };
 

@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import type { DocumentStyle } from './chemUtils';
+import type { DocumentStyle } from '../types';
 import { ColorPickerRow } from './ColorPickerRow';
 import { EditableNumber } from './EditableNumber';
-import { type AppLang, tr, bi, trPresetName } from './i18n';
-import { DEFAULT_SHORTCUTS, SHORTCUT_CATALOG, SHORTCUT_CATEGORIES, eventToShortcutCombo, formatShortcutCombo } from './shortcuts';
+import { type AppLang, tr, bi, trPresetName } from '../i18n';
+import { DEFAULT_SHORTCUTS, SHORTCUT_CATALOG, SHORTCUT_CATEGORIES, eventToShortcutCombo, formatShortcutCombo } from '../shortcuts';
 
 export type ThemeMode = 'dark' | 'light' | 'system';
 
