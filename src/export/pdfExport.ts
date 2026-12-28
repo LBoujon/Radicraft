@@ -1,6 +1,6 @@
 import type { Atom, DocumentStyle, Drawing } from '../types';
 import { CPK_COLORS } from '../chemistry/elements';
-import { findBondRingCentroid, getAtomDisplayInfo, getDecoratorOffset } from '../chemistry/displayHelpers';
+import { findBondRingCentroid, getAtomDisplayInfo, getDecoratorOffset, getDoubleBondLines } from '../chemistry/displayHelpers';
 
 function hexToRgbPdf(hex: string): string {
   const clean = hex.replace('#', '');
@@ -111,19 +111,16 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
     } else if (bond.kind === 'double' || bond.kind === 'partial_1_5') {
       const isPartial = bond.kind === 'partial_1_5';
       const ringCenter = findBondRingCentroid(bond, drawing.atoms, drawing.bonds);
-      if (ringCenter) {
-        const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-        const dot = (ringCenter.x - mid.x) * (-uy) + (ringCenter.y - mid.y) * ux;
-        const sign = dot >= 0 ? 1 : -1;
-        const inset = len * 0.14;
-        ops.push(`${tx(ax)} ${ty(ay)} m ${tx(bx)} ${ty(by)} l S`);
-        if (isPartial) ops.push(`q [3.5 2.5] 0 d ${tx(ax + ox * sign + ux * inset)} ${ty(ay + oy * sign + uy * inset)} m ${tx(bx + ox * sign - ux * inset)} ${ty(by + oy * sign - uy * inset)} l S Q`);
-        else ops.push(`${tx(ax + ox * sign + ux * inset)} ${ty(ay + oy * sign + uy * inset)} m ${tx(bx + ox * sign - ux * inset)} ${ty(by + oy * sign - uy * inset)} l S`);
-      } else {
-        ops.push(`${tx(ax + ox * 0.55)} ${ty(ay + oy * 0.55)} m ${tx(bx + ox * 0.55)} ${ty(by + oy * 0.55)} l S`);
-        if (isPartial) ops.push(`q [3.5 2.5] 0 d ${tx(ax - ox * 0.55)} ${ty(ay - oy * 0.55)} m ${tx(bx - ox * 0.55)} ${ty(by - oy * 0.55)} l S Q`);
-        else ops.push(`${tx(ax - ox * 0.55)} ${ty(ay - oy * 0.55)} m ${tx(bx - ox * 0.55)} ${ty(by - oy * 0.55)} l S`);
-      }
+      const aInfo = displayCache.get(a.id);
+      const bInfo = displayCache.get(b.id);
+      const dbl = getDoubleBondLines(
+        bond, a, b, ax, ay, bx, by, gap, drawing.bonds, atomMap, ringCenter,
+        Boolean(aInfo && !aInfo.hidden),
+        Boolean(bInfo && !bInfo.hidden),
+      );
+      ops.push(`${tx(dbl.primary.x1)} ${ty(dbl.primary.y1)} m ${tx(dbl.primary.x2)} ${ty(dbl.primary.y2)} l S`);
+      if (isPartial) ops.push(`q [3.5 2.5] 0 d ${tx(dbl.secondary.x1)} ${ty(dbl.secondary.y1)} m ${tx(dbl.secondary.x2)} ${ty(dbl.secondary.y2)} l S Q`);
+      else ops.push(`${tx(dbl.secondary.x1)} ${ty(dbl.secondary.y1)} m ${tx(dbl.secondary.x2)} ${ty(dbl.secondary.y2)} l S`);
     } else if (bond.kind === 'triple') {
       ops.push(`${tx(ax)} ${ty(ay)} m ${tx(bx)} ${ty(by)} l S`);
       ops.push(`${tx(ax + ox)} ${ty(ay + oy)} m ${tx(bx + ox)} ${ty(by + oy)} l S`);

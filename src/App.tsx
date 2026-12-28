@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent as Re
 import * as OCL from 'openchemlib';
 import type { Atom, Atom3D, Bond, DocumentStyle, Drawing, Note, NoteKind } from './types';
 import { ATOMIC_NUMBERS, STANDARD_ATOMIC_WEIGHT } from './chemistry/elements';
-import { type DetectedRing, findAllRings, findBondRingCentroid, getAtomDisplayInfo, getDecoratorOffset } from './chemistry/displayHelpers';
+import { type DetectedRing, findAllRings, findBondRingCentroid, getAtomDisplayInfo, getDecoratorOffset, getDoubleBondLines } from './chemistry/displayHelpers';
 import { GROUP_DEFINITIONS, RING_LIBRARY, buildExpandedGroupSubstructure, buildTemplateFromSmiles, expandSuperatomsForEngine, normalizeGroupKey } from './chemistry/templates';
 import { calcElementalAnalysis, calcMsAdducts, calcPhysChemProperties, validateDrawingStructure } from './chemistry/properties';
 import { coords3DToMolfile } from './chemistry/zmatrix';
@@ -4815,25 +4815,23 @@ export default function App() {
     const inset = length * 0.14;
     const p1 = { x: ax + nx * gapOffset + tux * inset, y: ay + ny * gapOffset + tuy * inset };
     const p2 = { x: bx + nx * gapOffset - tux * inset, y: by + ny * gapOffset - tuy * inset };
+    const dbl = (bond.kind === 'double' || bond.kind === 'partial_1_5')
+      ? getDoubleBondLines(
+          bond, a, b, ax, ay, bx, by, gapOffset, drawing.bonds, atomMap, ringCenter,
+          Boolean(atomDisplayMap.get(a.id) && !atomDisplayMap.get(a.id)!.hidden),
+          Boolean(atomDisplayMap.get(b.id) && !atomDisplayMap.get(b.id)!.hidden),
+        )
+      : null;
     return (
       <g key={bond.id} data-export-id={bond.id} {...exportAttrs} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)} stroke={color} strokeWidth={active ? documentStyle.bondWidth + 0.6 : documentStyle.bondWidth} strokeLinecap="round">
         <line x1={ax} y1={ay} x2={bx} y2={by} stroke="transparent" strokeWidth="10"/>
-        {bond.kind === 'double' && !ringCenter ? (
+        {dbl ? (
           <>
-            <line x1={ax + ox * 0.55} y1={ay + oy * 0.55} x2={bx + ox * 0.55} y2={by + oy * 0.55}/>
-            <line x1={ax - ox * 0.55} y1={ay - oy * 0.55} x2={bx - ox * 0.55} y2={by - oy * 0.55}/>
-          </>
-        ) : bond.kind === 'partial_1_5' && !ringCenter ? (
-          <>
-            <line x1={ax + ox * 0.55} y1={ay + oy * 0.55} x2={bx + ox * 0.55} y2={by + oy * 0.55}/>
-            <line x1={ax - ox * 0.55} y1={ay - oy * 0.55} x2={bx - ox * 0.55} y2={by - oy * 0.55} strokeDasharray="4.5 3.2"/>
+            <line x1={dbl.primary.x1} y1={dbl.primary.y1} x2={dbl.primary.x2} y2={dbl.primary.y2}/>
+            <line x1={dbl.secondary.x1} y1={dbl.secondary.y1} x2={dbl.secondary.x2} y2={dbl.secondary.y2} strokeDasharray={bond.kind === 'partial_1_5' ? '4.5 3.2' : undefined}/>
           </>
         ) : (
-          <>
-            <line x1={ax} y1={ay} x2={bx} y2={by}/>
-            {bond.kind === 'double' && <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y}/>}
-            {bond.kind === 'partial_1_5' && <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} strokeDasharray="4.5 3.2"/>}
-          </>
+          <line x1={ax} y1={ay} x2={bx} y2={by}/>
         )}
         {bond.kind === 'triple' && <><line x1={ax + ox} y1={ay + oy} x2={bx + ox} y2={by + oy}/><line x1={ax - ox} y1={ay - oy} x2={bx - ox} y2={by - oy}/></>}
         {bond.kind === 'partial_2_5' && <><line x1={ax - ox} y1={ay - oy} x2={bx - ox} y2={by - oy}/><line x1={ax + ox} y1={ay + oy} x2={bx + ox} y2={by + oy} strokeDasharray="4.5 3.2"/></>}

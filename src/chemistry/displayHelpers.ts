@@ -276,3 +276,129 @@ export function findAllRings(atoms: Atom[], bonds: Bond[]): DetectedRing[] {
 
   return rings;
 }
+
+export type DoubleBondLines = {
+  primary: { x1: number; y1: number; x2: number; y2: number };
+  secondary: { x1: number; y1: number; x2: number; y2: number };
+};
+
+/**
+ * Computes the two line segments for a double (or partial 1.5) bond.
+ * - Ring bonds: primary on the ring edge, secondary inset toward the ring centroid.
+ * - Symmetric / isolated / terminal heteroatom bonds (e.g. C=O, H2C=CH2, R2C=CR2): centered.
+ * - Acyclic alkenes (terminal, cis, trans, trisubstituted): primary on the skeleton axis so
+ *   adjacent single bonds meet at exact vertices, secondary offset with clean neighbor inset.
+ */
+export function getDoubleBondLines(
+  bond: Bond,
+  a: Atom,
+  b: Atom,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  gapOffset: number,
+  bonds: Bond[],
+  atomMap: Map<string, Atom>,
+  ringCenter: { x: number; y: number } | null,
+  aHasLabel: boolean,
+  bHasLabel: boolean,
+): DoubleBondLines {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len;
+  const uy = dy / len;
+  const n1x = -uy;
+  const n1y = ux;
+
+  if (ringCenter) {
+    const midX = (a.x + b.x) / 2;
+    const midY = (a.y + b.y) / 2;
+    const dot = (ringCenter.x - midX) * n1x + (ringCenter.y - midY) * n1y;
+    const sign = dot >= 0 ? 1 : -1;
+    const nx = n1x * sign;
+    const ny = n1y * sign;
+    const inset = len * 0.14;
+    return {
+      primary: { x1: ax, y1: ay, x2: bx, y2: by },
+      secondary: {
+        x1: ax + nx * gapOffset + ux * inset,
+        y1: ay + ny * gapOffset + uy * inset,
+        x2: bx + nx * gapOffset - ux * inset,
+        y2: by + ny * gapOffset - uy * inset,
+      },
+    };
+  }
+
+  let posA = false;
+  let negA = false;
+  let posB = false;
+  let negB = false;
+  let countA = 0;
+  let countB = 0;
+  for (const other of bonds) {
+    if (other.id === bond.id) continue;
+    if (other.a === a.id || other.b === a.id) {
+      const nb = atomMap.get(other.a === a.id ? other.b : other.a);
+      if (nb) {
+        countA += 1;
+        const d = Math.hypot(nb.x - a.x, nb.y - a.y) || 1;
+        const s = ((nb.x - a.x) * n1x + (nb.y - a.y) * n1y) / d;
+        if (s > 0.15) posA = true;
+        else if (s < -0.15) negA = true;
+      }
+    } else if (other.a === b.id || other.b === b.id) {
+      const nb = atomMap.get(other.a === b.id ? other.b : other.a);
+      if (nb) {
+        countB += 1;
+        const d = Math.hypot(nb.x - b.x, nb.y - b.y) || 1;
+        const s = ((nb.x - b.x) * n1x + (nb.y - b.y) * n1y) / d;
+        if (s > 0.15) posB = true;
+        else if (s < -0.15) negB = true;
+      }
+    }
+  }
+
+  const isIsolatedOrCollinear = !posA && !negA && !posB && !negB;
+  const isBalancedBothSides =
+    (posA && negA && posB && negB) ||
+    (posA && negA && !posB && !negB) ||
+    (!posA && !negA && posB && negB);
+  const isTerminalHeteroatom =
+    (countA === 0 && a.element !== 'C') ||
+    (countB === 0 && b.element !== 'C');
+
+  if (isIsolatedOrCollinear || isBalancedBothSides || isTerminalHeteroatom) {
+    const ox = n1x * gapOffset * 0.5;
+    const oy = n1y * gapOffset * 0.5;
+    return {
+      primary: { x1: ax + ox, y1: ay + oy, x2: bx + ox, y2: by + oy },
+      secondary: { x1: ax - ox, y1: ay - oy, x2: bx - ox, y2: by - oy },
+    };
+  }
+
+  const countPos = (posA ? 1 : 0) + (posB ? 1 : 0);
+  const countNeg = (negA ? 1 : 0) + (negB ? 1 : 0);
+  const side =
+    countPos > countNeg ? 1
+    : countNeg > countPos ? -1
+    : (n1y >= 0 ? 1 : -1);
+  const nx = n1x * side;
+  const ny = n1y * side;
+  const baseInset = Math.min(len * 0.24, Math.max(len * 0.14, gapOffset * 0.62));
+  const sameSideA = side > 0 ? posA : negA;
+  const sameSideB = side > 0 ? posB : negB;
+  const insetA = sameSideA && !aHasLabel ? baseInset : 0;
+  const insetB = sameSideB && !bHasLabel ? baseInset : 0;
+
+  return {
+    primary: { x1: ax, y1: ay, x2: bx, y2: by },
+    secondary: {
+      x1: ax + nx * gapOffset + ux * insetA,
+      y1: ay + ny * gapOffset + uy * insetA,
+      x2: bx + nx * gapOffset - ux * insetB,
+      y2: by + ny * gapOffset - uy * insetB,
+    },
+  };
+}
