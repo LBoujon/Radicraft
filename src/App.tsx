@@ -4193,6 +4193,49 @@ export default function App() {
     if (mainGroup) mainGroup.removeAttribute('transform');
 
     clone.querySelectorAll('.atom-hit, .atom-focus, .ring-ghost, .bond-preview, .chain-preview, .selection-rot-handle, .tracing-underlay, .lasso-preview, .erase-preview, .align-guide, .selection-box').forEach((el) => el.remove());
+    // Restore real colors/stroke-widths for any elements currently selected or hovered on the canvas
+    // so export preview and exported files never bake in the theme selection highlight color.
+    const normalizeColorToRgb = (c: string): string => {
+      const probe = document.createElement('span');
+      probe.style.color = c;
+      document.body.appendChild(probe);
+      const out = window.getComputedStyle(probe).color;
+      document.body.removeChild(probe);
+      return out;
+    };
+    const accentRgb = normalizeColorToRgb(accentColor);
+    clone.querySelectorAll('[data-export-selected="1"]').forEach((el) => {
+      const baseCol = el.getAttribute('data-export-color');
+      const baseSw = el.getAttribute('data-export-sw');
+      const svgEl = el as SVGElement;
+      if (baseCol) {
+        const nodes = [svgEl, ...Array.from(svgEl.querySelectorAll('*')) as SVGElement[]];
+        nodes.forEach((node) => {
+          (['stroke', 'fill', 'color'] as const).forEach((prop) => {
+            const val = node.style.getPropertyValue(prop);
+            if (val && val === accentRgb) {
+              node.style.setProperty(prop, baseCol);
+            }
+          });
+        });
+      }
+      if (baseSw) {
+        const isShape = svgEl.classList.contains('note-mark');
+        if (isShape) {
+          svgEl.querySelectorAll('rect, ellipse, polygon, path').forEach((child) => {
+            (child as SVGElement).style.setProperty('stroke-width', baseSw);
+          });
+        } else {
+          svgEl.style.setProperty('stroke-width', baseSw);
+          svgEl.querySelectorAll('*').forEach((child) => {
+            const cEl = child as SVGElement;
+            if (cEl.style.getPropertyValue('stroke-width') && cEl.getAttribute('stroke') !== 'transparent') {
+              cEl.style.setProperty('stroke-width', baseSw);
+            }
+          });
+        }
+      }
+    });
     if (isSelOnly) {
       const keepIds = new Set([
         ...target.atoms.map((a) => a.id),
@@ -4963,9 +5006,11 @@ export default function App() {
       }
       setSelected([bond.id]);
     };
+    const baseStrokeWidth = bond.kind === 'hash' ? Math.max(1, documentStyle.bondWidth * 0.9) : documentStyle.bondWidth;
+    const exportAttrs = active ? { 'data-export-selected': '1', 'data-export-color': baseColor, 'data-export-sw': bond.kind === 'wedge' ? undefined : String(baseStrokeWidth) } : {};
     if (bond.kind === 'wedge') {
       return (
-        <g key={bond.id} data-export-id={bond.id} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)}>
+        <g key={bond.id} data-export-id={bond.id} {...exportAttrs} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)}>
           <path d={`M${ax} ${ay} L${bx + ox * 1.45} ${by + oy * 1.45} L${bx - ox * 1.45} ${by - oy * 1.45} Z`} fill={color} stroke={color} strokeWidth="0.6" strokeLinejoin="round"/>
         </g>
       );
@@ -4973,7 +5018,7 @@ export default function App() {
     if (bond.kind === 'hash') {
       const steps = 6;
       return (
-        <g key={bond.id} data-export-id={bond.id} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)} stroke={color} strokeWidth={Math.max(1, documentStyle.bondWidth * 0.9)} strokeLinecap="round">
+        <g key={bond.id} data-export-id={bond.id} {...exportAttrs} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)} stroke={color} strokeWidth={Math.max(1, documentStyle.bondWidth * 0.9)} strokeLinecap="round">
           <line x1={ax} y1={ay} x2={bx} y2={by} stroke="transparent" strokeWidth="10"/>
           {Array.from({ length: steps }, (_, idx) => {
             const f = (idx + 1) / steps;
@@ -4987,7 +5032,7 @@ export default function App() {
       const hLen = 9, hW = 4.6;
       const hx = bx - tux * hLen, hy = by - tuy * hLen;
       return (
-        <g key={bond.id} data-export-id={bond.id} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)} stroke={color} strokeWidth={active ? documentStyle.bondWidth + 0.6 : documentStyle.bondWidth} strokeLinecap="round">
+        <g key={bond.id} data-export-id={bond.id} {...exportAttrs} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)} stroke={color} strokeWidth={active ? documentStyle.bondWidth + 0.6 : documentStyle.bondWidth} strokeLinecap="round">
           <line x1={ax} y1={ay} x2={bx} y2={by} stroke="transparent" strokeWidth="10"/>
           <line x1={ax} y1={ay} x2={hx} y2={hy}/>
           <path d={`M${bx} ${by} L${hx - tuy * hW} ${hy + tux * hW} L${hx + tuy * hW} ${hy - tux * hW} Z`} fill={color} stroke="none"/>
@@ -4996,7 +5041,7 @@ export default function App() {
     }
     if (bond.kind === 'hbond') {
       return (
-        <g key={bond.id} data-export-id={bond.id} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)} stroke={color} strokeWidth={active ? documentStyle.bondWidth + 0.6 : documentStyle.bondWidth} strokeLinecap="round">
+        <g key={bond.id} data-export-id={bond.id} {...exportAttrs} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)} stroke={color} strokeWidth={active ? documentStyle.bondWidth + 0.6 : documentStyle.bondWidth} strokeLinecap="round">
           <line x1={ax} y1={ay} x2={bx} y2={by} stroke="transparent" strokeWidth="10"/>
           <line x1={ax} y1={ay} x2={bx} y2={by} strokeDasharray="3.2 4.2"/>
         </g>
@@ -5012,7 +5057,7 @@ export default function App() {
     const p1 = { x: ax + nx * gapOffset + tux * inset, y: ay + ny * gapOffset + tuy * inset };
     const p2 = { x: bx + nx * gapOffset - tux * inset, y: by + ny * gapOffset - tuy * inset };
     return (
-      <g key={bond.id} data-export-id={bond.id} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)} stroke={color} strokeWidth={active ? documentStyle.bondWidth + 0.6 : documentStyle.bondWidth} strokeLinecap="round">
+      <g key={bond.id} data-export-id={bond.id} {...exportAttrs} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)} stroke={color} strokeWidth={active ? documentStyle.bondWidth + 0.6 : documentStyle.bondWidth} strokeLinecap="round">
         <line x1={ax} y1={ay} x2={bx} y2={by} stroke="transparent" strokeWidth="10"/>
         {bond.kind === 'double' && !ringCenter ? (
           <>
@@ -5733,7 +5778,7 @@ export default function App() {
                 : yCenterOff - ((lines.length - 1) * lineH) / 2 + fs * 0.34;
               const ang = note.angle ?? 0;
               return (
-                <g key={note.id} data-export-id={note.id} transform={`translate(${note.x} ${note.y})${ang ? ` rotate(${ang})` : ''}`} className={`note-mark ${sel ? 'selected-note' : ''}`} onPointerDown={(e) => handlePointerDown(e, undefined, note)} onDoubleClick={(e) => { e.stopPropagation(); setEditingNote(note); }} onClick={(e) => { e.stopPropagation(); if (tool === 'erase') commit({ ...drawing, notes: drawing.notes.filter((n) => n.id !== note.id) }); else setSelected([note.id]); }}>
+                <g key={note.id} data-export-id={note.id} {...(sel ? { 'data-export-selected': '1', 'data-export-color': col, 'data-export-sw': String(note.strokeWidth ?? (isHighlight ? 1.4 : 1.7)) } : {})} transform={`translate(${note.x} ${note.y})${ang ? ` rotate(${ang})` : ''}`} className={`note-mark ${sel ? 'selected-note' : ''}`} onPointerDown={(e) => handlePointerDown(e, undefined, note)} onDoubleClick={(e) => { e.stopPropagation(); setEditingNote(note); }} onClick={(e) => { e.stopPropagation(); if (tool === 'erase') commit({ ...drawing, notes: drawing.notes.filter((n) => n.id !== note.id) }); else setSelected([note.id]); }}>
                   {note.kind === 'shape_ellipse' ? (
                     <ellipse cx="0" cy="0" rx={hw} ry={hh} fill={col} fillOpacity={fillOp} stroke={strokeCol} strokeWidth={sw} strokeDasharray={dash}/>
                   ) : note.kind === 'shape_diamond' ? (
@@ -5773,7 +5818,7 @@ export default function App() {
                 return d;
               };
               return (
-                <g key={note.id} data-export-id={note.id} transform={`translate(${note.x} ${note.y})`} className={`note-mark ${sel ? 'selected-note' : ''}`} style={{ stroke: strokeCol, color: strokeCol, cursor: tool === 'select' ? 'grab' : undefined }} onPointerDown={(e) => handlePointerDown(e, undefined, note)} onDoubleClick={(e) => { e.stopPropagation(); if (note.kind === 'latex') setLatexModal({ noteId: note.id, x: note.x, y: note.y, tex: note.text ?? '', fontSize: note.fontSize ?? 18, color: note.color ?? '' }); else if (note.kind === 'text') setTextModal({ noteId: note.id, x: note.x, y: note.y, text: note.text ?? '', fontFamily: note.fontFamily ?? documentStyle.font, fontSize: note.fontSize ?? 16, bold: Boolean(note.bold), italic: Boolean(note.italic), underline: Boolean(note.underline), textAlign: note.textAlign ?? 'start', color: note.color ?? '' }); else setEditingNote(note); }} onClick={(e) => { e.stopPropagation(); if (tool === 'erase') commit({ ...drawing, notes: drawing.notes.filter((n) => n.id !== note.id) }); else setSelected([note.id]); }}>
+                <g key={note.id} data-export-id={note.id} {...(sel ? { 'data-export-selected': '1', 'data-export-color': note.color ?? (documentStyle.darkCanvas ? '#e8edf5' : '#252d3b') } : {})} transform={`translate(${note.x} ${note.y})`} className={`note-mark ${sel ? 'selected-note' : ''}`} style={{ stroke: strokeCol, color: strokeCol, cursor: tool === 'select' ? 'grab' : undefined }} onPointerDown={(e) => handlePointerDown(e, undefined, note)} onDoubleClick={(e) => { e.stopPropagation(); if (note.kind === 'latex') setLatexModal({ noteId: note.id, x: note.x, y: note.y, tex: note.text ?? '', fontSize: note.fontSize ?? 18, color: note.color ?? '' }); else if (note.kind === 'text') setTextModal({ noteId: note.id, x: note.x, y: note.y, text: note.text ?? '', fontFamily: note.fontFamily ?? documentStyle.font, fontSize: note.fontSize ?? 16, bold: Boolean(note.bold), italic: Boolean(note.italic), underline: Boolean(note.underline), textAlign: note.textAlign ?? 'start', color: note.color ?? '' }); else setEditingNote(note); }} onClick={(e) => { e.stopPropagation(); if (tool === 'erase') commit({ ...drawing, notes: drawing.notes.filter((n) => n.id !== note.id) }); else setSelected([note.id]); }}>
                   <g transform={ang ? `rotate(${ang})` : undefined} strokeWidth={ARROW_TOOL_SET.has(note.kind) ? sw : undefined}>
                     {note.kind === 'arrow' && <><line x1={-half} y1="0" x2={half} y2="0" stroke="transparent" strokeWidth="14"/><line x1={-half} y1="0" x2={half} y2="0"/><path d={`M${half - 8} -5 L${half} 0 L${half - 8} 5`}/></>}
                     {note.kind === 'hv_arrow' && <><line x1={-half} y1="0" x2={half} y2="0" stroke="transparent" strokeWidth="14"/><line x1={-half} y1="0" x2={half} y2="0"/><path d={`M${half - 8} -5 L${half} 0 L${half - 8} 5`}/></>}
