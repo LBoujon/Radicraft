@@ -21,7 +21,7 @@
 
 | Koenigs-Knorr glycosylation in dark mode | Gaussian 16 / ORCA input builder |
 | :---: | :---: |
-| <img src="./assets/koenigs-knorr-dark.png" alt="Radicraft workspace showing a Koenigs-Knorr glycosylation scheme in dark mode with live molecular properties, MS adducts, IUPAC name, and InChIKey" width="100%" /> | <img src="./assets/gaussian-orca-builder.png" alt="Gaussian 16 and ORCA 5/6 input builder in Radicraft" width="100%" /> |
+| <img src="./assets/koenigs-knorr-dark-v2.png" alt="Radicraft workspace showing a Koenigs-Knorr glycosylation scheme in dark mode with live molecular properties, MS adducts, IUPAC name, and InChIKey" width="100%" /> | <img src="./assets/gaussian-orca-builder.png" alt="Gaussian 16 and ORCA 5/6 input builder in Radicraft" width="100%" /> |
 
 | Smart molecular import from PubChem | Mizoroki-Heck catalytic cycle |
 | :---: | :---: |

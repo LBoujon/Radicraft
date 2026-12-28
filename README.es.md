@@ -21,7 +21,7 @@
 
 | Glicosilación de Koenigs-Knorr en modo oscuro | Constructor de inputs Gaussian 16 / ORCA |
 | :---: | :---: |
-| <img src="./assets/koenigs-knorr-dark.png" alt="Espacio de trabajo de Radicraft mostrando una glicosilación de Koenigs-Knorr en modo oscuro con propiedades en vivo, aductos MS, nombre IUPAC e InChIKey" width="100%" /> | <img src="./assets/gaussian-orca-builder.png" alt="Constructor de inputs para Gaussian 16 y ORCA 5/6 en Radicraft" width="100%" /> |
+| <img src="./assets/koenigs-knorr-dark-v2.png" alt="Espacio de trabajo de Radicraft mostrando una glicosilación de Koenigs-Knorr en modo oscuro con propiedades en vivo, aductos MS, nombre IUPAC e InChIKey" width="100%" /> | <img src="./assets/gaussian-orca-builder.png" alt="Constructor de inputs para Gaussian 16 y ORCA 5/6 en Radicraft" width="100%" /> |
 
 | Importación inteligente desde PubChem | Ciclo catalítico de Mizoroki-Heck |
 | :---: | :---: |
