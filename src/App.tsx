@@ -4833,6 +4833,8 @@ export default function App() {
       if (matchedAction === 'action_clean') { event.preventDefault(); clean(); return; }
       if (matchedAction === 'action_import') { event.preventDefault(); setQuickImportOpen(true); return; }
       if (matchedAction === 'action_new_tab') { event.preventDefault(); addTab(); return; }
+      if (matchedAction === 'action_toggle_left_panel') { event.preventDefault(); setLeftPanelOpen((o) => !o); return; }
+      if (matchedAction === 'action_toggle_right_panel') { event.preventDefault(); setPanelOpen((o) => !o); return; }
       event.preventDefault();
       setTool(matchedAction as Tool);
       return;
@@ -5124,7 +5126,7 @@ export default function App() {
         <button
           type="button"
           className={`icon-btn ${leftPanelOpen ? 'active' : ''}`}
-          title={leftPanelOpen ? L('Ocultar barra de herramientas (Ctrl+B)', 'Hide toolbar (Ctrl+B)') : L('Mostrar barra de herramientas (Ctrl+B)', 'Show toolbar (Ctrl+B)')}
+          title={leftPanelOpen ? L('Ocultar barra de herramientas (Q / Ctrl+B)', 'Hide toolbar (Q / Ctrl+B)') : L('Mostrar barra de herramientas (Q / Ctrl+B)', 'Show toolbar (Q / Ctrl+B)')}
           onClick={() => setLeftPanelOpen((open) => !open)}
         >
           <Icon name="panelLeft" size={16}/>
@@ -5249,7 +5251,7 @@ export default function App() {
         <button
           type="button"
           className={`icon-btn ${panelOpen ? 'active' : ''}`}
-          title={panelOpen ? L('Ocultar panel de propiedades', 'Hide properties panel') : L('Mostrar panel de propiedades', 'Show properties panel')}
+          title={panelOpen ? L('Ocultar panel de propiedades (E)', 'Hide properties panel (E)') : L('Mostrar panel de propiedades (E)', 'Show properties panel (E)')}
           onClick={() => setPanelOpen((open) => !open)}
         >
           <Icon name="panelRight" size={16}/>
@@ -5264,7 +5266,7 @@ export default function App() {
             type="button"
             className="dots-btn"
             aria-label={leftPanelOpen ? L('Contraer herramientas', 'Collapse toolbar') : L('Expandir herramientas', 'Expand toolbar')}
-            title={leftPanelOpen ? L('Contraer barra de herramientas (Ctrl+B)', 'Collapse toolbar (Ctrl+B)') : L('Expandir barra de herramientas (Ctrl+B)', 'Expand toolbar (Ctrl+B)')}
+            title={leftPanelOpen ? L('Contraer barra de herramientas (Q / Ctrl+B)', 'Collapse toolbar (Q / Ctrl+B)') : L('Expandir barra de herramientas (Q / Ctrl+B)', 'Expand toolbar (Q / Ctrl+B)')}
             onClick={() => setLeftPanelOpen((open) => !open)}
           >
             {leftPanelOpen ? '‹' : '›'}
@@ -5273,7 +5275,7 @@ export default function App() {
         {leftPanelOpen && <div className="tool-scroll">
           <div className="tool-group">
             <button className="group-toggle" onClick={() => toggleSection('select')}><span>{t('secSelect')}</span><span className="chev">{openSections.select ? '▾' : '▸'}</span></button>
-            {openSections.select && <div className="tool-grid"><button className={`tool-button ${tool === 'select' ? 'active' : ''}`} title={L('Seleccionar rectangular (V)', 'Box select (V)')} onClick={() => setTool('select')}><Icon name="cursor"/></button><button className={`tool-button ${tool === 'lasso' ? 'active' : ''}`} title={L('Selector de lazo libre (Q)', 'Freehand lasso select (Q)')} onClick={() => setTool('lasso')}><Icon name="lasso"/></button><button className={`tool-button ${tool === 'pan' ? 'active' : ''}`} title={L('Mover lienzo / Mano (M o Space)', 'Pan canvas / Hand (M or Space)')} onClick={() => setTool('pan')}><Icon name="hand"/></button><button className={`tool-button ${tool === 'erase' ? 'active' : ''}`} title={L('Borrador continuo (E)', 'Continuous eraser (E)')} onClick={() => setTool('erase')}><Icon name="eraser"/></button></div>}
+            {openSections.select && <div className="tool-grid"><button className={`tool-button ${tool === 'select' ? 'active' : ''}`} title={L('Seleccionar rectangular (V)', 'Box select (V)')} onClick={() => setTool('select')}><Icon name="cursor"/></button><button className={`tool-button ${tool === 'lasso' ? 'active' : ''}`} title={L('Selector de lazo libre (Z)', 'Freehand lasso select (Z)')} onClick={() => setTool('lasso')}><Icon name="lasso"/></button><button className={`tool-button ${tool === 'pan' ? 'active' : ''}`} title={L('Mover lienzo / Mano (M o Space)', 'Pan canvas / Hand (M or Space)')} onClick={() => setTool('pan')}><Icon name="hand"/></button><button className={`tool-button ${tool === 'erase' ? 'active' : ''}`} title={L('Borrador continuo (X)', 'Continuous eraser (X)')} onClick={() => setTool('erase')}><Icon name="eraser"/></button></div>}
           </div>
           <div className="tool-group">
             <button className="group-toggle" onClick={() => toggleSection('bonds')}><span>{t('secBonds')}</span><span className="chev">{openSections.bonds ? '▾' : '▸'}</span></button>
@@ -6517,7 +6519,7 @@ export default function App() {
         </div>}{tool === 'ring' && <button onClick={() => { setRotationInput(String(ringAngle)); setRotationDialog('ring'); }} className={ringAngle !== 0 ? 'active' : ''} title={L(`Ángulo de anillo: ${ringAngle}°`, `Ring angle: ${ringAngle}°`)} style={{ width: 'auto', padding: '0 8px', fontSize: 12, fontWeight: 700 }}>↻ {ringAngle}°</button>}{tool === 'mirror' && <button onClick={() => { setRotationInput(String(mirrorAngle)); setRotationDialog('mirror'); }} className="active" title={L(`Ángulo del plano espejo: ${mirrorAngle}°`, `Mirror plane angle: ${mirrorAngle}°`)} style={{ width: 'auto', padding: '0 8px', fontSize: 12, fontWeight: 700 }}>↻ {mirrorAngle}°</button>}{ORBITAL_KIND_SET.has(tool) && <button onClick={() => { setRotationInput(String(orbitalAngle)); setRotationDialog('orbital'); }} className={orbitalAngle !== 0 ? 'active' : ''} title={L(`Ángulo del orbital: ${orbitalAngle}°`, `Orbital angle: ${orbitalAngle}°`)} style={{ width: 'auto', padding: '0 8px', fontSize: 12, fontWeight: 700 }}>↻ {orbitalAngle}°</button>}{ARROW_TOOL_SET.has(tool) && <button onClick={() => { setRotationInput(String(arrowAngle)); setRotationDialog('arrow'); }} className={arrowAngle !== 0 ? 'active' : ''} title={L(`Ángulo de flecha: ${arrowAngle}°`, `Arrow angle: ${arrowAngle}°`)} style={{ width: 'auto', padding: '0 8px', fontSize: 12, fontWeight: 700 }}>↻ {arrowAngle}°</button>}<button onClick={fitToContent} title={L('Encuadrar molécula en pantalla', 'Fit molecule to view')}>⊞</button><span className="qb-sep"/><button onClick={newProject} disabled={!drawing.atoms.length && !drawing.notes.length} title={L('Vaciar lienzo', 'Clear canvas')}>⌫</button></div><div className="zoom-controls"><button onClick={() => setZoom((z) => Math.max(25, z - 10))}><Icon name="zoomOut" size={16}/></button><span><EditableNumber lang={lang} value={zoom} min={25} max={300} suffix="%" onChange={setZoom} /></span><button onClick={() => setZoom((z) => Math.min(300, z + 10))}><Icon name="zoomIn" size={16}/></button><button className="fit-btn" title={L('Encuadrar molécula en pantalla', 'Fit molecule to view')} onClick={fitToContent}>↗</button></div></div>
         <div className="bottom-strip"><div className="bottom-status"><span className="status-dot"/> {t('allChangesSaved')} <span className="status-sep">·</span> {drawing.atoms.length} {t('atomsWord')} <span className="status-sep">·</span> {drawing.bonds.length} {t('bondsWord')}</div></div>
       </section>
-      <aside className={`rightbar ${panelOpen ? '' : 'panel-collapsed'}`}><div className="panel-heading"><div><span className="eyebrow">{t('molecularAnalysis')}</span><h2>{t('properties')}</h2></div><button className="dots-btn" aria-label={panelOpen ? L('Contraer propiedades', 'Collapse properties') : L('Expandir propiedades', 'Expand properties')} title={panelOpen ? L('Contraer panel', 'Collapse panel') : L('Expandir panel', 'Expand panel')} onClick={() => setPanelOpen((open) => !open)}>{panelOpen ? '›' : '‹'}</button></div>
+      <aside className={`rightbar ${panelOpen ? '' : 'panel-collapsed'}`}><div className="panel-heading"><div><span className="eyebrow">{t('molecularAnalysis')}</span><h2>{t('properties')}</h2></div><button className="dots-btn" aria-label={panelOpen ? L('Contraer propiedades', 'Collapse properties') : L('Expandir propiedades', 'Expand properties')} title={panelOpen ? L('Contraer panel (E)', 'Collapse panel (E)') : L('Expandir panel (E)', 'Expand panel (E)')} onClick={() => setPanelOpen((open) => !open)}>{panelOpen ? '›' : '‹'}</button></div>
         {isomerRelation && (
           <div className="isomer-card" style={{ borderColor: isomerRelation.badgeColor }}>
             <span className="eyebrow">{t('stereoRelation')}</span>
@@ -6718,7 +6720,8 @@ export default function App() {
       <div className="cheatsheet-grid">
         <div className="cs-section">
           <h3>{L('Herramientas y dibujo', 'Tools & drawing')}</h3>
-          <div className="cs-row"><span><kbd>V</kbd> / <kbd>Q</kbd> / <kbd>E</kbd></span><span>{L('Selección / Lazo / Borrador continuo', 'Select / Lasso / Continuous eraser')}</span></div>
+          <div className="cs-row"><span><kbd>V</kbd> / <kbd>Z</kbd> / <kbd>X</kbd></span><span>{L('Selección / Lazo / Borrador continuo', 'Select / Lasso / Continuous eraser')}</span></div>
+          <div className="cs-row"><span><kbd>Q</kbd> / <kbd>E</kbd></span><span>{L('Barra izquierda / derecha (también Ctrl+B)', 'Left / right sidebar (also Ctrl+B)')}</span></div>
           <div className="cs-row"><span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></span><span>{L('Enlace sencillo / doble / triple', 'Single / double / triple bond')}</span></div>
           <div className="cs-row"><span><kbd>W</kbd> / <kbd>D</kbd> / <kbd>U</kbd></span><span>{L('Cuña sólida / discontinua / ondulada', 'Solid / hashed / wavy wedge')}</span></div>
           <div className="cs-row"><span><kbd>A</kbd> · <kbd>6</kbd> <kbd>5</kbd> <kbd>4</kbd></span><span>{L('Benceno · Ciclohexano / 5 / 4', 'Benzene · Cyclohexane / 5 / 4')}</span></div>

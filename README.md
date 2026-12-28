@@ -71,7 +71,7 @@ For explaining a mechanism or a photochemical process, you can create editable J
 
 ### Customization
 
-Set up your own keyboard shortcuts, choose a light or dark theme and pick your accent color. If you need more room to draw, `Ctrl+B` collapses the left toolbar. The interface is available in English and Spanish.
+Set up your own keyboard shortcuts, choose a light or dark theme and pick your accent color. If you need more room to draw, `Q` (or `Ctrl+B`) collapses the left toolbar and `E` toggles the right properties panel. The interface is available in English and Spanish.
 
 ### Privacy
 

@@ -26,9 +26,9 @@ export const SHORTCUT_CATEGORIES: Array<{ id: ShortcutCategory; es: string; en: 
 export const SHORTCUT_CATALOG: ShortcutDef[] = [
   // Selection & tools
   { id: 'select', category: 'tools', labelEs: 'Selección / Mover', labelEn: 'Select / Move', defaultKey: 'v' },
-  { id: 'lasso', category: 'tools', labelEs: 'Lazo a mano alzada', labelEn: 'Freehand lasso', defaultKey: 'q' },
+  { id: 'lasso', category: 'tools', labelEs: 'Lazo a mano alzada', labelEn: 'Freehand lasso', defaultKey: 'z' },
   { id: 'pan', category: 'tools', labelEs: 'Mano (mover lienzo)', labelEn: 'Pan canvas', defaultKey: 'm' },
-  { id: 'erase', category: 'tools', labelEs: 'Borrador continuo', labelEn: 'Continuous eraser', defaultKey: 'e' },
+  { id: 'erase', category: 'tools', labelEs: 'Borrador continuo', labelEn: 'Continuous eraser', defaultKey: 'x' },
   { id: 'chain', category: 'tools', labelEs: 'Cadena alifática (2 clics)', labelEn: 'Aliphatic chain (2 clicks)', defaultKey: 'g' },
   { id: 'text', category: 'tools', labelEs: 'Texto enriquecido', labelEn: 'Rich text', defaultKey: 't' },
   { id: 'latex', category: 'tools', labelEs: 'Ecuación LaTeX (\\ce{})', labelEn: 'LaTeX equation (\\ce{})', defaultKey: '' },
@@ -95,6 +95,8 @@ export const SHORTCUT_CATALOG: ShortcutDef[] = [
   { id: 'action_clean', category: 'extra', labelEs: 'Limpiar / optimizar 2D', labelEn: 'Clean / optimize 2D', defaultKey: 'ctrl+shift+k' },
   { id: 'action_import', category: 'extra', labelEs: 'Importar estructura', labelEn: 'Import structure', defaultKey: 'ctrl+k' },
   { id: 'action_new_tab', category: 'extra', labelEs: 'Nueva pestaña', labelEn: 'New tab', defaultKey: '' },
+  { id: 'action_toggle_left_panel', category: 'extra', labelEs: 'Mostrar / ocultar barra izquierda', labelEn: 'Toggle left sidebar', defaultKey: 'q' },
+  { id: 'action_toggle_right_panel', category: 'extra', labelEs: 'Mostrar / ocultar barra derecha', labelEn: 'Toggle right sidebar', defaultKey: 'e' },
 ];
 
 export const DEFAULT_SHORTCUTS: Record<string, string> = Object.fromEntries(

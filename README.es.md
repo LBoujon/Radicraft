@@ -58,7 +58,7 @@ Cuando termine un cálculo, suelta el archivo `.log` o `.out` sobre el lienzo. P
 Radicraft incluye diagramas de Jablonski editables y un generador de coordenada de reacción compatible con `kcal/mol`, `kJ/mol` y `eV`.
 
 ### Personalización
-Puedes personalizar los atajos de teclado, elegir entre temas claros y oscuros con tu propio color de acento, y contraer la barra izquierda (`Ctrl+B`) para ganar espacio en el lienzo. La interfaz está disponible en español e inglés.
+Puedes personalizar los atajos de teclado, elegir entre temas claros y oscuros con tu propio color de acento, y contraer la barra izquierda (`Q` o `Ctrl+B`) y la derecha (`E`) para ganar espacio en el lienzo. La interfaz está disponible en español e inglés.
 
 ### Privacidad
 Radicraft no recopila telemetría ni realiza peticiones automáticas de red. Las búsquedas por nombre o nombre IUPAC en PubChem son opcionales. Si quieres asegurarte de que nada salga de tu equipo, activa el modo avión y trabaja 100% sin conexión.
