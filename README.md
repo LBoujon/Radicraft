@@ -16,16 +16,16 @@
 **Radicraft** is a 2D chemical editor and computational chemistry workspace that runs 100% locally in your browser or as a native app on Linux and Windows. No accounts, no subscriptions, no cloud lock-in.
 
 <p align="center">
-  <img src="./assets/koenigs-knorr-dark.png" alt="Radicraft workspace showing a Koenigs-Knorr glycosylation scheme in dark mode with live molecular properties, MS adducts, IUPAC name, and InChIKey" width="100%" />
+  <img src="./assets/radicraft-demo.gif" alt="Animated demo of building 5-nitrosalicylic acid in Radicraft with live formula, exact mass, MS adducts, SMILES, and elemental analysis" width="100%" />
 </p>
 
-| Gaussian 16 / ORCA input builder | Smart molecular import from PubChem |
+| Koenigs-Knorr glycosylation in dark mode | Gaussian 16 / ORCA input builder |
 | :---: | :---: |
-| <img src="./assets/gaussian-orca-builder.png" alt="Gaussian 16 and ORCA 5/6 input builder in Radicraft" width="100%" /> | <img src="./assets/smart-import-light.png" alt="Smart import modal with live PubChem autocomplete in light mode" width="100%" /> |
+| <img src="./assets/koenigs-knorr-dark.png" alt="Radicraft workspace showing a Koenigs-Knorr glycosylation scheme in dark mode with live molecular properties, MS adducts, IUPAC name, and InChIKey" width="100%" /> | <img src="./assets/gaussian-orca-builder.png" alt="Gaussian 16 and ORCA 5/6 input builder in Radicraft" width="100%" /> |
 
-<p align="center">
-  <img src="./assets/mizoroki-heck-cycle.jpg" alt="Mizoroki-Heck catalytic cycle in Radicraft with circular arc arrows, entry/exit arrows, curved electron-pushing arrows, and hexagonal grid" width="100%" />
-</p>
+| Smart molecular import from PubChem | Mizoroki-Heck catalytic cycle |
+| :---: | :---: |
+| <img src="./assets/smart-import-light.png" alt="Smart import modal with live PubChem autocomplete in light mode" width="100%" /> | <img src="./assets/mizoroki-heck-cycle.jpg" alt="Mizoroki-Heck catalytic cycle in Radicraft with circular arc arrows, entry/exit arrows, curved electron-pushing arrows, and hexagonal grid" width="100%" /> |
 
 ---
 
@@ -40,7 +40,7 @@ Radicraft is open source and lightweight, with a modern and intuitive interface.
 ## What you can do with it
 
 ### Publication-ready 2D drawing
-Draw structures using the included ACS, RSC and Wiley presets. You can add LaTeX (`\ce{}`) annotations and atomic or molecular orbitals, and extend the template library with your own scaffolds. Export to SVG, PDF, 600 DPI PNG, CDXML or SMILES.
+Draw structures using the included ACS, RSC and Wiley presets. You can add LaTeX (`\ce{}`) annotations, atomic or molecular orbitals, and choose from 182 built-in templates — including all 20 L-amino acids, organometallics and ligands, fullerenes/nanocarbon, and macromolecules — or extend the library with your own scaffolds. Export to SVG, PDF, 600 DPI PNG, CDXML or SMILES, with an interactive export preview.
 
 ### Smart import and background tracing
 Press `Ctrl+K` to import compounds by name, CAS number, SMILES or InChI, with PubChem autocomplete. You can also drop `.mol`, `.sdf`, `.pdb`, `.cif`, `.xyz` and `.cdxml` files into your workspace. To redraw a blurry scheme from an old paper or a whiteboard photo, use `Trace` to place the image underneath as a semi-transparent guide. The reference image is left out when you export.
@@ -49,13 +49,19 @@ Press `Ctrl+K` to import compounds by name, CAS number, SMILES or InChI, with Pu
 Formula, exact mass, ESI-MS adducts, IUPAC name and CIP (*R*/*S*, *E*/*Z*) labels update as you draw. You can reflect a molecule across a plane to get its enantiomer, or select two structures to check whether they are identical, enantiomers, diastereomers or constitutional isomers.
 
 ### From 2D sketch to Gaussian and ORCA
-Generate Gaussian 16 (`.com`) and ORCA 5/6 (`.inp`) inputs from your 2D drawing, with dispersion, solvation and TD-DFT options. You can also inspect the MMFF94 3D conformers and Z-matrices generated in the background.
+Generate Gaussian 16 (`.com`) and ORCA 5/6 (`.inp`) inputs from your 2D drawing, covering DFT, post-HF and coupled-cluster methods (`HF`, `MP2`/`SCS-MP2`, `B2PLYP`, `CCSD`/`CCSD(T)`/`DLPNO-CCSD(T)`), dispersion, solvation, TD-DFT and per-fragment counterpoise BSSE. You can also inspect the MMFF94 3D conformers and Z-matrices generated in the background.
 
 ### Output analysis and vector spectra
 When a job finishes, drop the `.log` or `.out` file onto the canvas. You can check SCF and Gibbs energies, find imaginary frequencies and export IR and TD-DFT UV-Vis spectra as vector graphics.
 
 ### Photochemistry and energy profiles
 Radicraft includes editable Jablonski diagrams and a reaction coordinate generator that supports `kcal/mol`, `kJ/mol` and `eV`.
+
+### Customization
+You can customize keyboard shortcuts, switch between light and dark themes (including *Strawberry Pastel*) with your own accent color, and collapse the left toolbar (`Ctrl+B`) to keep the canvas spacious. The interface is available in English and Spanish.
+
+### Privacy
+Radicraft collects no telemetry and makes no automatic network requests. Name/IUPAC lookups in PubChem are optional and opt-in. If you want to be sure nothing leaves your computer, turn on airplane (offline) mode and work 100% offline.
 
 ---
 
