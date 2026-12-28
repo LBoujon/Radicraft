@@ -39,29 +39,43 @@ Radicraft is open source and lightweight, with a modern and intuitive interface.
 
 ## What you can do with it
 
-### Publication-ready 2D drawing
-Draw structures using the included ACS, RSC and Wiley presets. You can add LaTeX (`\ce{}`) annotations, atomic or molecular orbitals, and choose from 182 built-in templates — including all 20 L-amino acids, organometallics and ligands, fullerenes/nanocarbon, and macromolecules — or extend the library with your own scaffolds. Export to SVG, PDF, 600 DPI PNG, CDXML or SMILES, with an interactive export preview.
+### Drawing figures for publication
 
-### Smart import and background tracing
-Press `Ctrl+K` to import compounds by name, CAS number, SMILES or InChI, with PubChem autocomplete. You can also drop `.mol`, `.sdf`, `.pdb`, `.cif`, `.xyz` and `.cdxml` files into your workspace. To redraw a blurry scheme from an old paper or a whiteboard photo, use `Trace` to place the image underneath as a semi-transparent guide. The reference image is left out when you export.
+Radicraft includes presets for ACS, RSC and Wiley, so your structures can follow the journal's style from the start. You can add LaTeX (`\ce{}`) annotations and draw atomic or molecular orbitals.
 
-### Live properties and stereochemistry
-Formula, exact mass, ESI-MS adducts, IUPAC name and CIP (*R*/*S*, *E*/*Z*) labels update as you draw. You can reflect a molecule across a plane to get its enantiomer, or select two structures to check whether they are identical, enantiomers, diastereomers or constitutional isomers.
+You don't have to draw everything from scratch. There are 182 built-in templates, from the 20 L-amino acids to ligands, fullerenes and macromolecules, and you can save your own scaffolds too.
 
-### From 2D sketch to Gaussian and ORCA
-Generate Gaussian 16 (`.com`) and ORCA 5/6 (`.inp`) inputs from your 2D drawing, covering DFT, post-HF and coupled-cluster methods (`HF`, `MP2`/`SCS-MP2`, `B2PLYP`, `CCSD`/`CCSD(T)`/`DLPNO-CCSD(T)`), dispersion, solvation, TD-DFT and per-fragment counterpoise BSSE. You can also inspect the MMFF94 3D conformers and Z-matrices generated in the background.
+When the figure is ready, preview it and export it to SVG, PDF, 600 DPI PNG, CDXML or SMILES.
 
-### Output analysis and vector spectra
-When a job finishes, drop the `.log` or `.out` file onto the canvas. You can check SCF and Gibbs energies, find imaginary frequencies and export IR and TD-DFT UV-Vis spectra as vector graphics.
+### Importing and tracing
+
+Press `Ctrl+K` to find a compound by name, CAS number, SMILES or InChI. You can also drop MOL, SDF, PDB, CIF, XYZ or CDXML files into your workspace.
+
+Need to redraw a blurry scheme from an old paper, or a photo of a whiteboard? Use `Trace` to place the image underneath and draw over it. It won't appear in your export.
+
+### Properties and stereochemistry
+
+As you draw, Radicraft updates the formula, exact mass, ESI-MS adducts, and *R*/*S* and *E*/*Z* labels locally. You can also look up the IUPAC name and InChIKey via PubChem (on demand, or by enabling automatic lookup in Settings).
+
+You can also mirror a molecule to get its enantiomer, or select two structures to see whether they are identical, isomers or stereoisomers of each other.
+
+### From sketch to calculation
+
+Your 2D drawing can become a Gaussian 16 or ORCA 5/6 input file, with options ranging from DFT to coupled-cluster methods, including dispersion, solvation and TD-DFT. If you want to check the starting geometry, you can inspect the 3D conformers and Z-matrices.
+
+Once the job finishes, drop the output file onto the canvas. You can check energies, look for imaginary frequencies and export IR and UV-Vis spectra as vector graphics.
 
 ### Photochemistry and energy profiles
-Radicraft includes editable Jablonski diagrams and a reaction coordinate generator that supports `kcal/mol`, `kJ/mol` and `eV`.
+
+For explaining a mechanism or a photochemical process, you can create editable Jablonski diagrams and reaction energy profiles in `kcal/mol`, `kJ/mol` or `eV`.
 
 ### Customization
-You can customize keyboard shortcuts, switch between light and dark themes (including *Strawberry Pastel*) with your own accent color, and collapse the left toolbar (`Ctrl+B`) to keep the canvas spacious. The interface is available in English and Spanish.
+
+Set up your own keyboard shortcuts, choose a light or dark theme and pick your accent color. If you need more room to draw, `Ctrl+B` collapses the left toolbar. The interface is available in English and Spanish.
 
 ### Privacy
-Radicraft collects no telemetry and makes no automatic network requests. Name/IUPAC lookups in PubChem are optional and opt-in. If you want to be sure nothing leaves your computer, turn on airplane (offline) mode and work 100% offline.
+
+Radicraft collects no telemetry and makes no automatic network requests. PubChem lookups are optional, and only happen if you choose to use them. If you want to be sure nothing leaves your computer, turn on offline mode and work 100% offline.
 
 ---
 

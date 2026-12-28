@@ -46,7 +46,7 @@ Dibuja estructuras usando los estilos ACS, RSC y Wiley incluidos. Puedes añadir
 Pulsa `Ctrl+K` para importar compuestos por nombre, número CAS, SMILES o InChI, con autocompletado de PubChem. También puedes soltar archivos `.mol`, `.sdf`, `.pdb`, `.cif`, `.xyz` y `.cdxml` en tu espacio de trabajo. Para redibujar un esquema borroso de un artículo antiguo o una foto de pizarra, usa `Calcar` para colocar la imagen debajo como guía semitransparente. La imagen de referencia se omite al exportar.
 
 ### Propiedades en vivo y estereoquímica
-La fórmula, masa exacta, aductos ESI-MS, nombre IUPAC y etiquetas CIP (*R*/*S*, *E*/*Z*) se actualizan mientras dibujas. Puedes reflejar una molécula respecto a un plano para obtener su enantiómero, o seleccionar dos estructuras para comprobar si son idénticas, enantiómeros, diastereómeros o isómeros constitucionales.
+La fórmula, masa exacta, aductos ESI-MS y etiquetas CIP (*R*/*S*, *E*/*Z*) se actualizan en local mientras dibujas. También puedes consultar el nombre IUPAC y el InChIKey en PubChem bajo demanda o activando la búsqueda automática en Ajustes. Puedes reflejar una molécula respecto a un plano para obtener su enantiómero, o seleccionar dos estructuras para comprobar si son idénticas, enantiómeros, diastereómeros o isómeros constitucionales.
 
 ### Del boceto 2D a Gaussian y ORCA
 Genera inputs de Gaussian 16 (`.com`) y ORCA 5/6 (`.inp`) desde tu dibujo 2D, con soporte para DFT, métodos post-HF y *coupled-cluster* (`HF`, `MP2`/`SCS-MP2`, `B2PLYP`, `CCSD`/`CCSD(T)`/`DLPNO-CCSD(T)`), dispersión, solvatación, TD-DFT y corrección BSSE por fragmento. También puedes inspeccionar los confórmeros 3D MMFF94 y matrices Z generados en segundo plano.
@@ -58,7 +58,7 @@ Cuando termine un cálculo, suelta el archivo `.log` o `.out` sobre el lienzo. P
 Radicraft incluye diagramas de Jablonski editables y un generador de coordenada de reacción compatible con `kcal/mol`, `kJ/mol` y `eV`.
 
 ### Personalización
-Puedes personalizar los atajos de teclado, elegir entre temas claros y oscuros (incluido *Strawberry Pastel*) con tu propio color de acento, y contraer la barra izquierda (`Ctrl+B`) para ganar espacio en el lienzo. La interfaz está disponible en español e inglés.
+Puedes personalizar los atajos de teclado, elegir entre temas claros y oscuros con tu propio color de acento, y contraer la barra izquierda (`Ctrl+B`) para ganar espacio en el lienzo. La interfaz está disponible en español e inglés.
 
 ### Privacidad
 Radicraft no recopila telemetría ni realiza peticiones automáticas de red. Las búsquedas por nombre o nombre IUPAC en PubChem son opcionales. Si quieres asegurarte de que nada salga de tu equipo, activa el modo avión y trabaja 100% sin conexión.
