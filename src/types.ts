@@ -3,7 +3,9 @@ export type Atom = {
   x: number;
   y: number;
   element: string;
+  showLabel?: boolean;
   charge?: number;
+  chargeCircled?: boolean;
   radical?: boolean;
   lonePair?: boolean;
   cip?: string;
@@ -24,6 +26,10 @@ export type Bond = {
 export type NoteKind =
   | 'arrow'
   | 'equilibrium'
+  | 'equilibrium_fwd'
+  | 'resonance'
+  | 'no_reaction'
+  | 'dipole_arrow'
   | 'retro'
   | 'hv_arrow'
   | 'nonrad_arrow'
@@ -39,6 +45,7 @@ export type NoteKind =
   | 'arc_converge'
   | 'arc_inout'
   | 'newman_circle'
+  | 'aromatic_ring'
   | 'highlight_box'
   | 'shape_rect'
   | 'shape_rounded'
@@ -48,7 +55,18 @@ export type NoteKind =
   | 'shape_callout'
   | 'energy_level'
   | 'lone_pair'
+  | 'lone_pair_bar'
   | 'radical'
+  | 'radical_cation'
+  | 'radical_anion'
+  | 'ts_dagger'
+  | 'charge_plus'
+  | 'charge_minus'
+  | 'charge_plus_circle'
+  | 'charge_minus_circle'
+  | 'partial_plus'
+  | 'partial_minus'
+  | 'excited_star'
   | 'orbital_s'
   | 'orbital_s_empty'
   | 'orbital_p'
@@ -111,6 +129,7 @@ export type DocumentStyle = {
   font: string;
   labelSize: number;
   bondWidth: number;
+  bondLength?: number;
   doubleGap: number;
   cpk: boolean;
   darkCanvas: boolean;
@@ -118,6 +137,7 @@ export type DocumentStyle = {
   transparent: boolean;
   pngResolution: 1 | 300 | 600;
   showMethyl: boolean;
+  circledCharges?: boolean;
   exportScale?: number; // 1 = ACS 100% (14.4pt bond), 1.5 = slide, 2 = poster
 };
 

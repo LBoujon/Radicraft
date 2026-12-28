@@ -23,8 +23,13 @@ function drawingToMolfile(d: Drawing): string {
     const safeEl = a.element.slice(0, 3);
     lines.push(`${(a.x / 40).toFixed(4).padStart(10)}${(-a.y / 40).toFixed(4).padStart(10)}${'0.0000'.padStart(10)} ${safeEl.padEnd(3)} 0  0  0  0  0  0  0  0  0  0  0  0`);
   });
-  const orders: Record<string, number> = { single: 1, double: 2, triple: 3, aromatic: 4, wedge: 1, hash: 1, wavy: 1 };
-  const stereoMap: Record<string, number> = { wedge: 1, hash: 6, wavy: 4 };
+  const orders: Record<string, number> = {
+    single: 1, bold: 1, hollow_wedge: 1, dative: 1, dative_dashed: 1,
+    double: 2, crossed_double: 2, triple: 3, quadruple: 3,
+    aromatic: 4, partial_1_5: 4, partial_0_5: 1, partial_2_5: 2,
+    wedge: 1, hash: 1, wavy: 1,
+  };
+  const stereoMap: Record<string, number> = { wedge: 1, hollow_wedge: 1, hash: 6, wavy: 4, crossed_double: 3 };
   expanded.bonds.forEach((b) => {
     const ord = orders[b.kind] ?? 1;
     const stereo = stereoMap[b.kind] ?? 0;

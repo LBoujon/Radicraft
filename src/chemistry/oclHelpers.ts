@@ -29,7 +29,15 @@ export function calcFormula(atoms: Atom[], bonds: Bond[]) {
   });
   const bondOrderByAtom = new Map<string, number>();
   bonds.forEach((b) => {
-    const bo = b.kind === 'hbond' ? 0 : b.kind === 'double' ? 2 : b.kind === 'aromatic' ? 1.5 : b.kind === 'triple' ? 3 : 1;
+    const bo =
+      b.kind === 'hbond' || b.kind === 'dative_dashed' ? 0
+      : b.kind === 'partial_0_5' ? 0.5
+      : b.kind === 'partial_1_5' || b.kind === 'aromatic' ? 1.5
+      : b.kind === 'double' || b.kind === 'crossed_double' ? 2
+      : b.kind === 'partial_2_5' ? 2.5
+      : b.kind === 'triple' ? 3
+      : b.kind === 'quadruple' ? 4
+      : 1;
     bondOrderByAtom.set(b.a, (bondOrderByAtom.get(b.a) ?? 0) + bo);
     bondOrderByAtom.set(b.b, (bondOrderByAtom.get(b.b) ?? 0) + bo);
   });

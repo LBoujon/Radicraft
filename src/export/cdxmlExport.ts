@@ -22,8 +22,25 @@ export function exportCdxml(drawing: Drawing): string {
     const bid = nextId; nextId += 1;
     const begin = idMap.get(b.a), end = idMap.get(b.b);
     if (!begin || !end) return '';
-    const orderAttr = b.kind === 'double' ? ' Order="2"' : b.kind === 'triple' ? ' Order="3"' : b.kind === 'aromatic' ? ' Order="1.5"' : '';
-    const dispAttr = b.kind === 'wedge' ? ' Display="WedgeBegin"' : b.kind === 'hash' ? ' Display="WedgedHashBegin"' : b.kind === 'wavy' ? ' Display="Wavy"' : '';
+    const orderAttr =
+      b.kind === 'double' || b.kind === 'crossed_double' ? ' Order="2"'
+      : b.kind === 'triple' ? ' Order="3"'
+      : b.kind === 'quadruple' ? ' Order="4"'
+      : b.kind === 'aromatic' || b.kind === 'partial_1_5' ? ' Order="1.5"'
+      : b.kind === 'partial_2_5' ? ' Order="2.5"'
+      : b.kind === 'partial_0_5' ? ' Order="0.5"'
+      : b.kind === 'dative' || b.kind === 'dative_dashed' ? ' Order="dative"'
+      : b.kind === 'hbond' ? ' Order="hydrogen"'
+      : '';
+    const dispAttr =
+      b.kind === 'wedge' ? ' Display="WedgeBegin"'
+      : b.kind === 'hollow_wedge' ? ' Display="HollowWedgeBegin"'
+      : b.kind === 'hash' ? ' Display="WedgedHashBegin"'
+      : b.kind === 'wavy' ? ' Display="Wavy"'
+      : b.kind === 'bold' ? ' Display="Bold"'
+      : b.kind === 'crossed_double' ? ' Display="Wavy"'
+      : b.kind === 'partial_0_5' || b.kind === 'dative_dashed' ? ' Display="Dash"'
+      : '';
     return `      <b id="${bid}" B="${begin}" E="${end}"${orderAttr}${dispAttr}/>`;
   }).filter(Boolean).join('\n');
   const textsXml = drawing.notes

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent as Re
 import * as OCL from 'openchemlib';
 import type { Atom, Atom3D, Bond, DocumentStyle, Drawing, Note, NoteKind } from './types';
 import { ATOMIC_NUMBERS, STANDARD_ATOMIC_WEIGHT } from './chemistry/elements';
-import { findBondRingCentroid, getAtomDisplayInfo, getDecoratorOffset } from './chemistry/displayHelpers';
+import { type DetectedRing, findAllRings, findBondRingCentroid, getAtomDisplayInfo, getDecoratorOffset } from './chemistry/displayHelpers';
 import { GROUP_DEFINITIONS, RING_LIBRARY, buildExpandedGroupSubstructure, buildTemplateFromSmiles, expandSuperatomsForEngine, normalizeGroupKey } from './chemistry/templates';
 import { calcElementalAnalysis, calcMsAdducts, calcPhysChemProperties, validateDrawingStructure } from './chemistry/properties';
 import { coords3DToMolfile } from './chemistry/zmatrix';
@@ -19,7 +19,7 @@ import {
 import { exportCdxml } from './export/cdxmlExport';
 import { generateVectorPdf } from './export/pdfExport';
 import { getCachedLatexSvg, renderLatexToSvgAsync } from './export/latexSvg';
-import { ORBITAL_KIND_SET, ORBITAL_TOOLS, renderOrbitalSvg, renderOrbitalToolIcon } from './renderer/orbitalRenderer';
+import { ORBITAL_KIND_SET, ORBITAL_TOOLS, getDefaultSymbolSize, renderOrbitalSvg, renderOrbitalToolIcon } from './renderer/orbitalRenderer';
 import { Viewer3DModal } from './components/Viewer3DModal';
 import { CompChemModal } from './components/CompChemModal';
 import { EnergyProfileModal, type EnergyStatePoint } from './components/EnergyProfileModal';
@@ -54,7 +54,9 @@ import {
 import {
   ARROW_TOOL_SET,
   BOND_LENGTH,
+  BOND_TOOL_SET,
   CANVAS_BG_SWATCHES,
+  CHARGE_ATOM_TOOL_SET,
   CUSTOM_TEMPLATES_KEY,
   DEFAULT_OPEN_SECTIONS,
   SHAPE_TOOLS,
@@ -149,6 +151,76 @@ export default function App() {
   const ringPressRef = useRef<{ x: number; y: number } | null>(null);
   const [cipEnabled, setCipEnabled] = useState(initialPrefs.cipEnabled);
   const [documentStyle, setDocumentStyle] = useState<DocumentStyle>(initialPrefs.documentStyle);
+  const activeBondLen = documentStyle.bondLength ?? BOND_LENGTH;
+  const applyDocumentStyle = (next: DocumentStyle) => {
+    const prevLen = documentStyle.bondLength ?? BOND_LENGTH;
+    const nextLen = next.bondLength ?? BOND_LENGTH;
+    const shouldScale = Math.abs(nextLen - prevLen) > 0.01 || next.id !== documentStyle.id;
+    if (shouldScale && drawing.atoms.length > 0 && drawing.bonds.length > 0) {
+      const atomById = new Map(drawing.atoms.map((a) => [a.id, a]));
+      const visited = new Set<string>();
+      const adj = new Map<string, string[]>();
+      drawing.bonds.forEach((b) => {
+        if (!adj.has(b.a)) adj.set(b.a, []);
+        if (!adj.has(b.b)) adj.set(b.b, []);
+        adj.get(b.a)!.push(b.b);
+        adj.get(b.b)!.push(b.a);
+      });
+      const scaledMap = new Map<string, { x: number; y: number }>();
+      for (const atom of drawing.atoms) {
+        if (visited.has(atom.id)) continue;
+        const comp: Atom[] = [];
+        const compIds = new Set<string>();
+        const stack = [atom.id];
+        while (stack.length) {
+          const cur = stack.pop()!;
+          if (visited.has(cur)) continue;
+          visited.add(cur);
+          const a = atomById.get(cur);
+          if (a) {
+            comp.push(a);
+            compIds.add(a.id);
+          }
+          for (const nb of adj.get(cur) ?? []) {
+            if (!visited.has(nb)) stack.push(nb);
+          }
+        }
+        const lens: number[] = [];
+        for (const b of drawing.bonds) {
+          if (compIds.has(b.a) && compIds.has(b.b)) {
+            const a1 = atomById.get(b.a), a2 = atomById.get(b.b);
+            if (a1 && a2) {
+              const d = Math.hypot(a2.x - a1.x, a2.y - a1.y);
+              if (d > 1) lens.push(d);
+            }
+          }
+        }
+        if (!lens.length) continue;
+        lens.sort((x, y) => x - y);
+        const curLen = lens[Math.floor(lens.length / 2)];
+        const ratio = nextLen / curLen;
+        if (Math.abs(ratio - 1) <= 0.005) continue;
+        const cx = comp.reduce((s, a) => s + a.x, 0) / (comp.length || 1);
+        const cy = comp.reduce((s, a) => s + a.y, 0) / (comp.length || 1);
+        comp.forEach((a) => {
+          scaledMap.set(a.id, {
+            x: cx + (a.x - cx) * ratio,
+            y: cy + (a.y - cy) * ratio,
+          });
+        });
+      }
+      if (scaledMap.size > 0) {
+        setDrawing((d) => ({
+          ...d,
+          atoms: d.atoms.map((a) => {
+            const p = scaledMap.get(a.id);
+            return p ? { ...a, x: p.x, y: p.y } : a;
+          }),
+        }));
+      }
+    }
+    setDocumentStyle(next);
+  };
   const cpkMode = documentStyle.cpk;
   const setCpkMode = useCallback((updater: boolean | ((prev: boolean) => boolean)) => {
     setDocumentStyle((prev) => ({ ...prev, cpk: typeof updater === 'function' ? updater(prev.cpk) : updater }));
@@ -180,7 +252,7 @@ export default function App() {
   const cancelStylePanel = () => {
     if (styleSnapshotRef.current) {
       const snap = styleSnapshotRef.current;
-      setDocumentStyle(snap);
+      applyDocumentStyle(snap);
       styleSnapshotRef.current = null;
     }
     setStylePanelOpen(false);
@@ -454,6 +526,7 @@ export default function App() {
   const [gridSnap, setGridSnap] = useState(initialPrefs.gridSnap);
   const [gridScale, setGridScale] = useState(initialPrefs.gridScale);
   const [gridAngle, setGridAngle] = useState(initialPrefs.gridAngle);
+  const [gridContrast, setGridContrast] = useState(initialPrefs.gridContrast ?? 35);
   const [gridPopoverOpen, setGridPopoverOpen] = useState(false);
   const [smartGuidesEnabled, setSmartGuidesEnabled] = useState(initialPrefs.smartGuidesEnabled);
   const [offlineMode, setOfflineMode] = useState(Boolean(initialPrefs.offlineMode));
@@ -481,6 +554,7 @@ export default function App() {
       gridSnap,
       gridScale,
       gridAngle,
+      gridContrast,
       smartGuidesEnabled,
       restoreSession,
       autoLookupIupac,
@@ -491,12 +565,12 @@ export default function App() {
       localStorage.setItem(USER_PREFS_KEY, JSON.stringify(prefs));
       localStorage.setItem('chemraw-ui-scale-v2', String(uiScale));
     } catch { /* ignore */ }
-  }, [lang, themeMode, customThemes, uiScale, panelOpen, leftPanelOpen, cipEnabled, documentStyle, openSections, gridMode, gridSnap, gridScale, gridAngle, smartGuidesEnabled, restoreSession, autoLookupIupac, offlineMode, customShortcuts]);
+  }, [lang, themeMode, customThemes, uiScale, panelOpen, leftPanelOpen, cipEnabled, documentStyle, openSections, gridMode, gridSnap, gridScale, gridAngle, gridContrast, smartGuidesEnabled, restoreSession, autoLookupIupac, offlineMode, customShortcuts]);
   const [activeGuides, setActiveGuides] = useState<{ x?: number; y?: number }>({});
   const [historyByTab, setHistoryByTab] = useState<Record<string, { past: Drawing[]; future: Drawing[] }>>({});
   const history = historyByTab[activeTabId]?.past ?? [];
   const future = historyByTab[activeTabId]?.future ?? [];
-  const [drag, setDrag] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [drag, setDrag] = useState<{ id: string; x: number; y: number; startX: number; startY: number; sticky?: boolean } | null>(null);
   const [marquee, setMarquee] = useState<{ x: number; y: number; ex: number; ey: number } | null>(null);
   const [lassoPoints, setLassoPoints] = useState<Array<{ x: number; y: number }> | null>(null);
   const [eraseCursor, setEraseCursor] = useState<{ x: number; y: number } | null>(null);
@@ -793,7 +867,7 @@ export default function App() {
       const base = connected[0];
       const candidates = [base + 2 * Math.PI / 3, base - 2 * Math.PI / 3];
       const score = (angle: number) => {
-        const p = { x: atom.x + Math.cos(angle) * BOND_LENGTH, y: atom.y + Math.sin(angle) * BOND_LENGTH };
+        const p = { x: atom.x + Math.cos(angle) * activeBondLen, y: atom.y + Math.sin(angle) * activeBondLen };
         const crowd = drawing.atoms.reduce((sum, other) => sum + 1 / (1 + Math.hypot(other.x - p.x, other.y - p.y)), 0);
         return crowd + (Math.sin(angle) > 0 ? 0.15 : 0);
       };
@@ -805,8 +879,8 @@ export default function App() {
       const sumX = Math.cos(first) + Math.cos(second), sumY = Math.sin(first) + Math.sin(second);
       let angle = Math.atan2(-sumY, -sumX);
       if (Math.hypot(sumX, sumY) < 0.001) angle = outward / 2;
-      const clockwise = { x: atom.x + Math.cos(angle) * BOND_LENGTH, y: atom.y + Math.sin(angle) * BOND_LENGTH };
-      const reverse = { x: atom.x + Math.cos(angle + Math.PI) * BOND_LENGTH, y: atom.y + Math.sin(angle + Math.PI) * BOND_LENGTH };
+      const clockwise = { x: atom.x + Math.cos(angle) * activeBondLen, y: atom.y + Math.sin(angle) * activeBondLen };
+      const reverse = { x: atom.x + Math.cos(angle + Math.PI) * activeBondLen, y: atom.y + Math.sin(angle + Math.PI) * activeBondLen };
       const crowd = (p: { x: number; y: number }) => drawing.atoms.reduce((n, other) => n + 1 / (1 + Math.hypot(other.x - p.x, other.y - p.y)), 0);
       return crowd(clockwise) <= crowd(reverse) ? angle : angle + Math.PI;
     }
@@ -819,9 +893,10 @@ export default function App() {
     }
     return gapStart + largestGap / 2;
   };
+  const hexBondLen = (gridMode === 'hex' && gridSnap) ? activeBondLen * (gridScale / 100) : activeBondLen;
   const sproutFromAtom = (atom: Atom, kind: string, endpointElement = 'C') => {
     const angle = smartSproutAngle(atom);
-    let endpoint = { x: atom.x + Math.cos(angle) * BOND_LENGTH, y: atom.y + Math.sin(angle) * BOND_LENGTH };
+    let endpoint = { x: atom.x + Math.cos(angle) * hexBondLen, y: atom.y + Math.sin(angle) * hexBondLen };
     const target = nearestAtom(endpoint);
     if (target && target.id !== atom.id) endpoint = { x: target.x, y: target.y };
     const targetId = target?.id;
@@ -833,7 +908,7 @@ export default function App() {
   };
   const regularRingOnEdge = (a: Atom, b: Atom, size: number, toward: { x: number; y: number }) => {
     const dx = b.x - a.x, dy = b.y - a.y;
-    const edgeLen = Math.hypot(dx, dy) || BOND_LENGTH;
+    const edgeLen = Math.hypot(dx, dy) || activeBondLen;
     const cross = dx * (toward.y - (a.y + b.y) / 2) - dy * (toward.x - (a.x + b.x) / 2);
     const turn = (cross >= 0 ? 1 : -1) * Math.PI * 2 / size;
     const points = [{ x: a.x, y: a.y }];
@@ -844,12 +919,12 @@ export default function App() {
     }
     return points;
   };
-  const HEX_W = BOND_LENGTH * Math.sqrt(3);
-  const HEX_H = BOND_LENGTH * 3;
+  const HEX_W = activeBondLen * Math.sqrt(3);
+  const HEX_H = activeBondLen * 3;
   const snapToHexPoint = (p: { x: number; y: number }, mode: 'vertex' | 'center', threshold = 22) => {
     if (gridMode !== 'hex' || !gridSnap) return p;
     const gScale = gridScale / 100;
-    const sBond = BOND_LENGTH * gScale;
+    const sBond = activeBondLen * gScale;
     const sW = sBond * Math.sqrt(3);
     const sH = sBond * 3;
     const rad = (gridAngle * Math.PI) / 180;
@@ -862,7 +937,7 @@ export default function App() {
       ? [[sW / 2, sBond * 1.5], [0, 0]]
       : [[sW / 2, sBond * 0.5], [0, sBond], [0, sBond * 2], [sW / 2, sBond * 2.5]];
     let best = p;
-    let bestD = threshold * Math.max(0.8, gScale);
+    let bestD = threshold * Math.max(0.45, sBond / BOND_LENGTH);
     for (let dx = -1; dx <= 1; dx += 1) {
       for (let dy = -1; dy <= 1; dy += 1) {
         const bx = (tx + dx) * sW;
@@ -980,7 +1055,7 @@ export default function App() {
     }
     if (template.smiles) {
       const centerPt = (!freePlace && gridMode === 'hex') ? snapToHexPoint(p, 'center', 30) : p;
-      const effLen = (!freePlace && gridMode === 'hex') ? BOND_LENGTH * (gridScale / 100) : BOND_LENGTH;
+      const effLen = (!freePlace && gridMode === 'hex') ? activeBondLen * (gridScale / 100) : activeBondLen;
       const totalAngle = ringAngle + (gridMode === 'hex' && !freePlace ? gridAngle : 0);
       const built = buildTemplateFromSmiles(template.smiles, centerPt, effLen, totalAngle) ?? { atoms: [], bonds: [] };
       return freePlace ? built : snapGeomToExistingAtoms(built, 24);
@@ -999,7 +1074,8 @@ export default function App() {
       return { atoms, bonds };
     }
     if (template.special === 'anthracene' || template.special === 'quinoline') {
-      const r = BOND_LENGTH / (2 * Math.sin(Math.PI / 6));
+      const ringLen = freePlace ? activeBondLen : hexBondLen;
+      const r = ringLen / (2 * Math.sin(Math.PI / 6));
       const dx = r * Math.sqrt(3);
       const count = template.special === 'anthracene' ? 3 : 2;
       const startX = p.x - ((count - 1) * dx) / 2;
@@ -1028,9 +1104,10 @@ export default function App() {
       return { atoms: rotatePointsAround(atoms, p.x, p.y, ringAngle), bonds };
     }
     if (template.special === 'biphenyl') {
-      const r = BOND_LENGTH / (2 * Math.sin(Math.PI / 6));
-      const leftPts = polygon(p.x - r - BOND_LENGTH * 0.5, p.y, 6, r, 0);
-      const rightPts = polygon(p.x + r + BOND_LENGTH * 0.5, p.y, 6, r, 0);
+      const ringLen = freePlace ? activeBondLen : hexBondLen;
+      const r = ringLen / (2 * Math.sin(Math.PI / 6));
+      const leftPts = polygon(p.x - r - ringLen * 0.5, p.y, 6, r, 0);
+      const rightPts = polygon(p.x + r + ringLen * 0.5, p.y, 6, r, 0);
       const leftAtoms = leftPts.map((pt) => ({ id: id(), ...pt, element: 'C' }));
       const rightAtoms = rightPts.map((pt) => ({ id: id(), ...pt, element: 'C' }));
       const bonds: Bond[] = [
@@ -1044,7 +1121,7 @@ export default function App() {
     const edge = freePlace || anchor ? null : nearestBond(p);
     const edgeAtoms = edge ? [atomMap.get(edge.a), atomMap.get(edge.b)] : [];
     const edgeA = edgeAtoms[0], edgeB = edgeAtoms[1];
-    const radius = BOND_LENGTH / (2 * Math.sin(Math.PI / template.n));
+    const radius = (freePlace ? activeBondLen : hexBondLen) / (2 * Math.sin(Math.PI / template.n));
     let points: { x: number; y: number }[];
     if (edgeA && edgeB) points = regularRingOnEdge(edgeA, edgeB, template.n, p);
     else if (anchor) {
@@ -1057,8 +1134,7 @@ export default function App() {
       const baseOffset = isFlatGrid
         ? (template.n === 6 ? 0 : Math.PI / 2 - Math.PI / template.n)
         : -Math.PI / 2 + (gridMode === 'hex' && gridSnap ? (gridAngle * Math.PI) / 180 : 0);
-      const effRadius = gridMode === 'hex' && gridSnap && !freePlace ? (BOND_LENGTH * (gridScale / 100)) / (2 * Math.sin(Math.PI / template.n)) : radius;
-      points = polygon(centerPt.x, centerPt.y, template.n, effRadius, baseOffset + (ringAngle * Math.PI) / 180);
+      points = polygon(centerPt.x, centerPt.y, template.n, radius, baseOffset + (ringAngle * Math.PI) / 180);
     }
     const center = points.reduce((sum, pt) => ({ x: sum.x + pt.x / points.length, y: sum.y + pt.y / points.length }), { x: 0, y: 0 });
     const ringSpecs: Array<{ pts: { x: number; y: number }[]; isSecond?: boolean; ringSize: number }> = [{ pts: points, ringSize: template.n }];
@@ -1279,12 +1355,23 @@ export default function App() {
     };
   };
 
+  const MULTIPLE_BOND_KINDS = new Set(['double', 'triple', 'quadruple', 'aromatic', 'partial_1_5', 'partial_2_5', 'crossed_double']);
+  const stripConflictingAromaticRings = (notes: Note[], changedBond: Bond, atoms: Atom[], bonds: Bond[]): Note[] => {
+    if (!MULTIPLE_BOND_KINDS.has(changedBond.kind)) return notes;
+    if (!notes.some((n) => n.kind === 'aromatic_ring')) return notes;
+    const rings = findAllRings(atoms, bonds).filter((r) => r.bondIds.has(changedBond.id));
+    if (!rings.length) return notes;
+    return notes.filter((n) => {
+      if (n.kind !== 'aromatic_ring') return true;
+      return !rings.some((r) => Math.hypot(n.x - r.cx, n.y - r.cy) < Math.max(18, r.inradius * 0.78));
+    });
+  };
   const computeOrbitalSnap = (
     kind: NoteKind,
     p: { x: number; y: number },
     baseAngle: number,
     bypass = false,
-  ): { x: number; y: number; angle: number; snapTarget?: { x: number; y: number } } => {
+  ): { x: number; y: number; angle: number; snapTarget?: { x: number; y: number }; snapRing?: DetectedRing } => {
     if (bypass) return { x: p.x, y: p.y, angle: baseAngle };
 
     if (kind === 'orbital_pi') {
@@ -1299,16 +1386,46 @@ export default function App() {
       }
     }
 
+    if (kind === 'aromatic_ring') {
+      const rings = findAllRings(drawing.atoms, drawing.bonds);
+      let bestRing: DetectedRing | null = null;
+      let bestDist = Infinity;
+      for (const r of rings) {
+        const d = Math.hypot(p.x - r.cx, p.y - r.cy);
+        if (d < r.inradius * 1.15 && d < bestDist) {
+          bestDist = d;
+          bestRing = r;
+        }
+      }
+      if (bestRing) {
+        return { x: bestRing.cx, y: bestRing.cy, angle: 0, snapTarget: { x: bestRing.cx, y: bestRing.cy }, snapRing: bestRing };
+      }
+      return { x: p.x, y: p.y, angle: 0 };
+    }
+    if (kind === 'ts_dagger') {
+      return { x: p.x, y: p.y, angle: baseAngle };
+    }
+    if (CHARGE_ATOM_TOOL_SET.has(kind)) {
+      let nearA: Atom | null = null;
+      let nearD = 16;
+      for (const a of drawing.atoms) {
+        const d = Math.hypot(p.x - a.x, p.y - a.y);
+        if (d < nearD) { nearD = d; nearA = a; }
+      }
+      if (nearA) return { x: p.x, y: p.y, angle: 0, snapTarget: { x: nearA.x, y: nearA.y } };
+      return { x: p.x, y: p.y, angle: 0 };
+    }
+    const isAtomDecoratorSym = kind === 'lone_pair' || kind === 'lone_pair_bar' || kind === 'radical' || kind === 'radical_cation' || kind === 'radical_anion';
     let nearest: Atom | null = null;
-    let bestD = kind === 'lone_pair' || kind === 'radical' ? 30 : 26;
+    let bestD = isAtomDecoratorSym ? 30 : 26;
     for (const a of drawing.atoms) {
       const d = Math.hypot(p.x - a.x, p.y - a.y);
       if (d < bestD) { bestD = d; nearest = a; }
     }
 
     if (nearest) {
-      if (kind === 'lone_pair' || kind === 'radical') {
-        const radius = 17;
+      if (isAtomDecoratorSym) {
+        const radius = (kind === 'radical_cation' || kind === 'radical_anion') ? 20 : 17;
         let radialRad: number;
         if (bestD < 8) {
           const disp = getAtomDisplayInfo(nearest, drawing.bonds, atomMap, documentStyle.showMethyl);
@@ -1322,7 +1439,7 @@ export default function App() {
         const sx = nearest.x + Math.cos(radialRad) * radius;
         const sy = nearest.y + Math.sin(radialRad) * radius;
         const radialDeg = Math.round((radialRad * 180) / Math.PI);
-        const autoAng = kind === 'lone_pair' ? (radialDeg + 90 + baseAngle + 360) % 360 : baseAngle;
+        const autoAng = (kind === 'lone_pair' || kind === 'lone_pair_bar') ? (radialDeg + 90 + baseAngle + 360) % 360 : baseAngle;
         return { x: sx, y: sy, angle: autoAng, snapTarget: { x: nearest.x, y: nearest.y } };
       }
 
@@ -1397,16 +1514,40 @@ export default function App() {
       setNotice(`Imagen especular creada (plano a ${mirrorAngle}°)`);
       return;
     }
+    if (CHARGE_ATOM_TOOL_SET.has(tool)) return;
     if (ORBITAL_KIND_SET.has(tool)) {
       const kind = tool as NoteKind;
       const snapped = computeOrbitalSnap(kind, p, orbitalAngle, event.altKey);
+      if (kind === 'aromatic_ring' && snapped.snapRing) {
+        const ring = snapped.snapRing;
+        const newNote: Note = {
+          id: id(),
+          x: ring.cx,
+          y: ring.cy,
+          kind: 'aromatic_ring',
+          angle: 0,
+          size: ring.circleRadius,
+          ...(activeDrawColor ? { color: activeDrawColor } : {}),
+        };
+        const cleanedNotes = drawing.notes.filter(
+          (n) => !(n.kind === 'aromatic_ring' && Math.hypot(n.x - ring.cx, n.y - ring.cy) < Math.max(16, ring.inradius * 0.75)),
+        );
+        const updatedBonds = drawing.bonds.map((b) =>
+          ring.bondIds.has(b.id) && ['double', 'aromatic', 'partial_1_5', 'crossed_double'].includes(b.kind)
+            ? { ...b, kind: 'single' }
+            : b,
+        );
+        commit({ ...drawing, bonds: updatedBonds, notes: [...cleanedNotes, newNote] });
+        setSelected([newNote.id]);
+        return;
+      }
       const newNote: Note = {
         id: id(),
         x: snapped.x,
         y: snapped.y,
         kind,
         angle: snapped.angle,
-        size: kind === 'lone_pair' ? 10 : kind === 'radical' ? 4 : orbitalSize,
+        size: kind === 'aromatic_ring' ? Math.max(10, Math.round(activeBondLen * 0.54)) : getDefaultSymbolSize(kind, orbitalSize),
         showSigns: orbitalShowSigns,
         ...(activeDrawColor ? { color: activeDrawColor } : {}),
       };
@@ -1417,7 +1558,7 @@ export default function App() {
     if (tool === 'chain') return;
     if (tool === 'erase') return;
     if (tool === 'ring') return;
-    if (tool === 'atom') { const targetPt = snapToHexPoint(p, 'vertex', 18); const drawCol = activeDrawColor ? { color: activeDrawColor } : {}; if (hit) commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === hit.id ? { ...a, element, ...drawCol } : a) }); else commit({ ...drawing, atoms: [...drawing.atoms, { id: id(), ...targetPt, element, ...drawCol }] }); return; }
+    if (tool === 'atom') { const targetPt = snapToHexPoint(p, 'vertex', 18); const drawCol = activeDrawColor ? { color: activeDrawColor } : {}; if (hit) commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === hit.id ? { ...a, element, showLabel: element === 'C' ? (a.element === 'C' ? !a.showLabel : false) : undefined, ...drawCol } : a) }); else commit({ ...drawing, atoms: [...drawing.atoms, { id: id(), ...targetPt, element, ...drawCol }] }); return; }
     if (tool === 'text') { setTextModal({ x: p.x, y: p.y, text: '', fontFamily: documentStyle.font, fontSize: 16, bold: false, italic: false, underline: false, textAlign: 'start', color: activeDrawColor }); return; }
     if (tool === 'latex') { setLatexModal({ x: p.x, y: p.y, tex: '', fontSize: 18, color: activeDrawColor }); return; }
     if (tool === 'photochem_chip') {
@@ -1467,7 +1608,7 @@ export default function App() {
       setSelected([lowerNote.id, upperNote.id, arrowNote.id]);
       return;
     }
-    if (['arrow', 'equilibrium', 'retro', 'hv_arrow', 'emission_arrow', 'nonrad_arrow', 'dashed_arrow', 'energy_level', 'highlight_box', 'arc_arrow', 'arc_converge', 'arc_inout', 'plus', 'bracket', 'polymer', ...SHAPE_TOOLS].includes(tool)) {
+    if (['arrow', 'equilibrium', 'equilibrium_fwd', 'resonance', 'no_reaction', 'dipole_arrow', 'retro', 'hv_arrow', 'emission_arrow', 'nonrad_arrow', 'dashed_arrow', 'energy_level', 'highlight_box', 'arc_arrow', 'arc_converge', 'arc_inout', 'plus', 'bracket', 'polymer', ...SHAPE_TOOLS].includes(tool)) {
       const kind: NoteKind = tool === 'emission_arrow' ? 'hv_arrow' : (tool as NoteKind);
       const isArrow = ARROW_TOOL_SET.has(tool);
       const isShape = SHAPE_TOOL_SET.has(kind);
@@ -1487,7 +1628,7 @@ export default function App() {
         length: isArrow ? arrowLength : 92,
         ...(isArrow ? { strokeWidth: arrowWidth } : {}),
         ...(kind === 'arc_arrow' ? { radius: catSnap?.radius ?? Math.max(40, arrowLength), sweepDeg: 72, flip: catSnap?.snapped ? Boolean(catSnap.flip) : arrowFlip } : {}),
-        ...(kind === 'arc_converge' || kind === 'arc_inout' ? { flip: arrowFlip } : {}),
+        ...(kind === 'arc_converge' || kind === 'arc_inout' || kind === 'equilibrium_fwd' ? { flip: arrowFlip } : {}),
         angle: placeAngle,
         ...(kind === 'polymer' ? { subscript: 'n', width: 64, height: 60, strokeWidth: 1.8, fontSize: 13 } : {}),
         ...(kind === 'bracket' ? { width: 52, height: 52, strokeWidth: 1.8 } : {}),
@@ -1582,7 +1723,31 @@ export default function App() {
       return d;
     });
   };
+  const startStickyDrag = (startPt: { x: number; y: number }) => {
+    if (!selected.length) return;
+    dragSnapshot.current = drawing;
+    movedPointer.current = false;
+    setDrag({ id: selected[0] ?? 'sel-box', x: startPt.x, y: startPt.y, startX: startPt.x, startY: startPt.y, sticky: true });
+  };
+  const finishStickyDrag = (cancel = false) => {
+    if (!drag?.sticky) return;
+    const snapshot = dragSnapshot.current;
+    if (cancel && snapshot) {
+      setDrawing(snapshot);
+    } else if (movedPointer.current && snapshot) {
+      pushHistory(snapshot);
+    }
+    setDrag(null);
+    setActiveGuides({});
+    dragSnapshot.current = null;
+    movedPointer.current = true;
+  };
   const handlePointerDown = (event: ReactPointerEvent<SVGElement>, atom?: Atom, note?: Note) => {
+    if (drag?.sticky) {
+      event.stopPropagation();
+      finishStickyDrag(event.button === 2);
+      return;
+    }
     if (spacePanning || tool === 'pan' || event.button === 1) {
       event.stopPropagation();
       panDragRef.current = { x: event.clientX, y: event.clientY, px: pan.x, py: pan.y };
@@ -1610,7 +1775,63 @@ export default function App() {
       (event.currentTarget as SVGElement).setPointerCapture?.(event.pointerId);
       return;
     }
-    const bondTools = ['bond', 'double', 'triple', 'wedge', 'hash', 'wavy', 'aromatic', 'dative', 'hbond'];
+    if (CHARGE_ATOM_TOOL_SET.has(tool)) {
+      event.stopPropagation();
+      const p = point(event);
+      const nearAtom = atom ?? (drawing.atoms.find((a) => Math.hypot(a.x - p.x, a.y - p.y) < 16));
+      if (!nearAtom) {
+        const kind = tool as NoteKind;
+        const newNote: Note = {
+          id: id(),
+          x: p.x,
+          y: p.y,
+          kind,
+          angle: 0,
+          size: getDefaultSymbolSize(kind, orbitalSize),
+          ...(activeDrawColor ? { color: activeDrawColor } : {}),
+        };
+        commit({ ...drawing, notes: [...drawing.notes, newNote] });
+        setSelected([newNote.id]);
+        return;
+      }
+      const targetAtom = nearAtom;
+      commit({
+        ...drawing,
+        atoms: drawing.atoms.map((a) => {
+          if (a.id !== targetAtom.id) return a;
+          if (tool === 'charge_plus') {
+            const next = (a.charge ?? 0) + 1;
+            return { ...a, charge: next || undefined, chargeCircled: next ? false : undefined };
+          }
+          if (tool === 'charge_minus') {
+            const next = (a.charge ?? 0) - 1;
+            return { ...a, charge: next || undefined, chargeCircled: next ? false : undefined };
+          }
+          if (tool === 'charge_plus_circle') {
+            if ((a.charge ?? 0) > 0 && !a.chargeCircled) return { ...a, chargeCircled: true };
+            const next = (a.charge ?? 0) + 1;
+            return { ...a, charge: next || undefined, chargeCircled: next ? true : undefined };
+          }
+          if (tool === 'charge_minus_circle') {
+            if ((a.charge ?? 0) < 0 && !a.chargeCircled) return { ...a, chargeCircled: true };
+            const next = (a.charge ?? 0) - 1;
+            return { ...a, charge: next || undefined, chargeCircled: next ? true : undefined };
+          }
+          if (tool === 'partial_plus') {
+            return { ...a, partialCharge: a.partialCharge === 'δ+' ? undefined : 'δ+' };
+          }
+          if (tool === 'partial_minus') {
+            return { ...a, partialCharge: a.partialCharge === 'δ−' ? undefined : 'δ−' };
+          }
+          if (tool === 'excited_star') {
+            return { ...a, excited: !a.excited || undefined };
+          }
+          return a;
+        }),
+      });
+      setSelected([targetAtom.id]);
+      return;
+    }
     if (tool === 'atom' && atom) {
       event.stopPropagation();
       bondDrag.current = { startId: atom.id, start: { x: atom.x, y: atom.y }, intent: 'atom', endpointElement: element, shiftKey: event.shiftKey };
@@ -1619,7 +1840,7 @@ export default function App() {
       (event.currentTarget as SVGElement).setPointerCapture?.(event.pointerId);
       return;
     }
-    if (bondTools.includes(tool)) {
+    if (BOND_TOOL_SET.has(tool)) {
       event.stopPropagation();
       const p = point(event);
       const snappedStart = atom ? { x: atom.x, y: atom.y } : (event.altKey ? p : snapToHexPoint(p, 'vertex', 20));
@@ -1693,9 +1914,9 @@ export default function App() {
       dragSnapshot.current = drawing;
       movedPointer.current = false;
       if (atom && selected.includes(atom.id)) {
-        setDrag({ id: atom.id, x: p.x, y: p.y });
+        setDrag({ id: atom.id, x: p.x, y: p.y, startX: p.x, startY: p.y });
       } else if (note && selected.includes(note.id)) {
-        setDrag({ id: note.id, x: p.x, y: p.y });
+        setDrag({ id: note.id, x: p.x, y: p.y, startX: p.x, startY: p.y });
       } else {
         setLassoPoints([p]);
       }
@@ -1710,11 +1931,11 @@ export default function App() {
     if (atom) {
       if (event.shiftKey) setSelected((s) => s.includes(atom.id) ? s.filter((x) => x !== atom.id) : [...s, atom.id]);
       else setSelected((s) => s.includes(atom.id) ? s : [atom.id]);
-      setDrag({ id: atom.id, x: p.x, y: p.y });
+      setDrag({ id: atom.id, x: p.x, y: p.y, startX: p.x, startY: p.y });
     } else if (note) {
       if (event.shiftKey) setSelected((s) => s.includes(note.id) ? s.filter((x) => x !== note.id) : [...s, note.id]);
       else setSelected((s) => s.includes(note.id) ? s : [note.id]);
-      setDrag({ id: note.id, x: p.x, y: p.y });
+      setDrag({ id: note.id, x: p.x, y: p.y, startX: p.x, startY: p.y });
     } else setMarquee({ x: p.x, y: p.y, ex: p.x, ey: p.y });
     (event.currentTarget as SVGElement).setPointerCapture?.(event.pointerId);
   };
@@ -1883,7 +2104,7 @@ export default function App() {
       } else {
         const rawAngle = Math.atan2(p.y - dragInfo.start.y, p.x - dragInfo.start.x);
         const angle = snapAngle(rawAngle);
-        const stdEnd = { x: dragInfo.start.x + Math.cos(angle) * BOND_LENGTH, y: dragInfo.start.y + Math.sin(angle) * BOND_LENGTH };
+        const stdEnd = { x: dragInfo.start.x + Math.cos(angle) * hexBondLen, y: dragInfo.start.y + Math.sin(angle) * hexBondLen };
         const endPt = gridMode === 'hex' ? snapToHexPoint(stdEnd, 'vertex', 16) : stdEnd;
         setBondPreview({ x1: dragInfo.start.x, y1: dragInfo.start.y, x2: endPt.x, y2: endPt.y });
       }
@@ -1891,70 +2112,83 @@ export default function App() {
     }
     if (tool === 'chain' && chainStart) setChainEnd(p);
     if (drag) {
-      let dx = p.x - drag.x, dy = p.y - drag.y;
-      if (Math.hypot(dx, dy) > 2) movedPointer.current = true;
+      const baseDrawing = dragSnapshot.current ?? drawing;
+      let totalDx = p.x - drag.startX;
+      let totalDy = p.y - drag.startY;
+      if (Math.hypot(totalDx, totalDy) > 2) movedPointer.current = true;
       let guideX: number | undefined;
       let guideY: number | undefined;
-      setDrawing((d) => {
-        const movedAtoms = d.atoms.filter((a) => selectedSet.has(a.id));
-        const movedNotes = d.notes.filter((n) => selectedSet.has(n.id));
-        // Magnetic snap when dragging a single catalytic side arrow (arc_converge, arc_inout, or divergent arc_arrow) near a cycle arc
-        if (!movedAtoms.length && movedNotes.length === 1 && (movedNotes[0].kind === 'arc_converge' || movedNotes[0].kind === 'arc_inout' || (movedNotes[0].kind === 'arc_arrow' && Boolean(movedNotes[0].flip))) && !event.altKey) {
-          const catNote = movedNotes[0];
-          const snapped = computeCatalyticSnap(catNote.kind, p, catNote.angle ?? 0, catNote.id, false, catNote.radius, catNote.sweepDeg ?? 72);
-          if (snapped.snapped) {
-            dx = snapped.x - catNote.x;
-            dy = snapped.y - catNote.y;
-            return {
-              ...d,
-              notes: d.notes.map((n) => n.id === catNote.id ? { ...n, x: snapped.x, y: snapped.y, angle: snapped.angle } : n),
-            };
-          }
-        }
-        // Magnetic atom/bond snap when dragging a single orbital or lone pair
-        if (!movedAtoms.length && movedNotes.length === 1 && ORBITAL_KIND_SET.has(movedNotes[0].kind) && !event.altKey) {
-          const orb = movedNotes[0];
-          const targetPt = { x: p.x, y: p.y };
-          const snapped = computeOrbitalSnap(orb.kind, targetPt, orb.angle ?? 0, false);
-          if (snapped.snapTarget) {
-            dx = snapped.x - orb.x;
-            dy = snapped.y - orb.y;
-            return {
-              ...d,
-              notes: d.notes.map((n) => n.id === orb.id ? { ...n, x: snapped.x, y: snapped.y, ...(orb.kind === 'lone_pair' ? { angle: snapped.angle } : {}) } : n),
-            };
-          }
-        }
-        const movedPts = [...movedAtoms, ...movedNotes];
-        if (smartGuidesEnabled && movedPts.length > 0 && !event.altKey && smartGuideTargets.length > 0) {
-          let mMinX = Infinity, mMaxX = -Infinity, mMinY = Infinity, mMaxY = -Infinity;
-          for (const pt of movedPts) {
-            if (pt.x < mMinX) mMinX = pt.x;
-            if (pt.x > mMaxX) mMaxX = pt.x;
-            if (pt.y < mMinY) mMinY = pt.y;
-            if (pt.y > mMaxY) mMaxY = pt.y;
-          }
-          const mCx = (mMinX + mMaxX) / 2 + dx;
-          const mCy = (mMinY + mMaxY) / 2 + dy;
 
-          let bestDx = 7, bestDy = 7;
-          for (const t of smartGuideTargets) {
-            const adx = Math.abs(t.cx - mCx);
-            if (adx < bestDx) { bestDx = adx; guideX = t.cx; }
-            const ady = Math.abs(t.cy - mCy);
-            if (ady < bestDy) { bestDy = ady; guideY = t.cy; }
-          }
-          if (guideX !== undefined) dx += guideX - mCx;
-          if (guideY !== undefined) dy += guideY - mCy;
+      const movedAtoms = baseDrawing.atoms.filter((a) => selectedSet.has(a.id));
+      const movedNotes = baseDrawing.notes.filter((n) => selectedSet.has(n.id));
+
+      // Magnetic snap when dragging a single catalytic side arrow (arc_converge, arc_inout, or divergent arc_arrow) near a cycle arc
+      if (!movedAtoms.length && movedNotes.length === 1 && (movedNotes[0].kind === 'arc_converge' || movedNotes[0].kind === 'arc_inout' || (movedNotes[0].kind === 'arc_arrow' && Boolean(movedNotes[0].flip))) && !event.altKey) {
+        const catNote = movedNotes[0];
+        const snapped = computeCatalyticSnap(catNote.kind, p, catNote.angle ?? 0, catNote.id, false, catNote.radius, catNote.sweepDeg ?? 72);
+        if (snapped.snapped) {
+          setDrawing({
+            ...baseDrawing,
+            notes: baseDrawing.notes.map((n) => n.id === catNote.id ? { ...n, x: snapped.x, y: snapped.y, angle: snapped.angle } : n),
+          });
+          setActiveGuides({});
+          setDrag({ ...drag, x: p.x, y: p.y });
+          return;
         }
-        return {
-          ...d,
-          atoms: d.atoms.map((a) => selectedSet.has(a.id) ? { ...a, x: a.x + dx, y: a.y + dy } : a),
-          notes: d.notes.map((n) => selectedSet.has(n.id) ? { ...n, x: n.x + dx, y: n.y + dy } : n),
-        };
+      }
+      // Magnetic atom/bond snap when dragging a single orbital or lone pair
+      if (!movedAtoms.length && movedNotes.length === 1 && ORBITAL_KIND_SET.has(movedNotes[0].kind) && !event.altKey) {
+        const orb = movedNotes[0];
+        const snapped = computeOrbitalSnap(orb.kind, { x: p.x, y: p.y }, orb.angle ?? 0, false);
+        if (snapped.snapTarget) {
+          setDrawing({
+            ...baseDrawing,
+            notes: baseDrawing.notes.map((n) => n.id === orb.id ? { ...n, x: snapped.x, y: snapped.y, ...(orb.kind === 'lone_pair' ? { angle: snapped.angle } : {}) } : n),
+          });
+          setActiveGuides({});
+          setDrag({ ...drag, x: p.x, y: p.y });
+          return;
+        }
+      }
+
+      const movedPts = [...movedAtoms, ...movedNotes];
+      if (drag.sticky && smartGuidesEnabled && movedPts.length > 0 && !event.altKey && smartGuideTargets.length > 0) {
+        let mMinX = Infinity, mMaxX = -Infinity, mMinY = Infinity, mMaxY = -Infinity;
+        for (const pt of movedPts) {
+          if (pt.x < mMinX) mMinX = pt.x;
+          if (pt.x > mMaxX) mMaxX = pt.x;
+          if (pt.y < mMinY) mMinY = pt.y;
+          if (pt.y > mMaxY) mMaxY = pt.y;
+        }
+        const mCx = (mMinX + mMaxX) / 2 + totalDx;
+        const mCy = (mMinY + mMaxY) / 2 + totalDy;
+
+        let bestDx = 9, bestDy = 9;
+        for (const t of smartGuideTargets) {
+          const adx = Math.abs(t.cx - mCx);
+          if (adx < bestDx) { bestDx = adx; guideX = t.cx; }
+          const ady = Math.abs(t.cy - mCy);
+          if (ady < bestDy) { bestDy = ady; guideY = t.cy; }
+        }
+        if (guideX !== undefined) totalDx += guideX - mCx;
+        if (guideY !== undefined) totalDy += guideY - mCy;
+      }
+      // Snap dragged molecules to hexagonal grid vertices only in sticky (hands-free) drag mode
+      if (drag.sticky && gridMode === 'hex' && gridSnap && movedAtoms.length > 0 && !event.altKey && guideX === undefined && guideY === undefined) {
+        const refAtom = movedAtoms[0];
+        const targetPt = { x: refAtom.x + totalDx, y: refAtom.y + totalDy };
+        const snapped = snapToHexPoint(targetPt, 'vertex', 22);
+        totalDx += snapped.x - targetPt.x;
+        totalDy += snapped.y - targetPt.y;
+      }
+
+      setDrawing({
+        ...baseDrawing,
+        atoms: baseDrawing.atoms.map((a) => selectedSet.has(a.id) ? { ...a, x: a.x + totalDx, y: a.y + totalDy } : a),
+        notes: baseDrawing.notes.map((n) => selectedSet.has(n.id) ? { ...n, x: n.x + totalDx, y: n.y + totalDy } : n),
       });
       setActiveGuides(guideX !== undefined || guideY !== undefined ? { x: guideX, y: guideY } : {});
-      setDrag({ ...drag, x: drag.x + dx, y: drag.y + dy });
+      setDrag({ ...drag, x: p.x, y: p.y });
     } else if (marquee) { if (Math.hypot(p.x - marquee.x, p.y - marquee.y) > 2) movedPointer.current = true; setMarquee({ ...marquee, ex: p.x, ey: p.y }); }
   };
   const computeChainBaseAngle = (start: { x: number; y: number }, end: { x: number; y: number }) => {
@@ -1975,7 +2209,7 @@ export default function App() {
     const dx = end.x - start.x, dy = end.y - start.y;
     const dist = Math.hypot(dx, dy);
     const snapHex = gridMode === 'hex' && gridSnap;
-    const segLen = snapHex ? BOND_LENGTH * (gridScale / 100) : BOND_LENGTH;
+    const segLen = snapHex ? activeBondLen * (gridScale / 100) : activeBondLen;
     const stepForward = segLen * Math.cos(Math.PI / 6);
     const count = Math.max(1, Math.min(24, Math.round(dist / stepForward)));
     const baseAngle = lockedBaseAngle ?? computeChainBaseAngle(start, end);
@@ -2004,6 +2238,7 @@ export default function App() {
     return pts;
   };
   const handlePointerUp = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (drag?.sticky) return;
     if (erasingRef.current) {
       const snapshot = dragSnapshot.current;
       if (erasedAnyRef.current && snapshot) {
@@ -2102,7 +2337,7 @@ export default function App() {
       const bondKind = dragInfo.intent === 'atom' ? 'single' : tool;
       const endpointElement = dragInfo.intent === 'atom' ? dragInfo.endpointElement : 'C';
       if (dragInfo.intent === 'atom' && start && !didDrag && !dragInfo.shiftKey && elements.includes(endpointElement)) {
-        commit({ ...drawing, atoms: drawing.atoms.map((atom) => atom.id === start.id ? { ...atom, element: endpointElement } : atom) });
+        commit({ ...drawing, atoms: drawing.atoms.map((atom) => atom.id === start.id ? { ...atom, element: endpointElement, showLabel: endpointElement === 'C' ? (atom.element === 'C' ? !atom.showLabel : false) : undefined } : atom) });
         setSelected([start.id]);
         movedPointer.current = true;
       } else if (!didDrag) {
@@ -2114,7 +2349,7 @@ export default function App() {
           const angle = -Math.PI / 6;
           const drawCol = activeDrawColor ? { color: activeDrawColor } : {};
           const startPoint = { id: id(), x: dragInfo.start.x, y: dragInfo.start.y, element: 'C', ...drawCol };
-          const endPoint = { id: id(), x: dragInfo.start.x + Math.cos(angle) * BOND_LENGTH, y: dragInfo.start.y + Math.sin(angle) * BOND_LENGTH, element: 'C', ...drawCol };
+          const endPoint = { id: id(), x: dragInfo.start.x + Math.cos(angle) * hexBondLen, y: dragInfo.start.y + Math.sin(angle) * hexBondLen, element: 'C', ...drawCol };
           commit({ ...drawing, atoms: [...drawing.atoms, startPoint, endPoint], bonds: [...drawing.bonds, { id: id(), a: startPoint.id, b: endPoint.id, kind: bondKind, ...drawCol }] });
           movedPointer.current = false;
         }
@@ -2125,7 +2360,7 @@ export default function App() {
         const targetUnderCursor = cursorTarget && cursorTarget.id !== dragInfo.startId ? cursorTarget : undefined;
         const rawAngle = Math.atan2(pointer.y - dragInfo.start.y, pointer.x - dragInfo.start.x);
         const angle = snapAngle(rawAngle);
-        const stdEnd = { x: dragInfo.start.x + Math.cos(angle) * BOND_LENGTH, y: dragInfo.start.y + Math.sin(angle) * BOND_LENGTH };
+        const stdEnd = { x: dragInfo.start.x + Math.cos(angle) * hexBondLen, y: dragInfo.start.y + Math.sin(angle) * hexBondLen };
         const endpoint = targetUnderCursor
           ? { x: targetUnderCursor.x, y: targetUnderCursor.y }
           : event.altKey
@@ -2135,13 +2370,24 @@ export default function App() {
         const target = nearbyTarget && nearbyTarget.id !== (start?.id ?? '') ? nearbyTarget : undefined;
         const startAtom = start ?? { id: id(), ...dragInfo.start, element: 'C', ...drawCol };
         const endAtom = target ?? { id: id(), ...endpoint, element: endpointElement, ...drawCol };
-        const alreadyConnected = drawing.bonds.some((bond) => (bond.a === startAtom.id && bond.b === endAtom.id) || (bond.b === startAtom.id && bond.a === endAtom.id));
-        if (endAtom.id !== startAtom.id && !alreadyConnected) {
+        const existingBond = drawing.bonds.find((bond) => (bond.a === startAtom.id && bond.b === endAtom.id) || (bond.b === startAtom.id && bond.a === endAtom.id));
+        if (endAtom.id !== startAtom.id && !existingBond) {
+          const newBond: Bond = { id: id(), a: startAtom.id, b: endAtom.id, kind: bondKind, ...drawCol };
+          const nextAtoms = [...drawing.atoms, ...(start ? [] : [startAtom]), ...(target ? [] : [endAtom])];
+          const nextBonds = [...drawing.bonds, newBond];
+          const nextNotes = stripConflictingAromaticRings(drawing.notes, newBond, nextAtoms, nextBonds);
           commit({
             ...drawing,
-            atoms: [...drawing.atoms, ...(start ? [] : [startAtom]), ...(target ? [] : [endAtom])],
-            bonds: [...drawing.bonds, { id: id(), a: startAtom.id, b: endAtom.id, kind: bondKind, ...drawCol }],
+            atoms: nextAtoms,
+            bonds: nextBonds,
+            notes: nextNotes,
           });
+        } else if (existingBond && dragInfo.intent === 'bond') {
+          const nextKind = bondKind === 'bond' ? (existingBond.kind === 'single' ? 'double' : existingBond.kind === 'double' ? 'triple' : 'single') : bondKind;
+          const updatedBond: Bond = { ...existingBond, kind: nextKind };
+          const nextBonds = drawing.bonds.map((b) => b.id === existingBond.id ? updatedBond : b);
+          const nextNotes = stripConflictingAromaticRings(drawing.notes, updatedBond, drawing.atoms, nextBonds);
+          commit({ ...drawing, bonds: nextBonds, notes: nextNotes });
         }
       }
       bondDrag.current = null; setBondPreview(null);
@@ -2249,7 +2495,7 @@ export default function App() {
       atoms: drawing.atoms.map((a) => selected.includes(a.id) ? { ...a, x: cx + (a.x - cx) * factor, y: cy + (a.y - cy) * factor } : a),
       notes: drawing.notes.map((n) => {
         if (!selected.includes(n.id)) return n;
-        const baseSize = n.size ?? (ORBITAL_KIND_SET.has(n.kind) ? (n.kind === 'lone_pair' ? 10 : n.kind === 'radical' ? 4 : 28) : undefined);
+        const baseSize = n.size ?? (ORBITAL_KIND_SET.has(n.kind) ? getDefaultSymbolSize(n.kind, 28) : undefined);
         const defBox = isBoxLikeKind(n.kind) ? getNoteDefaultBox(n.kind) : null;
         const baseWidth = n.width ?? defBox?.w;
         const baseHeight = n.height ?? defBox?.h;
@@ -3206,8 +3452,8 @@ export default function App() {
           const a = cleanById.get(bond.a)!, b = cleanById.get(bond.b)!;
           return Math.hypot(b.x - a.x, b.y - a.y);
         }).filter((length) => length > 0.001);
-        const meanLength = lengths.length ? lengths.reduce((sum, length) => sum + length, 0) / lengths.length : BOND_LENGTH;
-        const scale = BOND_LENGTH / meanLength;
+        const meanLength = lengths.length ? lengths.reduce((sum, length) => sum + length, 0) / lengths.length : activeBondLen;
+        const scale = activeBondLen / meanLength;
         let cross = 0, dot = 0;
         component.forEach((atom, i) => {
           const original = originals.get(atom.id)!;
@@ -3945,7 +4191,7 @@ export default function App() {
     const parentBond = drawing.bonds.find((b) => b.a === atom.id || b.b === atom.id);
     const parentId = parentBond ? (parentBond.a === atom.id ? parentBond.b : parentBond.a) : null;
     const parentAtom = parentId ? atomMap.get(parentId) ?? null : null;
-    const sub = buildExpandedGroupSubstructure(key, atom, parentAtom, BOND_LENGTH, 'grp');
+    const sub = buildExpandedGroupSubstructure(key, atom, parentAtom, activeBondLen, 'grp');
     if (!sub) { setNotice('No se pudo expandir el grupo'); return; }
     const rewiredBonds = drawing.bonds.map((b) => ({
       ...b,
@@ -4122,6 +4368,14 @@ export default function App() {
     if ((event.ctrlKey || event.metaKey) && event.key === '0') {
       event.preventDefault(); setPan({ x: 0, y: 0 }); setZoom(100); return;
     }
+    if ((event.ctrlKey || event.metaKey) && (event.key === '+' || event.key === '=' || event.code === 'NumpadAdd')) {
+      event.preventDefault(); setZoom((z) => Math.min(300, z + 10)); return;
+    }
+    if ((event.ctrlKey || event.metaKey) && (event.key === '-' || event.key === '_' || event.code === 'NumpadSubtract')) {
+      event.preventDefault(); setZoom((z) => Math.max(25, z - 10)); return;
+    }
+    if (event.key === 'Escape' && drag?.sticky) { event.preventDefault(); finishStickyDrag(true); return; }
+    if (event.key === 'Enter' && drag?.sticky) { event.preventDefault(); finishStickyDrag(false); return; }
     if (event.key === 'Escape') { setSelected([]); setTool('select'); setRingMenuOpen(false); setColorPopoverOpen(false); setInlineLabel(null); setEditingNote(null); setQuickImportOpen(false); setCheatsheetOpen(false); setRotationDialog(null); setScaleDialogOpen(false); setLatexModal(null); setTextModal(null); setClosingTabId(null); setClosingAppOpen(false); setContextMenu(null); setChainStart(null); setChainEnd(null); setChainCisIndices([]); setChainLockedBaseAngle(null); setMirrorCursor(null); setOrbitalCursor(null); setArrowCursor(null); setCurvedDrag(null); setCycleCursor(null); setProjCursor(null); setChipCursor(null); setLevelJumpCursor(null); setEnergyLevelCursor(null); setHighlightBoxCursor(null); return; }
     if (event.key === 'Enter' && hovered) {
       const atom = atomMap.get(hovered);
@@ -4152,7 +4406,7 @@ export default function App() {
       }
       if (key === 'k') { sproutFromAtom(atom, 'double', 'O'); return; }
       if (chosenElement) {
-        commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === atom.id ? { ...a, element: chosenElement } : a) });
+        commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === atom.id ? { ...a, element: chosenElement, showLabel: chosenElement === 'C' ? (a.element === 'C' ? !a.showLabel : false) : undefined } : a) });
         return;
       }
     }
@@ -4162,7 +4416,7 @@ export default function App() {
       if (key === 'r' || key === 'f') {
         event.preventDefault();
         const snapHex = gridMode === 'hex' && gridSnap;
-        const segLen = snapHex ? BOND_LENGTH * (gridScale / 100) : BOND_LENGTH;
+        const segLen = snapHex ? activeBondLen * (gridScale / 100) : activeBondLen;
         const stepForward = segLen * Math.cos(Math.PI / 6);
         const curCount = Math.max(1, Math.min(24, Math.round(Math.hypot(chainEnd.x - chainStart.x, chainEnd.y - chainStart.y) / stepForward)));
         const lastBondIdx = curCount - 1;
@@ -4319,7 +4573,7 @@ export default function App() {
     for (const n of selNotes) {
       let rx = 24, ry = 24;
       if (ORBITAL_KIND_SET.has(n.kind)) {
-        const s = n.size ?? (n.kind === 'lone_pair' ? 10 : n.kind === 'radical' ? 4 : 28);
+        const s = n.size ?? getDefaultSymbolSize(n.kind, 28);
         rx = Math.max(12, s * 1.05);
         ry = Math.max(12, s * 1.05);
       } else if (isBoxLikeKind(n.kind)) {
@@ -4433,7 +4687,7 @@ export default function App() {
     const labelPad = (atom: Atom) => {
       const info = atomDisplayMap.get(atom.id);
       if (!info || info.hidden) return 0;
-      return Math.max(9, documentStyle.labelSize * 0.62);
+      return Math.min(length * 0.34, Math.max(8, documentStyle.labelSize * 0.56));
     };
     const tux = dx / length, tuy = dy / length;
     const ax = a.x + tux * labelPad(a), ay = a.y + tuy * labelPad(a);
@@ -4443,25 +4697,43 @@ export default function App() {
       if (tool === 'erase') { commit({ ...drawing, bonds: drawing.bonds.filter((b) => b.id !== bond.id) }); return; }
       if (tool === 'bond' || tool === 'double' || tool === 'triple') {
         const next = tool === 'triple' ? 'triple' : tool === 'double' ? 'double' : bond.kind === 'single' ? 'double' : bond.kind === 'double' ? 'triple' : 'single';
-        commit({ ...drawing, bonds: drawing.bonds.map((b) => b.id === bond.id ? { ...b, kind: next } : b) }); setSelected([bond.id]); return;
+        const updatedBond = { ...bond, kind: next };
+        const nextBonds = drawing.bonds.map((b) => b.id === bond.id ? updatedBond : b);
+        const nextNotes = stripConflictingAromaticRings(drawing.notes, updatedBond, drawing.atoms, nextBonds);
+        commit({ ...drawing, bonds: nextBonds, notes: nextNotes }); setSelected([bond.id]); return;
       }
-      if (['wedge', 'hash', 'wavy', 'aromatic', 'dative', 'hbond'].includes(tool)) {
-        if (tool === 'dative' && bond.kind === 'dative') {
+      if (BOND_TOOL_SET.has(tool)) {
+        if ((tool === 'dative' || tool === 'dative_dashed' || tool === 'hollow_wedge') && bond.kind === tool) {
           commit({ ...drawing, bonds: drawing.bonds.map((b) => b.id === bond.id ? { ...b, a: b.b, b: b.a } : b) });
           setSelected([bond.id]);
           return;
         }
         const kind = bond.kind === tool && (tool === 'wedge' || tool === 'hash') ? (tool === 'wedge' ? 'hash' : 'wedge') : tool;
-        commit({ ...drawing, bonds: drawing.bonds.map((b) => b.id === bond.id ? { ...b, kind } : b) }); setSelected([bond.id]); return;
+        const updatedBond = { ...bond, kind };
+        const nextBonds = drawing.bonds.map((b) => b.id === bond.id ? updatedBond : b);
+        const nextNotes = stripConflictingAromaticRings(drawing.notes, updatedBond, drawing.atoms, nextBonds);
+        commit({ ...drawing, bonds: nextBonds, notes: nextNotes }); setSelected([bond.id]); return;
       }
       setSelected([bond.id]);
     };
-    const baseStrokeWidth = bond.kind === 'hash' ? Math.max(1, documentStyle.bondWidth * 0.9) : documentStyle.bondWidth;
+    const canvasBgFill = documentStyle.canvasBg ?? (documentStyle.darkCanvas ? '#20222c' : '#ffffff');
+    const baseStrokeWidth =
+      bond.kind === 'hash' ? Math.max(1, documentStyle.bondWidth * 0.9)
+      : bond.kind === 'bold' ? documentStyle.bondWidth * 2.6
+      : bond.kind === 'quadruple' ? Math.max(1, documentStyle.bondWidth * 0.85)
+      : documentStyle.bondWidth;
     const exportAttrs = active ? { 'data-export-selected': '1', 'data-export-color': baseColor, 'data-export-sw': bond.kind === 'wedge' ? undefined : String(baseStrokeWidth) } : {};
     if (bond.kind === 'wedge') {
       return (
         <g key={bond.id} data-export-id={bond.id} {...exportAttrs} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)}>
           <path d={`M${ax} ${ay} L${bx + ox * 1.45} ${by + oy * 1.45} L${bx - ox * 1.45} ${by - oy * 1.45} Z`} fill={color} stroke={color} strokeWidth="0.6" strokeLinejoin="round"/>
+        </g>
+      );
+    }
+    if (bond.kind === 'hollow_wedge') {
+      return (
+        <g key={bond.id} data-export-id={bond.id} {...exportAttrs} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)}>
+          <path d={`M${ax} ${ay} L${bx + ox * 1.45} ${by + oy * 1.45} L${bx - ox * 1.45} ${by - oy * 1.45} Z`} fill={canvasBgFill} stroke={color} strokeWidth={Math.max(1.2, documentStyle.bondWidth * 0.95)} strokeLinejoin="round"/>
         </g>
       );
     }
@@ -4478,13 +4750,13 @@ export default function App() {
         </g>
       );
     }
-    if (bond.kind === 'dative') {
+    if (bond.kind === 'dative' || bond.kind === 'dative_dashed') {
       const hLen = 9, hW = 4.6;
       const hx = bx - tux * hLen, hy = by - tuy * hLen;
       return (
         <g key={bond.id} data-export-id={bond.id} {...exportAttrs} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)} stroke={color} strokeWidth={active ? documentStyle.bondWidth + 0.6 : documentStyle.bondWidth} strokeLinecap="round">
           <line x1={ax} y1={ay} x2={bx} y2={by} stroke="transparent" strokeWidth="10"/>
-          <line x1={ax} y1={ay} x2={hx} y2={hy}/>
+          <line x1={ax} y1={ay} x2={hx} y2={hy} strokeDasharray={bond.kind === 'dative_dashed' ? '4.5 3.2' : undefined}/>
           <path d={`M${bx} ${by} L${hx - tuy * hW} ${hy + tux * hW} L${hx + tuy * hW} ${hy - tux * hW} Z`} fill={color} stroke="none"/>
         </g>
       );
@@ -4493,7 +4765,44 @@ export default function App() {
       return (
         <g key={bond.id} data-export-id={bond.id} {...exportAttrs} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)} stroke={color} strokeWidth={active ? documentStyle.bondWidth + 0.6 : documentStyle.bondWidth} strokeLinecap="round">
           <line x1={ax} y1={ay} x2={bx} y2={by} stroke="transparent" strokeWidth="10"/>
-          <line x1={ax} y1={ay} x2={bx} y2={by} strokeDasharray="3.2 4.2"/>
+          <line x1={ax} y1={ay} x2={bx} y2={by} strokeDasharray="2.2 4.2"/>
+        </g>
+      );
+    }
+    if (bond.kind === 'partial_0_5') {
+      return (
+        <g key={bond.id} data-export-id={bond.id} {...exportAttrs} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)} stroke={color} strokeWidth={active ? documentStyle.bondWidth + 0.6 : documentStyle.bondWidth} strokeLinecap="round">
+          <line x1={ax} y1={ay} x2={bx} y2={by} stroke="transparent" strokeWidth="10"/>
+          <line x1={ax} y1={ay} x2={bx} y2={by} strokeDasharray="6 4"/>
+        </g>
+      );
+    }
+    if (bond.kind === 'bold') {
+      return (
+        <g key={bond.id} data-export-id={bond.id} {...exportAttrs} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)} stroke={color} strokeWidth={active ? baseStrokeWidth + 0.6 : baseStrokeWidth} strokeLinecap="round">
+          <line x1={ax} y1={ay} x2={bx} y2={by} stroke="transparent" strokeWidth="12"/>
+          <line x1={ax} y1={ay} x2={bx} y2={by}/>
+        </g>
+      );
+    }
+    if (bond.kind === 'crossed_double') {
+      return (
+        <g key={bond.id} data-export-id={bond.id} {...exportAttrs} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)} stroke={color} strokeWidth={active ? documentStyle.bondWidth + 0.6 : documentStyle.bondWidth} strokeLinecap="round">
+          <line x1={ax} y1={ay} x2={bx} y2={by} stroke="transparent" strokeWidth="10"/>
+          <line x1={ax + ox * 0.65} y1={ay + oy * 0.65} x2={bx - ox * 0.65} y2={by - oy * 0.65}/>
+          <line x1={ax - ox * 0.65} y1={ay - oy * 0.65} x2={bx + ox * 0.65} y2={by + oy * 0.65}/>
+        </g>
+      );
+    }
+    if (bond.kind === 'quadruple') {
+      const qx = ox * 0.72, qy = oy * 0.72;
+      return (
+        <g key={bond.id} data-export-id={bond.id} {...exportAttrs} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)} stroke={color} strokeWidth={active ? baseStrokeWidth + 0.5 : baseStrokeWidth} strokeLinecap="round">
+          <line x1={ax} y1={ay} x2={bx} y2={by} stroke="transparent" strokeWidth="14"/>
+          <line x1={ax - qx * 1.5} y1={ay - qy * 1.5} x2={bx - qx * 1.5} y2={by - qy * 1.5}/>
+          <line x1={ax - qx * 0.5} y1={ay - qy * 0.5} x2={bx - qx * 0.5} y2={by - qy * 0.5}/>
+          <line x1={ax + qx * 0.5} y1={ay + qy * 0.5} x2={bx + qx * 0.5} y2={by + qy * 0.5}/>
+          <line x1={ax + qx * 1.5} y1={ay + qy * 1.5} x2={bx + qx * 1.5} y2={by + qy * 1.5}/>
         </g>
       );
     }
@@ -4514,13 +4823,20 @@ export default function App() {
             <line x1={ax + ox * 0.55} y1={ay + oy * 0.55} x2={bx + ox * 0.55} y2={by + oy * 0.55}/>
             <line x1={ax - ox * 0.55} y1={ay - oy * 0.55} x2={bx - ox * 0.55} y2={by - oy * 0.55}/>
           </>
+        ) : bond.kind === 'partial_1_5' && !ringCenter ? (
+          <>
+            <line x1={ax + ox * 0.55} y1={ay + oy * 0.55} x2={bx + ox * 0.55} y2={by + oy * 0.55}/>
+            <line x1={ax - ox * 0.55} y1={ay - oy * 0.55} x2={bx - ox * 0.55} y2={by - oy * 0.55} strokeDasharray="4.5 3.2"/>
+          </>
         ) : (
           <>
             <line x1={ax} y1={ay} x2={bx} y2={by}/>
             {bond.kind === 'double' && <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y}/>}
+            {bond.kind === 'partial_1_5' && <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} strokeDasharray="4.5 3.2"/>}
           </>
         )}
         {bond.kind === 'triple' && <><line x1={ax + ox} y1={ay + oy} x2={bx + ox} y2={by + oy}/><line x1={ax - ox} y1={ay - oy} x2={bx - ox} y2={by - oy}/></>}
+        {bond.kind === 'partial_2_5' && <><line x1={ax - ox} y1={ay - oy} x2={bx - ox} y2={by - oy}/><line x1={ax + ox} y1={ay + oy} x2={bx + ox} y2={by + oy} strokeDasharray="4.5 3.2"/></>}
         {bond.kind === 'aromatic' && <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} strokeDasharray="2 3"/>}
         {bond.kind === 'wavy' && <path d={`M${ax} ${ay} Q${ax + (bx - ax) * .25 + ox * 1.8} ${ay + (by - ay) * .25 + oy * 1.8} ${ax + (bx - ax) * .5} ${ay + (by - ay) * .5} T${bx} ${by}`} fill="none"/>}
       </g>
@@ -4729,7 +5045,44 @@ export default function App() {
             <button className="group-toggle" onClick={() => toggleSection('bonds')}><span>{t('secBonds')}</span><span className="chev">{openSections.bonds ? '▾' : '▸'}</span></button>
             {openSections.bonds && <>
               <div className="tool-grid">{toolGroups[1].tools.slice(0, 4).map((bt) => <button key={bt.id} title={({ bond: L('Enlace sencillo', 'Single bond'), double: L('Enlace doble', 'Double bond'), triple: L('Enlace triple', 'Triple bond'), wedge: L('Cuña sólida', 'Solid wedge') } as Partial<Record<Tool, string>>)[bt.id] ?? bt.label} className={`tool-button ${tool === bt.id ? 'active' : ''}`} onClick={() => setTool(bt.id)}><Icon name={bt.icon}/></button>)}</div>
-              {openSections.bondsMore && <div className="tool-grid" style={{ marginTop: 5 }}>{toolGroups[1].tools.slice(4).map((bt) => <button key={bt.id} title={({ hash: L('Cuña discontinua', 'Hashed wedge'), wavy: L('Enlace ondulado', 'Wavy bond'), aromatic: L('Aromático', 'Aromatic bond'), dative: L('Enlace coordinado / dativo (→)', 'Dative / coordination bond (→)'), hbond: L('Puente de H / interacción no covalente (⋯)', 'H-bond / non-covalent interaction (⋯)') } as Partial<Record<Tool, string>>)[bt.id] ?? bt.label} className={`tool-button ${tool === bt.id ? 'active' : ''}`} onClick={() => setTool(bt.id)}><Icon name={bt.icon}/></button>)}</div>}
+              {openSections.bondsMore && (
+                <div style={{ marginTop: 6 }}>
+                  <div className="orbital-subhead">{L('Estereo y perspectiva', 'Stereo & perspective')}</div>
+                  <div className="tool-grid">
+                    {([
+                      { id: 'hash', title: L('Cuña discontinua', 'Hashed wedge') },
+                      { id: 'hollow_wedge', title: L('Cuña hueca', 'Hollow wedge') },
+                      { id: 'wavy', title: L('Enlace ondulado', 'Wavy bond') },
+                      { id: 'bold', title: L('Enlace en negrita (Haworth / perspectiva)', 'Bold bond (Haworth / perspective)') },
+                      { id: 'crossed_double', title: L('Doble enlace cruzado (E/Z desconocido)', 'Crossed double bond (unknown E/Z)') },
+                    ] as Array<{ id: Tool; title: string }>).map((bt) => (
+                      <button key={bt.id} title={bt.title} className={`tool-button ${tool === bt.id ? 'active' : ''}`} onClick={() => setTool(bt.id)}><Icon name={bt.id}/></button>
+                    ))}
+                  </div>
+                  <div className="orbital-subhead" style={{ marginTop: 6 }}>{L('Intermedios y resonancia', 'Intermediate & resonance')}</div>
+                  <div className="tool-grid">
+                    {([
+                      { id: 'partial_0_5', title: L('Enlace parcial / TS (0.5)', 'Partial / TS bond (0.5)') },
+                      { id: 'partial_1_5', title: L('Enlace intermedio simple–doble (1.5)', 'Single–double intermediate bond (1.5)') },
+                      { id: 'partial_2_5', title: L('Enlace intermedio doble–triple (2.5)', 'Double–triple intermediate bond (2.5)') },
+                      { id: 'aromatic', title: L('Aromático en anillo', 'Ring aromatic bond') },
+                    ] as Array<{ id: Tool; title: string }>).map((bt) => (
+                      <button key={bt.id} title={bt.title} className={`tool-button ${tool === bt.id ? 'active' : ''}`} onClick={() => setTool(bt.id)}><Icon name={bt.id}/></button>
+                    ))}
+                  </div>
+                  <div className="orbital-subhead" style={{ marginTop: 6 }}>{L('Coordinación y metal–metal', 'Coordination & metal–metal')}</div>
+                  <div className="tool-grid">
+                    {([
+                      { id: 'dative', title: L('Enlace coordinado / dativo (→)', 'Dative / coordination bond (→)') },
+                      { id: 'dative_dashed', title: L('Dativo discontinuo / coordinación débil (⇢)', 'Dashed dative / weak coordination (⇢)') },
+                      { id: 'hbond', title: L('Puente de H / interacción no covalente (⋯)', 'H-bond / non-covalent interaction (⋯)') },
+                      { id: 'quadruple', title: L('Enlace cuádruple (4 · metal–metal)', 'Quadruple bond (4 · metal–metal)') },
+                    ] as Array<{ id: Tool; title: string }>).map((bt) => (
+                      <button key={bt.id} title={bt.title} className={`tool-button ${tool === bt.id ? 'active' : ''}`} onClick={() => setTool(bt.id)}><Icon name={bt.id}/></button>
+                    ))}
+                  </div>
+                </div>
+              )}
               <button className="section-more-btn" onClick={() => toggleSection('bondsMore')}>{openSections.bondsMore ? t('lessBonds') : t('moreBonds')}</button>
             </>}
           </div>
@@ -4743,6 +5096,44 @@ export default function App() {
               </div>
               <button className="section-more-btn" onClick={() => toggleSection('groupsMore')}>{openSections.groupsMore ? t('lessGroups') : t('moreGroups')}</button>
             </>}
+          </div>
+          <div className="tool-group">
+            <button className="group-toggle" onClick={() => toggleSection('charges')}><span>{t('secCharges')}</span><span className="chev">{openSections.charges ? '▾' : '▸'}</span></button>
+            {openSections.charges && (
+              <>
+                <div className="orbital-subhead">{L('Cargas (clic en átomo o libre)', 'Charges (atom or free click)')}</div>
+                <div className="tool-grid">
+                  {([
+                    { id: 'charge_plus', title: L('Carga positiva plana (+)', 'Plain positive charge (+)') },
+                    { id: 'charge_minus', title: L('Carga negativa plana (−)', 'Plain negative charge (−)') },
+                    { id: 'charge_plus_circle', title: L('Carga positiva en círculo (⊕)', 'Circled positive charge (⊕)') },
+                    { id: 'charge_minus_circle', title: L('Carga negativa en círculo (⊖)', 'Circled negative charge (⊖)') },
+                    { id: 'partial_plus', title: L('Carga parcial positiva (δ+)', 'Partial positive charge (δ+)') },
+                    { id: 'partial_minus', title: L('Carga parcial negativa (δ−)', 'Partial negative charge (δ−)') },
+                    { id: 'excited_star', title: L('Estado excitado (*)', 'Excited state (*)') },
+                  ] as Array<{ id: Tool; title: string }>).map((ct) => (
+                    <button key={ct.id} type="button" title={ct.title} className={`tool-button ${tool === ct.id ? 'active' : ''}`} onClick={() => setTool(ct.id)}><Icon name={ct.id}/></button>
+                  ))}
+                </div>
+                <div className="orbital-subhead" style={{ marginTop: 6 }}>{L('Electrones, TS y dipolo', 'Electrons, TS & dipole')}</div>
+                <div className="tool-grid">
+                  {([
+                    { id: 'lone_pair_bar', title: L('Par solitario en barra (—)', 'Lone pair bar (—)') },
+                    { id: 'radical_cation', title: L('Catión radical (⊕•)', 'Radical cation (⊕•)') },
+                    { id: 'radical_anion', title: L('Anión radical (⊖•)', 'Radical anion (⊖•)') },
+                    { id: 'ts_dagger', title: L('Estado de transición (‡)', 'Transition state (‡)') },
+                    { id: 'dipole_arrow', title: L('Flecha de momento dipolar (+→)', 'Dipole moment arrow (+→)') },
+                    { id: 'aromatic_ring', title: L('Círculo de aromaticidad (benceno / Cp⁻)', 'Aromaticity circle (benzene / Cp⁻)') },
+                  ] as Array<{ id: Tool; title: string }>).map((st) => (
+                    <button key={st.id} type="button" title={st.title} className={`tool-button ${tool === st.id ? 'active' : ''}`} onClick={() => setTool(st.id)}><Icon name={st.id}/></button>
+                  ))}
+                </div>
+                <label className="check-row" style={{ fontSize: 11, display: 'flex', alignItems: 'center', gap: 6, marginTop: 7, color: 'var(--muted)' }}>
+                  <input type="checkbox" checked={Boolean(documentStyle.circledCharges)} onChange={(e) => setDocumentStyle((s) => ({ ...s, circledCharges: e.target.checked }))} />
+                  {L('Cargas en círculo (⊕/⊖)', 'Circled charges (⊕/⊖)')}
+                </label>
+              </>
+            )}
           </div>
           <div className="tool-group ring-group">
             <button className="group-toggle" onClick={() => toggleSection('rings')}><span>{t('secRings')}</span><span className="chev">{openSections.rings ? '▾' : '▸'}</span></button>
@@ -4828,7 +5219,7 @@ export default function App() {
           <div className="tool-group">
             <button className="group-toggle" onClick={() => toggleSection('reaction')}><span>{t('secReaction')}</span><span className="chev">{openSections.reaction ? '▾' : '▸'}</span></button>
             {openSections.reaction && <>
-              <div className="tool-grid">{(['arrow', 'arc_arrow', 'arc_converge', 'arc_inout', 'curved', 'fishhook', 'equilibrium', 'retro', 'plus', 'bracket'] as Tool[]).map((rt) => <button key={rt} title={({ arrow: L('Flecha (doble clic para condiciones)', 'Reaction arrow (double-click for conditions)'), arc_arrow: L('Flecha en arco circular / divergente (al acercarla a un ciclo sale hacia fuera tangencialmente · F invertir)', 'Circular / divergent arc arrow (snaps tangentially outward from catalytic cycles · F flip)'), arc_converge: L('Flecha convergente de ciclo (se imanta al ciclo en el mismo sentido · F invertir)', 'Convergent cycle arrow (snaps tangentially in cycle direction · F flip)'), arc_inout: L('Flecha de entrada/salida de ciclo (se une tangencialmente por el medio para reactivo → producto · F invertir)', 'Cycle entry/exit arrow (snaps tangentially at midpoint for reagent → product · F flip)'), equilibrium: L('Equilibrio', 'Equilibrium'), retro: L('Retrosíntesis', 'Retrosynthesis'), curved: L('Flecha curva de movimiento electrónico (2 e⁻ · arrastra de donador a aceptor · F invertir)', 'Curved electron-pushing arrow (2 e⁻ · drag donor → acceptor · F flip)'), fishhook: L('Flecha radicalaria / anzuelo (1 e⁻ · arrastra de donador a aceptor · F invertir)', 'Fishhook radical arrow (1 e⁻ · drag donor → acceptor · F flip)'), plus: L('Signo más', 'Plus sign'), bracket: L('Corchetes', 'Brackets') } as Partial<Record<Tool, string>>)[rt] ?? rt} className={`tool-button ${tool === rt ? 'active' : ''}`} onClick={() => setTool(rt)}><Icon name={rt}/></button>)}</div>
+              <div className="tool-grid">{(['arrow', 'equilibrium', 'equilibrium_fwd', 'resonance', 'no_reaction', 'retro', 'arc_arrow', 'arc_converge', 'arc_inout', 'curved', 'fishhook', 'plus', 'bracket'] as Tool[]).map((rt) => <button key={rt} title={({ arrow: L('Flecha (doble clic para condiciones)', 'Reaction arrow (double-click for conditions)'), arc_arrow: L('Flecha en arco circular / divergente (al acercarla a un ciclo sale hacia fuera tangencialmente · F invertir)', 'Circular / divergent arc arrow (snaps tangentially outward from catalytic cycles · F flip)'), arc_converge: L('Flecha convergente de ciclo (se imanta al ciclo en el mismo sentido · F invertir)', 'Convergent cycle arrow (snaps tangentially in cycle direction · F flip)'), arc_inout: L('Flecha de entrada/salida de ciclo (se une tangencialmente por el medio para reactivo → producto · F invertir)', 'Cycle entry/exit arrow (snaps tangentially at midpoint for reagent → product · F flip)'), equilibrium: L('Equilibrio (⇌)', 'Equilibrium (⇌)'), equilibrium_fwd: L('Equilibrio desplazado (F invertir)', 'Unequal equilibrium (F flip)'), resonance: L('Flecha de resonancia (↔)', 'Resonance arrow (↔)'), no_reaction: L('No reacción (↛)', 'No reaction arrow (↛)'), retro: L('Retrosíntesis (⇒)', 'Retrosynthesis (⇒)'), curved: L('Flecha curva de movimiento electrónico (2 e⁻ · arrastra de donador a aceptor · F invertir)', 'Curved electron-pushing arrow (2 e⁻ · drag donor → acceptor · F flip)'), fishhook: L('Flecha radicalaria / anzuelo (1 e⁻ · arrastra de donador a aceptor · F invertir)', 'Fishhook radical arrow (1 e⁻ · drag donor → acceptor · F flip)'), plus: L('Signo más', 'Plus sign'), bracket: L('Corchetes', 'Brackets') } as Partial<Record<Tool, string>>)[rt] ?? rt} className={`tool-button ${tool === rt ? 'active' : ''}`} onClick={() => setTool(rt)}><Icon name={rt}/></button>)}</div>
               <div className="subtool-config">
                 <div className="sp-label-row">
                   <span>{L('Largo flecha', 'Arrow length')}</span>
@@ -5063,7 +5454,7 @@ export default function App() {
               <>
                 <div className="orbital-subhead">{L('s · p · Híbridos · Pares', 's · p · Hybrids · Lone Pairs')}</div>
                 <div className="orbital-grid">
-                  {ORBITAL_TOOLS.filter((o) => o.group !== 'df').map((o) => (
+                  {ORBITAL_TOOLS.filter((o) => o.group === 'pares' || o.group === 'sp').map((o) => (
                     <button key={o.id} type="button" className={`orbital-btn ${tool === o.id ? 'active' : ''}`} title={trOrbitalTitle(lang, o.id, o.title)} onClick={() => setTool(o.id as Tool)}>
                       {renderOrbitalToolIcon(o.id)}
                       <span>{trOrbitalShort(lang, o.short)}</span>
@@ -5166,9 +5557,9 @@ export default function App() {
       </aside>
       <section className="center-column">
         <div className="canvas-toolbar"><div className="doc-tabs-wrap">{(tabScrollState.left || tabScrollState.right) && <button type="button" className="doc-tab-nav" disabled={!tabScrollState.left} title={L('Desplazar pestañas a la izquierda', 'Scroll tabs left')} onClick={() => { docTabsRef.current?.scrollBy({ left: -170, behavior: 'smooth' }); setTimeout(updateTabScrollState, 220); }}>‹</button>}<div className="doc-tabs" ref={docTabsRef} onScroll={updateTabScrollState}>{tabs.map((tab) => <button key={tab.id} className={`doc-tab ${tab.id === activeTab.id ? 'active' : ''}`} onClick={() => { setActiveTabId(tab.id); setSelected([]); }} onDoubleClick={() => setRenamingTab({ id: tab.id, value: tab.name })}>{renamingTab?.id === tab.id ? <input className="tab-rename-input" value={renamingTab.value} autoFocus onClick={(e) => e.stopPropagation()} onChange={(e) => setRenamingTab({ id: tab.id, value: e.target.value })} onBlur={() => { const v = renamingTab.value.trim(); if (v) setTabs((prev) => prev.map((t) => t.id === tab.id ? { ...t, name: v } : t)); setRenamingTab(null); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur(); }}/> : <span>{tab.name}</span>}{tabs.length > 1 && <span className="tab-x" onClick={(e) => { e.stopPropagation(); closeTab(tab.id); }}>×</span>}</button>)}</div>{(tabScrollState.left || tabScrollState.right) && <button type="button" className="doc-tab-nav" disabled={!tabScrollState.right} title={L('Desplazar pestañas a la derecha', 'Scroll tabs right')} onClick={() => { docTabsRef.current?.scrollBy({ left: 170, behavior: 'smooth' }); setTimeout(updateTabScrollState, 220); }}>›</button>}<button className="doc-tab-add" title={L('Nueva pestaña de molécula', 'New molecule tab')} onClick={addTab}>+</button></div><div className="canvas-actions"><button className="subtle-btn cpk-toggle" onClick={() => setCpkMode((mode) => !mode)} title={L('Alternar color CPK / blanco y negro', 'Toggle CPK color / black & white')}><span>{cpkMode ? t('colorCpk') : t('bwAcs')}</span></button><button className="subtle-btn" onClick={clean} title={L('Optimizar estructura 2D (Ctrl+Shift+K)', 'Clean 2D structure (Ctrl+Shift+K)')}><Icon name="clean"/> {t('optimize2d')}</button><span className="vsep"/><button className="subtle-btn" onClick={rotate} title={L('Girar 90° (Tab para ángulo exacto)', 'Rotate 90° (Tab for exact angle)')}><Icon name="rotate"/></button><button className="subtle-btn" title={L('Escalar selección (porcentaje personalizado)', 'Scale selection (custom percentage)')} disabled={!selected.length} onClick={() => { setScaleInput('125'); setScaleDialogOpen(true); }}>⤢</button><button className="subtle-btn" title={L('Voltear horizontalmente', 'Flip horizontally')} onClick={() => rotateSelection(true, false)}><Icon name="flip"/></button><button className="subtle-btn" title={L('Alinear horizontalmente', 'Align horizontally')} onClick={() => alignSelection('h')}>⬌</button><button className="subtle-btn" title={L('Alinear verticalmente', 'Align vertically')} onClick={() => alignSelection('v')}>⬍</button><button className="subtle-btn" title={L('Duplicar selección (Ctrl+D)', 'Duplicate selection (Ctrl+D)')} onClick={duplicateSelection}><span className="duplicate-icon">▢</span></button><div className="color-toolbar-wrap" ref={colorPopoverRef}><button type="button" className={`subtle-btn color-toolbar-btn ${colorPopoverOpen ? 'open' : ''}`} title={selected.length ? L('Color de la selección', 'Selection color') : L('Color activo para dibujar', 'Active drawing color')} onClick={() => setColorPopoverOpen((o) => !o)}><span className="color-toolbar-dot" style={{ background: (selected.length ? selectedColorValue : activeDrawColor) || (dark ? '#e8edf5' : '#252d3b') }}/></button>{colorPopoverOpen && <div className="color-popover" onClick={(e) => e.stopPropagation()}><div className="color-popover-head"><span>{selected.length ? L('COLOR DE SELECCIÓN', 'SELECTION COLOR') : L('COLOR PARA DIBUJAR', 'DRAWING COLOR')}</span><button type="button" onClick={() => setColorPopoverOpen(false)}>×</button></div><ColorPickerRow lang={lang} label={L('Tono', 'Color')} swatches={locColorSwatches} value={selected.length ? selectedColorValue : activeDrawColor} onChange={(hex) => { if (selected.length) applySelectionColor(hex); else setActiveDrawColor(hex); }} /><button type="button" className="color-popover-reset" onClick={() => { if (selected.length) applySelectionColor(''); else setActiveDrawColor(''); setColorPopoverOpen(false); }}>{L('Restablecer (Auto)', 'Reset (Auto)')}</button></div>}</div><button className="subtle-btn" title={L('Numerar automáticamente todos los compuestos del lienzo (1, 2, 3…)', 'Auto-number all compounds on canvas (1, 2, 3…)')} onClick={autoNumberCompounds} disabled={!drawing.atoms.length}>#1</button><label className="subtle-btn file-command" title={L('Cargar imagen de fondo para calcar (oculta al exportar)', 'Load background tracing image (hidden on export)')}>{t('trace')}<input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) { setTracingImage({ url: URL.createObjectURL(f), opacity: 0.35, x: 450, y: 280, width: 580, height: 380, scale: 100, angle: 0, locked: false }); setNotice(L('Imagen de calco cargada (arrastra para mover/escalar/rotar y pulsa 🔒 para fijarla)', 'Tracing image loaded (drag to move/resize/rotate, click 🔒 to lock)')); } }}/></label>{tracingImage && <span className="tracing-controls"><button type="button" className={`subtle-btn ${!tracingImage.locked ? 'active' : ''}`} style={!tracingImage.locked ? { color: '#5d6ee5', fontWeight: 700 } : undefined} onClick={() => setTracingImage({ ...tracingImage, locked: !tracingImage.locked })} title={tracingImage.locked ? L('Desbloquear calco para mover, escalar y rotar', 'Unlock tracing image to move, resize & rotate') : L('Fijar calco para dibujar encima sin moverlo', 'Lock tracing image to draw over it')}>{tracingImage.locked ? '🔒' : '🔓'}</button><EditableNumber lang={lang} value={Math.round(tracingImage.opacity * 100)} min={5} max={100} suffix="%" onChange={(pct) => setTracingImage({ ...tracingImage, opacity: pct / 100 })} /><input type="range" min="0.1" max="0.85" step="0.05" value={tracingImage.opacity} onChange={(e) => setTracingImage({ ...tracingImage, opacity: Number(e.target.value) })} title={L('Opacidad del calco', 'Tracing opacity')}/>{!tracingImage.locked && <><span style={{ fontSize: 10, color: 'var(--muted)' }}>⤢</span><EditableNumber lang={lang} value={tracingImage.scale} min={15} max={400} suffix="%" onChange={(sc) => setTracingImage({ ...tracingImage, scale: sc })} /><span style={{ fontSize: 10, color: 'var(--muted)' }}>↻</span><EditableNumber lang={lang} value={tracingImage.angle} min={0} max={359} suffix="°" onChange={(ang) => setTracingImage({ ...tracingImage, angle: ((ang % 360) + 360) % 360 })} /></>}<button className="subtle-btn" onClick={() => setTracingImage(null)} title={L('Quitar imagen de calco', 'Remove tracing image')}>×</button></span>}</div></div>
-        <div className="canvas-stage" style={documentStyle.canvasBg ? ({ background: documentStyle.canvasBg, '--canvas': documentStyle.canvasBg } as React.CSSProperties) : undefined} onDragOver={(e) => { e.preventDefault(); setDraggingFile(true); }} onDragLeave={() => setDraggingFile(false)} onDrop={handleDropFile}>{draggingFile && <div className="drop-overlay">{L('Suelta aquí un archivo químico (.mol, .sdf, .cdxml, .xyz, .cif, .pdb, .com/.inp) o una imagen para calcar', 'Drop a chemistry file (.mol, .sdf, .cdxml, .xyz, .cif, .pdb, .com/.inp) or tracing image here')}</div>}<div className={`paper-label ${canvasHeaderOpen ? '' : 'collapsed'}`}>{!canvasHeaderOpen ? <button type="button" className="paper-expand-btn" title={L('Mostrar opciones del lienzo', 'Show canvas options')} onClick={() => setCanvasHeaderOpen(true)}><span className="paper-icon">◈</span><span>{t('styleBtnShort')}</span><span className="paper-chev">▸</span></button> : <><span className="paper-icon">◈</span> {t('canvasTitle')} <span className="paper-dot"/><div className="style-selector" ref={styleSelectorRef}><button onClick={() => setStyleMenuOpen((open) => !open)}>{trPresetName(lang, documentStyle.name)} <span>⌄</span></button>{styleMenuOpen && <div className="style-menu">{documentPresets.map((preset) => <button key={preset.id} className={documentStyle.id === preset.id ? 'active' : ''} onClick={() => { setDocumentStyle(preset); setCpkMode(preset.cpk); setStyleMenuOpen(false); styleSnapshotRef.current = { ...preset }; setStylePanelOpen(true); }}><strong>{trPresetName(lang, preset.name)}</strong><small>{preset.bondWidth.toFixed(1)} px · {L('doble', 'double')} {preset.doubleGap}%</small></button>)}</div>}<button className="style-customize" onClick={() => (stylePanelOpen ? applyStylePanel() : openStylePanel())}>{t('customizeStyle')}</button>{stylePanelOpen && <div className="style-panel"><div className="sp-head"><span>{L('ESTILO DEL LIENZO', 'CANVAS STYLE')}</span><button type="button" title={L('Cancelar (Esc)', 'Cancel (Esc)')} onClick={cancelStylePanel}>×</button></div><label><span className="sp-label-row">{L('Grosor de enlace', 'Bond width')} <EditableNumber lang={lang} value={documentStyle.bondWidth} min={0.5} max={5} step={0.1} decimals={1} suffix=" px" onChange={(v) => setDocumentStyle({ ...documentStyle, bondWidth: v })} /></span><input type="range" min="0.7" max="3.2" step="0.1" value={Math.min(3.2, Math.max(0.7, documentStyle.bondWidth))} onChange={(e) => setDocumentStyle({ ...documentStyle, bondWidth: Number(e.target.value) })}/></label><label><span className="sp-label-row">{L('Separación doble/triple', 'Double/triple gap')} <EditableNumber lang={lang} value={documentStyle.doubleGap} min={8} max={36} suffix="%" onChange={(v) => setDocumentStyle({ ...documentStyle, doubleGap: v })} /></span><input type="range" min="10" max="24" step="1" value={Math.min(24, Math.max(10, documentStyle.doubleGap))} onChange={(e) => setDocumentStyle({ ...documentStyle, doubleGap: Number(e.target.value) })}/></label><label>{L('Tipografía', 'Font')} <select value={documentStyle.font} onChange={(e) => setDocumentStyle({ ...documentStyle, font: e.target.value })}><option value="Arial, Helvetica, sans-serif">Arial / Helvetica</option><option value="Inter, Arial, sans-serif">Inter</option><option value="Times New Roman, Georgia, serif">Times / Serif</option></select></label><label><span className="sp-label-row">{L('Tamaño de etiqueta', 'Label size')} <EditableNumber lang={lang} value={documentStyle.labelSize} min={8} max={40} suffix=" px" onChange={(v) => setDocumentStyle({ ...documentStyle, labelSize: v })} /></span><input type="range" min="12" max="24" step="1" value={Math.min(24, Math.max(12, documentStyle.labelSize))} onChange={(e) => setDocumentStyle({ ...documentStyle, labelSize: Number(e.target.value) })}/></label><label><span>{L('Heteroátomos', 'Heteroatoms')}</span><select value={documentStyle.cpk ? 'cpk' : 'bw'} onChange={(e) => { const cpk = e.target.value === 'cpk'; setDocumentStyle({ ...documentStyle, cpk }); setCpkMode(cpk); }}><option value="bw">{L('Blanco y negro', 'Black & white')}</option><option value="cpk">{L('Colores CPK', 'CPK colors')}</option></select></label><div className="sp-section"><ColorPickerRow lang={lang} label={L('Fondo del lienzo', 'Canvas background')} swatches={locCanvasBgSwatches} value={documentStyle.canvasBg || (documentStyle.darkCanvas ? '#20222c' : '#fafbfc')} onChange={(hex) => setDocumentStyle({ ...documentStyle, canvasBg: hex, darkCanvas: isHexDark(hex) })} /></div><label className="check-row"><input type="checkbox" checked={documentStyle.showMethyl} onChange={(e) => setDocumentStyle({ ...documentStyle, showMethyl: e.target.checked })}/> {L('Mostrar CH₃ explícitos', 'Show explicit CH₃')}</label><label className="check-row"><input type="checkbox" checked={documentStyle.transparent} onChange={(e) => setDocumentStyle({ ...documentStyle, transparent: e.target.checked })}/> {L('Fondo transparente al exportar', 'Transparent background on export')}</label><label>{L('Resolución PNG', 'PNG Resolution')} <select value={documentStyle.pngResolution} onChange={(e) => setDocumentStyle({ ...documentStyle, pngResolution: Number(e.target.value) as 1 | 300 | 600 })}><option value="1">{L('1× / pantalla', '1× / screen')}</option><option value="300">300 DPI</option><option value="600">600 DPI</option></select></label><label>{L('Escala de publicación', 'Publication scale')} <select value={documentStyle.exportScale ?? 1} onChange={(e) => setDocumentStyle({ ...documentStyle, exportScale: Number(e.target.value) })}><option value="1">100% (ACS 1996)</option><option value="1.5">{L('150% (Diapositiva)', '150% (Slide)')}</option><option value="2">{L('200% (Póster)', '200% (Poster)')}</option></select></label><div className="sp-actions"><button type="button" className="outline-btn" onClick={cancelStylePanel}>{L('Cancelar (Esc)', 'Cancel (Esc)')}</button><button type="button" className="primary-btn" onClick={applyStylePanel}>{L('Aplicar (Enter)', 'Apply (Enter)')}</button></div></div>}</div><button type="button" className="paper-collapse-btn" title={L('Minimizar opciones del lienzo', 'Collapse canvas options')} onClick={() => { setStyleMenuOpen(false); applyStylePanel(); setCanvasHeaderOpen(false); }}>◂</button></>}</div><svg ref={svgRef} className={`canvas ${tool !== 'select' && tool !== 'pan' ? 'drawing' : ''} ${spacePanning || tool === 'pan' ? 'panning' : ''}`} onClick={onCanvasClick} onPointerDown={(e) => { if (e.target === e.currentTarget || tool === 'erase' || tool === 'lasso' || tool === 'ring' || tool === 'pan' || tool === 'chain') handlePointerDown(e); }} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onPointerLeave={() => { setRingCursor(null); setEraseCursor(null); setMirrorCursor(null); setOrbitalCursor(null); setArrowCursor(null); setCycleCursor(null); setProjCursor(null); setChipCursor(null); setLevelJumpCursor(null); setEnergyLevelCursor(null); setHighlightBoxCursor(null); setShapeCursor(null); }} onWheel={(e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom((z) => Math.max(40, Math.min(200, z + (e.deltaY < 0 ? 10 : -10)))); } else setPan((p) => ({ x: p.x - e.deltaX, y: p.y - e.deltaY })); }} onTouchStart={(e) => { if (e.touches.length === 2) { const [t1, t2] = [e.touches[0], e.touches[1]]; pinchRef.current = { dist: Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1, cx: (t1.clientX + t2.clientX) / 2, cy: (t1.clientY + t2.clientY) / 2, startZoom: zoom, startPan: { ...pan } }; } }} onTouchMove={(e) => { if (e.touches.length === 2 && pinchRef.current) { e.preventDefault(); const [t1, t2] = [e.touches[0], e.touches[1]]; const d = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1; const cx = (t1.clientX + t2.clientX) / 2, cy = (t1.clientY + t2.clientY) / 2; const nextZoom = Math.round(Math.max(30, Math.min(250, pinchRef.current.startZoom * (d / pinchRef.current.dist)))); setZoom(nextZoom); setPan({ x: pinchRef.current.startPan.x + (cx - pinchRef.current.cx), y: pinchRef.current.startPan.y + (cy - pinchRef.current.cy) }); } }} onTouchEnd={(e) => { if (e.touches.length < 2) pinchRef.current = null; }} onContextMenu={handleCanvasContextMenu}>
-          {gridMode === 'dots' && <><defs><pattern id="dots" width={28 * (gridScale / 100)} height={28 * (gridScale / 100)} patternUnits="userSpaceOnUse"><circle cx="1.2" cy="1.2" r=".8" fill={documentStyle.darkCanvas ? '#3b4254' : '#dfe3e8'}/></pattern></defs><rect width="100%" height="100%" fill="url(#dots)" pointerEvents="none"/></>}
-          {gridMode === 'hex' && <><defs><pattern id="hexgrid" width={HEX_W.toFixed(3)} height={HEX_H} patternUnits="userSpaceOnUse" patternTransform={`translate(${pan.x} ${pan.y}) scale(${(zoom / 100) * (gridScale / 100)}) rotate(${gridAngle})`}><path d={`M${(HEX_W / 2).toFixed(3)} 0 V${BOND_LENGTH * 0.5} L${HEX_W.toFixed(3)} ${BOND_LENGTH} V${BOND_LENGTH * 2} L${(HEX_W / 2).toFixed(3)} ${BOND_LENGTH * 2.5} V${HEX_H} M${(HEX_W / 2).toFixed(3)} ${BOND_LENGTH * 0.5} L0 ${BOND_LENGTH} V${BOND_LENGTH * 2} L${(HEX_W / 2).toFixed(3)} ${BOND_LENGTH * 2.5}`} fill="none" stroke={documentStyle.darkCanvas ? '#363d52' : '#e4e8f0'} strokeWidth="1"/></pattern></defs><rect width="100%" height="100%" fill="url(#hexgrid)" pointerEvents="none"/></>}
+        <div className="canvas-stage" style={documentStyle.canvasBg ? ({ background: documentStyle.canvasBg, '--canvas': documentStyle.canvasBg } as React.CSSProperties) : undefined} onDragOver={(e) => { e.preventDefault(); setDraggingFile(true); }} onDragLeave={() => setDraggingFile(false)} onDrop={handleDropFile}>{draggingFile && <div className="drop-overlay">{L('Suelta aquí un archivo químico (.mol, .sdf, .cdxml, .xyz, .cif, .pdb, .com/.inp) o una imagen para calcar', 'Drop a chemistry file (.mol, .sdf, .cdxml, .xyz, .cif, .pdb, .com/.inp) or tracing image here')}</div>}<div className={`paper-label ${canvasHeaderOpen ? '' : 'collapsed'}`}>{!canvasHeaderOpen ? <button type="button" className="paper-expand-btn" title={L('Mostrar opciones del lienzo', 'Show canvas options')} onClick={() => setCanvasHeaderOpen(true)}><span className="paper-icon">◈</span><span>{t('styleBtnShort')}</span><span className="paper-chev">▸</span></button> : <><span className="paper-icon">◈</span> {t('canvasTitle')} <span className="paper-dot"/><div className="style-selector" ref={styleSelectorRef}><button onClick={() => setStyleMenuOpen((open) => !open)}>{trPresetName(lang, documentStyle.name)} <span>⌄</span></button>{styleMenuOpen && <div className="style-menu">{documentPresets.map((preset) => <button key={preset.id} className={documentStyle.id === preset.id ? 'active' : ''} onClick={() => { applyDocumentStyle(preset); setStyleMenuOpen(false); styleSnapshotRef.current = { ...preset }; setStylePanelOpen(true); }}><strong>{trPresetName(lang, preset.name)}</strong><small>{preset.bondLength ?? BOND_LENGTH} px · {preset.bondWidth.toFixed(1)} px · {L('doble', 'double')} {preset.doubleGap}%</small></button>)}</div>}<button className="style-customize" onClick={() => (stylePanelOpen ? applyStylePanel() : openStylePanel())}>{t('customizeStyle')}</button>{stylePanelOpen && <div className="style-panel"><div className="sp-head"><span>{L('ESTILO DEL LIENZO', 'CANVAS STYLE')}</span><button type="button" title={L('Cancelar (Esc)', 'Cancel (Esc)')} onClick={cancelStylePanel}>×</button></div><label><span className="sp-label-row">{L('Longitud de enlace', 'Bond length')} <EditableNumber lang={lang} value={activeBondLen} min={18} max={76} step={1} suffix=" px" onChange={(v) => applyDocumentStyle({ ...documentStyle, bondLength: v })} /></span><input type="range" min="18" max="72" step="1" value={Math.min(72, Math.max(18, activeBondLen))} onChange={(e) => applyDocumentStyle({ ...documentStyle, bondLength: Number(e.target.value) })}/></label><label><span className="sp-label-row">{L('Grosor de enlace', 'Bond width')} <EditableNumber lang={lang} value={documentStyle.bondWidth} min={0.5} max={5} step={0.1} decimals={1} suffix=" px" onChange={(v) => setDocumentStyle({ ...documentStyle, bondWidth: v })} /></span><input type="range" min="0.7" max="3.6" step="0.1" value={Math.min(3.6, Math.max(0.7, documentStyle.bondWidth))} onChange={(e) => setDocumentStyle({ ...documentStyle, bondWidth: Number(e.target.value) })}/></label><label><span className="sp-label-row">{L('Separación doble/triple', 'Double/triple gap')} <EditableNumber lang={lang} value={documentStyle.doubleGap} min={8} max={50} suffix="%" onChange={(v) => setDocumentStyle({ ...documentStyle, doubleGap: v })} /></span><input type="range" min="10" max="50" step="1" value={Math.min(50, Math.max(10, documentStyle.doubleGap))} onChange={(e) => setDocumentStyle({ ...documentStyle, doubleGap: Number(e.target.value) })}/></label><label>{L('Tipografía', 'Font')} <select value={documentStyle.font} onChange={(e) => setDocumentStyle({ ...documentStyle, font: e.target.value })}><option value="Arial, Helvetica, sans-serif">Arial / Helvetica</option><option value="Inter, Arial, sans-serif">Inter</option><option value="Times New Roman, Georgia, serif">Times / Serif</option></select></label><label><span className="sp-label-row">{L('Tamaño de etiqueta', 'Label size')} <EditableNumber lang={lang} value={documentStyle.labelSize} min={8} max={40} suffix=" px" onChange={(v) => setDocumentStyle({ ...documentStyle, labelSize: v })} /></span><input type="range" min="12" max="24" step="1" value={Math.min(24, Math.max(12, documentStyle.labelSize))} onChange={(e) => setDocumentStyle({ ...documentStyle, labelSize: Number(e.target.value) })}/></label><label><span>{L('Heteroátomos', 'Heteroatoms')}</span><select value={documentStyle.cpk ? 'cpk' : 'bw'} onChange={(e) => { const cpk = e.target.value === 'cpk'; setDocumentStyle({ ...documentStyle, cpk }); setCpkMode(cpk); }}><option value="bw">{L('Blanco y negro', 'Black & white')}</option><option value="cpk">{L('Colores CPK', 'CPK colors')}</option></select></label><div className="sp-section"><ColorPickerRow lang={lang} label={L('Fondo del lienzo', 'Canvas background')} swatches={locCanvasBgSwatches} value={documentStyle.canvasBg || (documentStyle.darkCanvas ? '#20222c' : '#fafbfc')} onChange={(hex) => setDocumentStyle({ ...documentStyle, canvasBg: hex, darkCanvas: isHexDark(hex) })} /></div><label className="check-row"><input type="checkbox" checked={documentStyle.showMethyl} onChange={(e) => setDocumentStyle({ ...documentStyle, showMethyl: e.target.checked })}/> {L('Mostrar CH₃ explícitos', 'Show explicit CH₃')}</label><label className="check-row"><input type="checkbox" checked={documentStyle.transparent} onChange={(e) => setDocumentStyle({ ...documentStyle, transparent: e.target.checked })}/> {L('Fondo transparente al exportar', 'Transparent background on export')}</label><label>{L('Resolución PNG', 'PNG Resolution')} <select value={documentStyle.pngResolution} onChange={(e) => setDocumentStyle({ ...documentStyle, pngResolution: Number(e.target.value) as 1 | 300 | 600 })}><option value="1">{L('1× / pantalla', '1× / screen')}</option><option value="300">300 DPI</option><option value="600">600 DPI</option></select></label><label>{L('Escala de publicación', 'Publication scale')} <select value={documentStyle.exportScale ?? 1} onChange={(e) => setDocumentStyle({ ...documentStyle, exportScale: Number(e.target.value) })}><option value="1">100% (ACS 1996)</option><option value="1.5">{L('150% (Diapositiva)', '150% (Slide)')}</option><option value="2">{L('200% (Póster)', '200% (Poster)')}</option></select></label><div className="sp-actions"><button type="button" className="outline-btn" onClick={cancelStylePanel}>{L('Cancelar (Esc)', 'Cancel (Esc)')}</button><button type="button" className="primary-btn" onClick={applyStylePanel}>{L('Aplicar (Enter)', 'Apply (Enter)')}</button></div></div>}</div><button type="button" className="paper-collapse-btn" title={L('Minimizar opciones del lienzo', 'Collapse canvas options')} onClick={() => { setStyleMenuOpen(false); applyStylePanel(); setCanvasHeaderOpen(false); }}>◂</button></>}</div><svg ref={svgRef} className={`canvas ${tool !== 'select' && tool !== 'pan' ? 'drawing' : ''} ${spacePanning || tool === 'pan' ? 'panning' : ''}`} onClick={onCanvasClick} onPointerDown={(e) => { if (drag?.sticky || e.target === e.currentTarget || tool === 'erase' || tool === 'lasso' || tool === 'ring' || tool === 'pan' || tool === 'chain') handlePointerDown(e); }} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onPointerLeave={() => { setRingCursor(null); setEraseCursor(null); setMirrorCursor(null); setOrbitalCursor(null); setArrowCursor(null); setCycleCursor(null); setProjCursor(null); setChipCursor(null); setLevelJumpCursor(null); setEnergyLevelCursor(null); setHighlightBoxCursor(null); setShapeCursor(null); }} onWheel={(e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom((z) => Math.max(40, Math.min(200, z + (e.deltaY < 0 ? 10 : -10)))); } else setPan((p) => ({ x: p.x - e.deltaX, y: p.y - e.deltaY })); }} onTouchStart={(e) => { if (e.touches.length === 2) { const [t1, t2] = [e.touches[0], e.touches[1]]; pinchRef.current = { dist: Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1, cx: (t1.clientX + t2.clientX) / 2, cy: (t1.clientY + t2.clientY) / 2, startZoom: zoom, startPan: { ...pan } }; } }} onTouchMove={(e) => { if (e.touches.length === 2 && pinchRef.current) { e.preventDefault(); const [t1, t2] = [e.touches[0], e.touches[1]]; const d = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1; const cx = (t1.clientX + t2.clientX) / 2, cy = (t1.clientY + t2.clientY) / 2; const nextZoom = Math.round(Math.max(30, Math.min(250, pinchRef.current.startZoom * (d / pinchRef.current.dist)))); setZoom(nextZoom); setPan({ x: pinchRef.current.startPan.x + (cx - pinchRef.current.cx), y: pinchRef.current.startPan.y + (cy - pinchRef.current.cy) }); } }} onTouchEnd={(e) => { if (e.touches.length < 2) pinchRef.current = null; }} onContextMenu={handleCanvasContextMenu}>
+          {gridMode === 'dots' && <><defs><pattern id="dots" width={40 * (gridScale / 100)} height={40 * (gridScale / 100)} patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r="1.2" fill={documentStyle.darkCanvas ? '#94a3b8' : '#64748b'} fillOpacity={gridContrast / 100}/></pattern></defs><rect width="100%" height="100%" fill="url(#dots)" pointerEvents="none"/></>}
+          {gridMode === 'hex' && <><defs><pattern id="hexgrid" width={HEX_W.toFixed(3)} height={HEX_H} patternUnits="userSpaceOnUse" patternTransform={`translate(${pan.x} ${pan.y}) scale(${(zoom / 100) * (gridScale / 100)}) rotate(${gridAngle})`}><path d={`M${(HEX_W / 2).toFixed(3)} 0 V${activeBondLen * 0.5} L${HEX_W.toFixed(3)} ${activeBondLen} V${activeBondLen * 2} L${(HEX_W / 2).toFixed(3)} ${activeBondLen * 2.5} V${HEX_H} M${(HEX_W / 2).toFixed(3)} ${activeBondLen * 0.5} L0 ${activeBondLen} V${activeBondLen * 2} L${(HEX_W / 2).toFixed(3)} ${activeBondLen * 2.5}`} fill="none" stroke={documentStyle.darkCanvas ? '#94a3b8' : '#64748b'} strokeOpacity={gridContrast / 100} strokeWidth="1"/></pattern></defs><rect width="100%" height="100%" fill="url(#hexgrid)" pointerEvents="none"/></>}
           <g transform={`translate(${pan.x} ${pan.y}) scale(${zoom / 100})`}>
             {tracingImage && (() => {
               const tw = tracingImage.width * (tracingImage.scale / 100);
@@ -5275,6 +5666,19 @@ export default function App() {
                     {note.kind === 'dashed_arrow' && <><line x1={-half} y1="0" x2={half} y2="0" stroke="transparent" strokeWidth="14"/><line x1={-half} y1="0" x2={half} y2="0" strokeDasharray="5 4"/><path d={`M${half - 8} -5 L${half} 0 L${half - 8} 5`}/></>}
                     {note.kind === 'nonrad_arrow' && <><line x1={-half} y1="0" x2={half} y2="0" stroke="transparent" strokeWidth="14"/><path d={wavyPath()}/><path d={`M${half - 7} -5 L${half} 0 L${half - 7} 5`}/></>}
                     {note.kind === 'equilibrium' && <><line x1={-half} y1="0" x2={half} y2="0" stroke="transparent" strokeWidth="16"/><path d={`M${-half} -4 H${half} l-8 -5 M${half} 4 H${-half} l8 5`}/></>}
+                    {note.kind === 'equilibrium_fwd' && (() => {
+                      const sh = half * 0.55;
+                      return <>
+                        <line x1={-half} y1="0" x2={half} y2="0" stroke="transparent" strokeWidth="16"/>
+                        {note.flip
+                          ? <path d={`M${-sh} -4 H${sh} l-7 -4.5 M${half} 4 H${-half} l8 5`}/>
+                          : <path d={`M${-half} -4 H${half} l-8 -5 M${sh} 4 H${-sh} l7 4.5`}/>
+                        }
+                      </>;
+                    })()}
+                    {note.kind === 'resonance' && <><line x1={-half} y1="0" x2={half} y2="0" stroke="transparent" strokeWidth="14"/><line x1={-half} y1="0" x2={half} y2="0"/><path d={`M${half - 8} -5 L${half} 0 L${half - 8} 5 M${-half + 8} -5 L${-half} 0 L${-half + 8} 5`}/></>}
+                    {note.kind === 'no_reaction' && <><line x1={-half} y1="0" x2={half} y2="0" stroke="transparent" strokeWidth="14"/><line x1={-half} y1="0" x2={half} y2="0"/><path d={`M${half - 8} -5 L${half} 0 L${half - 8} 5 M-5 -6 L5 6 M5 -6 L-5 6`}/></>}
+                    {note.kind === 'dipole_arrow' && <><line x1={-half} y1="0" x2={half} y2="0" stroke="transparent" strokeWidth="14"/><line x1={-half} y1="0" x2={half} y2="0"/><path d={`M${half - 8} -5 L${half} 0 L${half - 8} 5 M${-half + 10} -6 V6`}/></>}
                     {note.kind === 'retro' && <><line x1={-half} y1="0" x2={half} y2="0" stroke="transparent" strokeWidth="16"/><line x1={half} y1="-3" x2={-half + 6} y2="-3"/><line x1={half} y1="3" x2={-half + 6} y2="3"/><path d={`M${-half + 10} -7 L${-half} 0 L${-half + 10} 7`}/></>}
                     {note.kind === 'energy_level' && <><line x1={-half} y1="0" x2={half} y2="0" stroke="transparent" strokeWidth="14"/><line x1={-half} y1="0" x2={half} y2="0" strokeWidth={note.strokeWidth ?? 2.8} strokeDasharray={note.borderStyle === 'dashed' ? '5 4' : undefined}/></>}
                     {note.kind === 'plus' && <><circle r="11" fill="transparent" stroke="none"/><path d="M-9 0h18M0-9V9"/></>}
@@ -5388,13 +5792,42 @@ export default function App() {
               {atom.highlight && <circle r="17" fill={atom.highlight} fillOpacity="0.26" pointerEvents="none"/>}
               {invalid && <rect x="-11" y="-11" width="22" height="22" rx="4" fill="none" stroke="#dc5a5a" strokeWidth="1.3"/>}
               <circle className="atom-hit" r="13" fill="transparent"/><circle className="atom-focus" r="14" fill="none" stroke={selected.includes(atom.id) ? accentColor : hovered === atom.id ? `${accentColor}77` : 'transparent'} strokeWidth="1.5"/>
-              {disp && !disp.hidden && <text x={labelShiftX} className="element-label" style={{ fill: defaultAtomFill, fontFamily: documentStyle.font, fontSize: documentStyle.labelSize, fontWeight: documentStyle.id === 'presentation' || documentStyle.id === 'dark' ? 700 : 600 }} textAnchor={labelAnchor} dominantBaseline="central">{renderColoredChemicalLabel(disp.text, cpkMode && !atom.color, defaultAtomFill)}</text>}
+              {disp && !disp.hidden && <text x={labelShiftX} className="element-label" style={{ fill: defaultAtomFill, fontFamily: documentStyle.font, fontSize: documentStyle.labelSize, fontWeight: documentStyle.id === 'presentation' || documentStyle.id === 'dark' || documentStyle.id === 'compact' || documentStyle.id === 'cute' ? 700 : 600 }} textAnchor={labelAnchor} dominantBaseline="central">{renderColoredChemicalLabel(disp.text, cpkMode && !atom.color, defaultAtomFill)}</text>}
               {cipEnabled && atom.cip && <text x="12" y="12" className="cip-label">({atom.cip})</text>}
-              {atom.charge && <text x={dec.x} y={dec.y} textAnchor="middle" dominantBaseline="central" className="charge-label" style={atom.color ? { fill: atom.color } : undefined}>{Math.abs(atom.charge) > 1 ? Math.abs(atom.charge) : ''}{atom.charge > 0 ? '+' : '−'}</text>}
-              {atom.excited && <text x={dec.x} y={dec.y} textAnchor="middle" dominantBaseline="central" className="excited-star">*</text>}
-              {atom.partialCharge && <text x={dec.x} y={dec.y} textAnchor="middle" dominantBaseline="central" className={`partial-charge ${atom.partialCharge === 'δ+' ? 'pos' : 'neg'}`}>{atom.partialCharge}</text>}
-              {atom.radical && <circle cx={dec.x} cy={dec.y} r="2.6" fill={defaultAtomFill}/>}{atom.lonePair && <><circle cx={dec.x - 2.8} cy={dec.y} r="2" fill={defaultAtomFill}/><circle cx={dec.x + 2.8} cy={dec.y} r="2" fill={defaultAtomFill}/></>}
-              {inlineLabel?.atomId === atom.id && <foreignObject x="-48" y="-14" width="96" height="28"><input className="inline-atom-label" value={inlineLabel.value} autoFocus onChange={(e) => setInlineLabel({ atomId: atom.id, value: e.target.value })} onBlur={() => { const value = inlineLabel.value.trim(); if (value) commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === atom.id ? { ...a, element: value } : a) }); setInlineLabel(null); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur(); }}/></foreignObject>}
+              {atom.charge && (() => {
+                const isCircled = atom.chargeCircled !== undefined ? atom.chargeCircled : Boolean(documentStyle.circledCharges);
+                const absCh = Math.abs(atom.charge);
+                const chTxt = `${absCh > 1 ? absCh : ''}${atom.charge > 0 ? '+' : '−'}`;
+                const chFill = atom.color ?? defaultAtomFill;
+                if (isCircled) {
+                  const bgCol = documentStyle.canvasBg ?? (documentStyle.darkCanvas ? '#20222c' : '#ffffff');
+                  if (absCh === 1) {
+                    const cr = getDefaultSymbolSize('charge_plus_circle') * 0.85;
+                    const arm = cr * 0.55;
+                    const lineW = Math.max(1, cr * 0.19);
+                    return (
+                      <g>
+                        <circle cx={dec.x} cy={dec.y} r={cr} fill={bgCol} stroke={chFill} strokeWidth={lineW}/>
+                        <line x1={dec.x - arm} y1={dec.y} x2={dec.x + arm} y2={dec.y} stroke={chFill} strokeWidth={lineW} strokeLinecap="round"/>
+                        {atom.charge > 0 && <line x1={dec.x} y1={dec.y - arm} x2={dec.x} y2={dec.y + arm} stroke={chFill} strokeWidth={lineW} strokeLinecap="round"/>}
+                      </g>
+                    );
+                  }
+                  const cr = 10.5;
+                  return (
+                    <g>
+                      <circle cx={dec.x} cy={dec.y} r={cr} fill={bgCol} stroke={chFill} strokeWidth="1.6"/>
+                      <text x={dec.x} y={dec.y} textAnchor="middle" dominantBaseline="central" style={{ fill: chFill, fontFamily: documentStyle.font, fontSize: 12, fontWeight: 700, stroke: 'none' }}>{chTxt}</text>
+                    </g>
+                  );
+                }
+                const plainSize = absCh > 1 ? Math.max(14, getDefaultSymbolSize('charge_plus') - 3) : getDefaultSymbolSize('charge_plus');
+                return <text x={dec.x} y={dec.y} textAnchor="middle" dominantBaseline="central" className="charge-label" style={{ fill: chFill, fontSize: plainSize, fontWeight: 700 }}>{chTxt}</text>;
+              })()}
+              {atom.excited && <text x={dec.x} y={dec.y} textAnchor="middle" dominantBaseline="central" className="excited-star" style={{ fill: atom.color ?? defaultAtomFill, fontSize: getDefaultSymbolSize('excited_star'), fontWeight: 800 }}>*</text>}
+              {atom.partialCharge && <text x={dec.x} y={dec.y} textAnchor="middle" dominantBaseline="central" className={`partial-charge ${atom.partialCharge === 'δ+' ? 'pos' : 'neg'}`} style={{ fontSize: getDefaultSymbolSize('partial_plus'), fontWeight: 700 }}>{atom.partialCharge}</text>}
+              {atom.radical && <circle cx={dec.x} cy={dec.y} r={Math.max(2.5, getDefaultSymbolSize('radical'))} fill={defaultAtomFill}/>}{atom.lonePair && (() => { const lpSz = getDefaultSymbolSize('lone_pair'); const sp = Math.max(3, lpSz * 0.5); const dr = Math.max(1.8, lpSz * 0.27); return <><circle cx={dec.x - sp} cy={dec.y} r={dr} fill={defaultAtomFill}/><circle cx={dec.x + sp} cy={dec.y} r={dr} fill={defaultAtomFill}/></>; })()}
+              {inlineLabel?.atomId === atom.id && <foreignObject x="-48" y="-14" width="96" height="28"><input className="inline-atom-label" value={inlineLabel.value} autoFocus onChange={(e) => setInlineLabel({ atomId: atom.id, value: e.target.value })} onBlur={() => { const value = inlineLabel.value.trim(); if (value) commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === atom.id ? { ...a, element: value, showLabel: value === 'C' ? true : undefined } : a) }); else if (atom.element === 'C' && atom.showLabel) commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === atom.id ? { ...a, showLabel: false } : a) }); setInlineLabel(null); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur(); }}/></foreignObject>}
             </g>;
             })}
             {selectionBounds && (tool === 'select' || tool === 'lasso') && (
@@ -5413,10 +5846,11 @@ export default function App() {
                   style={{ cursor: 'move' }}
                   onPointerDown={(e) => {
                     e.stopPropagation();
+                    if (drag?.sticky) { finishStickyDrag(e.button === 2); return; }
                     const p = point(e);
                     dragSnapshot.current = drawing;
                     movedPointer.current = false;
-                    setDrag({ id: selected[0] ?? 'sel-box', x: p.x, y: p.y });
+                    setDrag({ id: selected[0] ?? 'sel-box', x: p.x, y: p.y, startX: p.x, startY: p.y });
                     (e.currentTarget as SVGElement).setPointerCapture?.(e.pointerId);
                   }}
                   onDoubleClick={(e) => {
@@ -5429,6 +5863,19 @@ export default function App() {
                     else setEditingNote(hitN);
                   }}
                 />
+                <g
+                  style={{ cursor: 'pointer' }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (drag?.sticky) finishStickyDrag(false);
+                    else startStickyDrag(point(e));
+                  }}
+                >
+                  <title>{drag?.sticky ? L('Soltar selección (clic o Enter · Esc cancelar)', 'Drop selection (click or Enter · Esc cancel)') : L('Mover sin mantener clic (con guías magnéticas)', 'Move without holding click (with smart guides)')}</title>
+                  <rect x={selectionBounds.minX - 16} y={selectionBounds.minY - 48} width="26" height="20" rx="6" fill={drag?.sticky ? '#16a34a' : accentColor} stroke="#fff" strokeWidth="1.2"/>
+                  <text x={selectionBounds.minX - 3} y={selectionBounds.minY - 34} textAnchor="middle" fill="#fff" fontSize="12" fontWeight="700" stroke="none">✥</text>
+                </g>
                 {selected.length === 1 && (() => {
                   const hitN = drawing.notes.find((n) => n.id === selected[0]);
                   if (!hitN || hitN.kind === 'newman_circle') return null;
@@ -5479,7 +5926,7 @@ export default function App() {
                       {
                         x: n.x,
                         y: n.y,
-                        size: n.size ?? (ORBITAL_KIND_SET.has(n.kind) ? (n.kind === 'lone_pair' ? 10 : n.kind === 'radical' ? 4 : 28) : undefined),
+                        size: n.size ?? (ORBITAL_KIND_SET.has(n.kind) ? getDefaultSymbolSize(n.kind, 28) : undefined),
                         length: n.length,
                         radius: n.radius,
                         width: n.width ?? (isBoxLikeKind(n.kind) ? getNoteDefaultBox(n.kind).w : undefined),
@@ -5526,7 +5973,14 @@ export default function App() {
                     <circle cx={snapped.snapTarget.x} cy={snapped.snapTarget.y} r="8" fill="none" stroke="#10b981" strokeWidth="1.6" strokeDasharray="3 2" opacity="0.85" />
                   )}
                   <g transform={`translate(${snapped.x} ${snapped.y}) rotate(${snapped.angle})`} opacity="0.62">
-                    {renderOrbitalSvg(tool as NoteKind, previewColor, tool === 'lone_pair' ? 10 : tool === 'radical' ? 4 : orbitalSize, orbitalShowSigns)}
+                    {renderOrbitalSvg(
+                      tool as NoteKind,
+                      snapped.snapRing ? '#10b981' : previewColor,
+                      tool === 'aromatic_ring'
+                        ? (snapped.snapRing?.circleRadius ?? Math.max(10, Math.round(activeBondLen * 0.54)))
+                        : getDefaultSymbolSize(tool, orbitalSize),
+                      orbitalShowSigns,
+                    )}
                   </g>
                 </g>
               );
@@ -5749,6 +6203,16 @@ export default function App() {
                       return <><path d={g.pathD}/><path d={g.headD}/></>;
                     })() : tool === 'equilibrium' ? (
                       <path d={`M${-half} -4 H${half} l-8 -5 M${half} 4 H${-half} l8 5`}/>
+                    ) : tool === 'equilibrium_fwd' ? (
+                      arrowFlip
+                        ? <path d={`M${-half * 0.55} -4 H${half * 0.55} l-7 -4.5 M${half} 4 H${-half} l8 5`}/>
+                        : <path d={`M${-half} -4 H${half} l-8 -5 M${half * 0.55} 4 H${-half * 0.55} l7 4.5`}/>
+                    ) : tool === 'resonance' ? (
+                      <><line x1={-half} y1="0" x2={half} y2="0"/><path d={`M${half - 8} -5 L${half} 0 L${half - 8} 5 M${-half + 8} -5 L${-half} 0 L${-half + 8} 5`}/></>
+                    ) : tool === 'no_reaction' ? (
+                      <><line x1={-half} y1="0" x2={half} y2="0"/><path d={`M${half - 8} -5 L${half} 0 L${half - 8} 5 M-5 -6 L5 6 M5 -6 L-5 6`}/></>
+                    ) : tool === 'dipole_arrow' ? (
+                      <><line x1={-half} y1="0" x2={half} y2="0"/><path d={`M${half - 8} -5 L${half} 0 L${half - 8} 5 M${-half + 10} -6 V6`}/></>
                     ) : tool === 'retro' ? (
                       <><line x1={half} y1="-3" x2={-half + 6} y2="-3"/><line x1={half} y1="3" x2={-half + 6} y2="3"/><path d={`M${-half + 10} -7 L${-half} 0 L${-half + 10} 7`}/></>
                     ) : tool === 'nonrad_arrow' ? (() => {
@@ -5850,7 +6314,10 @@ export default function App() {
                         title={opt.lbl}
                         className={hitBond.kind === opt.k ? 'active' : ''}
                         onClick={() => {
-                          commit({ ...drawing, bonds: drawing.bonds.map((b) => b.id === hitBond.id ? { ...b, kind: opt.k } : b) });
+                          const updatedBond = { ...hitBond, kind: opt.k };
+                          const nextBonds = drawing.bonds.map((b) => b.id === hitBond.id ? updatedBond : b);
+                          const nextNotes = stripConflictingAromaticRings(drawing.notes, updatedBond, drawing.atoms, nextBonds);
+                          commit({ ...drawing, bonds: nextBonds, notes: nextNotes });
                           setContextMenu(null);
                         }}
                       >
@@ -5940,7 +6407,7 @@ export default function App() {
           </div>
           );
         })()}
-        <div className="canvas-quickbar"><button onClick={undo} disabled={!history.length} title={`${L('Paso anterior / Deshacer (Ctrl+Z)', 'Undo (Ctrl+Z)')}${history.length ? ` · ${history.length}` : ''}`}><Icon name="undo" size={18}/></button><button onClick={redo} disabled={!future.length} title={`${L('Paso siguiente / Rehacer (Ctrl+Y)', 'Redo (Ctrl+Y)')}${future.length ? ` · ${future.length}` : ''}`}><Icon name="redo" size={18}/></button><span className="qb-sep"/><button onClick={() => rotateSelection(false, true)} disabled={!selected.length} title={L('Voltear verticalmente la selección', 'Flip selection vertically')}>⇅</button><button onClick={() => setGridMode((m) => m === 'dots' ? 'hex' : m === 'hex' ? 'none' : 'dots')} className={gridMode !== 'none' ? 'active' : ''} title={`${L('Cuadrícula', 'Grid')}: ${gridMode === 'dots' ? L('Puntos (clic para Hexagonal)', 'Dots (click for Hexagonal)') : gridMode === 'hex' ? L(`Hexagonal ${gridScale}% · ${gridAngle}° (clic para ocultar)`, `Hexagonal ${gridScale}% · ${gridAngle}° (click to hide)`) : L('Oculta (clic para Puntos)', 'Hidden (click for Dots)')}`}>{gridMode === 'hex' ? '⬡' : '▦'}</button><button onClick={() => setGridPopoverOpen((o) => !o)} className={gridPopoverOpen ? 'active' : ''} title={L('Configurar escala y ángulo de la cuadrícula', 'Configure grid scale & angle')} style={{ width: 24, fontSize: 12 }}>▴</button><button onClick={() => setSmartGuidesEnabled((g) => !g)} className={smartGuidesEnabled ? 'active' : ''} title={smartGuidesEnabled ? L('Guías magnéticas de alineación: ACTIVADAS (centra moléculas, flechas y ecuaciones al arrastrar)', 'Smart alignment guides: ON (centers molecules, arrows & equations while dragging)') : L('Guías magnéticas de alineación: DESACTIVADAS', 'Smart alignment guides: OFF')}>⫯</button>
+        <div className="canvas-quickbar"><button onClick={undo} disabled={!history.length} title={`${L('Paso anterior / Deshacer (Ctrl+Z)', 'Undo (Ctrl+Z)')}${history.length ? ` · ${history.length}` : ''}`}><Icon name="undo" size={18}/></button><button onClick={redo} disabled={!future.length} title={`${L('Paso siguiente / Rehacer (Ctrl+Y)', 'Redo (Ctrl+Y)')}${future.length ? ` · ${future.length}` : ''}`}><Icon name="redo" size={18}/></button><span className="qb-sep"/><button onClick={() => rotateSelection(false, true)} disabled={!selected.length} title={L('Voltear verticalmente la selección', 'Flip selection vertically')}>⇅</button><button onClick={() => { if (drag?.sticky) finishStickyDrag(false); else if (selectionBounds) startStickyDrag({ x: selectionBounds.cx, y: selectionBounds.cy }); }} disabled={!selected.length} className={drag?.sticky ? 'active' : ''} title={L('Mover selección sin mantener clic (clic en el lienzo para soltar · Esc cancelar)', 'Move selection without holding click (click canvas to drop · Esc cancel)')}>✥</button><button onClick={() => setGridMode((m) => m === 'dots' ? 'hex' : m === 'hex' ? 'none' : 'dots')} className={gridMode !== 'none' ? 'active' : ''} title={`${L('Cuadrícula', 'Grid')}: ${gridMode === 'dots' ? L('Puntos (clic para Hexagonal)', 'Dots (click for Hexagonal)') : gridMode === 'hex' ? L(`Hexagonal ${gridScale}% · ${gridAngle}° (clic para ocultar)`, `Hexagonal ${gridScale}% · ${gridAngle}° (click to hide)`) : L('Oculta (clic para Puntos)', 'Hidden (click for Dots)')}`}>{gridMode === 'hex' ? '⬡' : '▦'}</button><button onClick={() => setGridPopoverOpen((o) => !o)} className={gridPopoverOpen ? 'active' : ''} title={L('Configurar escala y ángulo de la cuadrícula', 'Configure grid scale & angle')} style={{ width: 24, fontSize: 12 }}>▴</button><button onClick={() => setSmartGuidesEnabled((g) => !g)} className={smartGuidesEnabled ? 'active' : ''} title={smartGuidesEnabled ? L('Guías magnéticas de alineación: ACTIVADAS (centra moléculas, flechas y ecuaciones al arrastrar)', 'Smart alignment guides: ON (centers molecules, arrows & equations while dragging)') : L('Guías magnéticas de alineación: DESACTIVADAS', 'Smart alignment guides: OFF')}>⫯</button>
         {gridPopoverOpen && <div className="grid-popover" onClick={(e) => e.stopPropagation()}>
           <div className="gp-head"><span>{L('CUADRÍCULA', 'GRID')}</span><button onClick={() => setGridPopoverOpen(false)}>×</button></div>
           <div className="gp-modes">
@@ -5958,6 +6425,11 @@ export default function App() {
             <span>{L('Escala:', 'Scale:')} <EditableNumber lang={lang} value={gridScale} min={25} max={400} suffix="%" onChange={setGridScale} /></span>
             <input type="range" min={50} max={250} step={5} value={Math.min(250, Math.max(50, gridScale))} onChange={(e) => setGridScale(Number(e.target.value))}/>
             <div className="gp-chips">{[75, 100, 125, 150, 200].map((s) => <button key={s} className={gridScale === s ? 'active' : ''} onClick={() => setGridScale(s)}>{s}%</button>)}</div>
+          </label>
+          <label className="gp-field">
+            <span>{L('Contraste:', 'Contrast:')} <EditableNumber lang={lang} value={gridContrast} min={10} max={100} suffix="%" onChange={setGridContrast} /></span>
+            <input type="range" min={10} max={100} step={5} value={Math.min(100, Math.max(10, gridContrast))} onChange={(e) => setGridContrast(Number(e.target.value))}/>
+            <div className="gp-chips">{[20, 35, 55, 80, 100].map((c) => <button key={c} className={gridContrast === c ? 'active' : ''} onClick={() => setGridContrast(c)}>{c}%</button>)}</div>
           </label>
           <label className="gp-field">
             <span>{L('Ángulo:', 'Angle:')} <EditableNumber lang={lang} value={gridAngle} min={-180} max={180} suffix="°" onChange={(v) => setGridAngle(((v % 180) + 180) % 180)} /></span>
@@ -6197,7 +6669,7 @@ export default function App() {
         documentPresets={documentPresets}
         canvasBgSwatches={locCanvasBgSwatches}
         isHexDark={isHexDark}
-        onChangeDocumentStyle={(s) => setDocumentStyle(s)}
+        onChangeDocumentStyle={(s) => applyDocumentStyle(s)}
         gridMode={gridMode}
         onChangeGridMode={setGridMode}
         gridSnap={gridSnap}

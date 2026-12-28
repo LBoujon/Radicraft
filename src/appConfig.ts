@@ -3,13 +3,18 @@ import type { CustomThemes, ThemeMode } from './components/SettingsModal';
 import type { AppLang } from './i18n';
 
 export type Tool =
-  | 'select' | 'lasso' | 'pan' | 'bond' | 'double' | 'triple' | 'wedge' | 'hash' | 'wavy' | 'aromatic' | 'dative' | 'hbond'
-  | 'ring' | 'atom' | 'chain' | 'text' | 'latex' | 'arrow' | 'equilibrium' | 'retro'
+  | 'select' | 'lasso' | 'pan' | 'bond' | 'double' | 'triple' | 'quadruple'
+  | 'wedge' | 'hash' | 'hollow_wedge' | 'wavy' | 'bold' | 'crossed_double'
+  | 'partial_0_5' | 'partial_1_5' | 'partial_2_5' | 'aromatic' | 'dative' | 'dative_dashed' | 'hbond'
+  | 'charge_plus' | 'charge_minus' | 'charge_plus_circle' | 'charge_minus_circle'
+  | 'partial_plus' | 'partial_minus' | 'excited_star'
+  | 'ring' | 'atom' | 'chain' | 'text' | 'latex'
+  | 'arrow' | 'equilibrium' | 'equilibrium_fwd' | 'resonance' | 'no_reaction' | 'dipole_arrow' | 'retro'
   | 'hv_arrow' | 'emission_arrow' | 'nonrad_arrow' | 'dashed_arrow' | 'energy_level' | 'level_jump' | 'highlight_box' | 'photochem_chip'
   | 'shape_rect' | 'shape_rounded' | 'shape_diamond' | 'shape_ellipse' | 'shape_triangle' | 'shape_callout'
   | 'curved' | 'fishhook' | 'arc_arrow' | 'arc_converge' | 'arc_inout' | 'catalytic_cycle' | 'stereo_proj' | 'plus' | 'bracket' | 'polymer' | 'erase' | 'cip'
   | 'mirror'
-  | 'lone_pair' | 'radical'
+  | 'lone_pair' | 'lone_pair_bar' | 'radical' | 'radical_cation' | 'radical_anion' | 'ts_dagger' | 'aromatic_ring'
   | 'orbital_s' | 'orbital_s_empty'
   | 'orbital_p' | 'orbital_p_shaded' | 'orbital_p_empty'
   | 'orbital_sp3' | 'orbital_sp3_inv'
@@ -17,9 +22,25 @@ export type Tool =
   | 'orbital_dz2' | 'orbital_dx2y2' | 'orbital_dxy'
   | 'orbital_fz3' | 'orbital_fxyz';
 
+export const BOND_TOOLS = [
+  'bond', 'double', 'triple', 'quadruple',
+  'wedge', 'hash', 'hollow_wedge', 'wavy', 'bold', 'crossed_double',
+  'partial_0_5', 'partial_1_5', 'partial_2_5', 'aromatic', 'dative', 'dative_dashed', 'hbond',
+] as const;
+export const BOND_TOOL_SET = new Set<string>(BOND_TOOLS);
+
+export const CHARGE_ATOM_TOOLS = [
+  'charge_plus', 'charge_minus', 'charge_plus_circle', 'charge_minus_circle',
+  'partial_plus', 'partial_minus', 'excited_star',
+] as const;
+export const CHARGE_ATOM_TOOL_SET = new Set<string>(CHARGE_ATOM_TOOLS);
+
 export const SHAPE_TOOLS = ['shape_rect', 'shape_rounded', 'shape_diamond', 'shape_ellipse', 'shape_triangle', 'shape_callout'] as const;
 export const SHAPE_TOOL_SET = new Set<string>(SHAPE_TOOLS);
-export const ARROW_TOOL_SET = new Set<string>(['arrow', 'equilibrium', 'retro', 'hv_arrow', 'emission_arrow', 'nonrad_arrow', 'dashed_arrow', 'curved', 'fishhook', 'arc_arrow', 'arc_converge', 'arc_inout']);
+export const ARROW_TOOL_SET = new Set<string>([
+  'arrow', 'equilibrium', 'equilibrium_fwd', 'resonance', 'no_reaction', 'dipole_arrow', 'retro',
+  'hv_arrow', 'emission_arrow', 'nonrad_arrow', 'dashed_arrow', 'curved', 'fishhook', 'arc_arrow', 'arc_converge', 'arc_inout',
+]);
 
 export const isBoxLikeKind = (k: string) => k === 'highlight_box' || k === 'polymer' || k === 'bracket' || SHAPE_TOOL_SET.has(k);
 
@@ -155,12 +176,13 @@ export const getArcInOutGeometry = (len: number, flip: boolean) => {
 };
 
 export const documentPresets: DocumentStyle[] = [
-  { id: 'acs', name: 'ACS Document 1996', font: 'Arial, Helvetica, sans-serif', labelSize: 18, bondWidth: 1.6, doubleGap: 18, cpk: true, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: false },
-  { id: 'rsc', name: 'RSC / CrystEngComm', font: 'Arial, Helvetica, sans-serif', labelSize: 16, bondWidth: 1.4, doubleGap: 16, cpk: false, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: false },
-  { id: 'wiley', name: 'Wiley / Angewandte', font: 'Helvetica, Arial, sans-serif', labelSize: 19, bondWidth: 1.8, doubleGap: 20, cpk: false, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: false },
-  { id: 'presentation', name: 'Presentación / Diapositivas', font: 'Arial, Helvetica, sans-serif', labelSize: 22, bondWidth: 2.6, doubleGap: 20, cpk: true, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: true },
-  { id: 'dark', name: 'Presentación Oscura', font: 'Arial, Helvetica, sans-serif', labelSize: 22, bondWidth: 2.4, doubleGap: 20, cpk: true, darkCanvas: true, transparent: false, pngResolution: 600, showMethyl: true },
-  { id: 'textbook', name: 'Libro de texto clásico', font: 'Times New Roman, Georgia, serif', labelSize: 20, bondWidth: 1.7, doubleGap: 18, cpk: false, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: true },
+  { id: 'acs', name: 'ACS Document 1996', font: 'Arial, Helvetica, sans-serif', labelSize: 18, bondWidth: 1.6, bondLength: 54, doubleGap: 18, cpk: true, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: false },
+  { id: 'rsc', name: 'RSC / CrystEngComm', font: 'Arial, Helvetica, sans-serif', labelSize: 16, bondWidth: 1.4, bondLength: 54, doubleGap: 16, cpk: false, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: false },
+  { id: 'wiley', name: 'Wiley / Angewandte', font: 'Helvetica, Arial, sans-serif', labelSize: 19, bondWidth: 1.8, bondLength: 54, doubleGap: 20, cpk: false, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: false },
+  { id: 'presentation', name: 'Presentación / Diapositivas', font: 'Arial, Helvetica, sans-serif', labelSize: 22, bondWidth: 2.6, bondLength: 54, doubleGap: 20, cpk: true, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: true },
+  { id: 'dark', name: 'Presentación Oscura', font: 'Arial, Helvetica, sans-serif', labelSize: 22, bondWidth: 2.4, bondLength: 54, doubleGap: 20, cpk: true, darkCanvas: true, transparent: false, pngResolution: 600, showMethyl: true },
+  { id: 'compact', name: 'Compacto', font: '"Arial Rounded MT Bold", "DM Sans", Arial, sans-serif', labelSize: 21, bondWidth: 3.6, bondLength: 40, doubleGap: 50, cpk: true, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: false, circledCharges: true },
+  { id: 'textbook', name: 'Libro de texto clásico', font: 'Times New Roman, Georgia, serif', labelSize: 20, bondWidth: 1.7, bondLength: 54, doubleGap: 18, cpk: false, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: true },
 ];
 
 export const snapAngle = (angle: number) => Math.round(angle / (Math.PI / 6)) * (Math.PI / 6);
@@ -182,6 +204,7 @@ export const DEFAULT_OPEN_SECTIONS = {
   select: true,
   bonds: true,
   bondsMore: false,
+  charges: false,
   rings: true,
   ringsMore: false,
   tools: true,
@@ -211,6 +234,7 @@ export type StoredUserPrefs = {
   gridSnap: boolean;
   gridScale: number;
   gridAngle: number;
+  gridContrast?: number;
   smartGuidesEnabled: boolean;
   restoreSession: boolean;
   autoLookupIupac: boolean;
@@ -241,6 +265,7 @@ export function loadUserPrefs(): StoredUserPrefs {
     gridSnap: true,
     gridScale: 100,
     gridAngle: 0,
+    gridContrast: 35,
     smartGuidesEnabled: true,
     restoreSession: true,
     autoLookupIupac: false,
@@ -267,6 +292,7 @@ export function loadUserPrefs(): StoredUserPrefs {
       gridSnap: typeof p.gridSnap === 'boolean' ? p.gridSnap : defaults.gridSnap,
       gridScale: typeof p.gridScale === 'number' && p.gridScale >= 25 && p.gridScale <= 400 ? p.gridScale : defaults.gridScale,
       gridAngle: typeof p.gridAngle === 'number' ? p.gridAngle : defaults.gridAngle,
+      gridContrast: typeof p.gridContrast === 'number' && p.gridContrast >= 10 && p.gridContrast <= 100 ? p.gridContrast : defaults.gridContrast,
       smartGuidesEnabled: typeof p.smartGuidesEnabled === 'boolean' ? p.smartGuidesEnabled : defaults.smartGuidesEnabled,
       restoreSession: typeof p.restoreSession === 'boolean' ? p.restoreSession : defaults.restoreSession,
       autoLookupIupac: typeof p.autoLookupIupac === 'boolean' ? p.autoLookupIupac : defaults.autoLookupIupac,

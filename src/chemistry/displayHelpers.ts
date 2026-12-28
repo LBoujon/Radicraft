@@ -8,8 +8,14 @@ export function toSubscriptNum(n: number): string {
 }
 
 export function bondNumericOrder(kind: string): number {
-  if (kind === 'hbond') return 0;
-  return kind === 'double' ? 2 : kind === 'triple' ? 3 : kind === 'aromatic' ? 1.5 : 1;
+  if (kind === 'hbond' || kind === 'dative_dashed') return 0;
+  if (kind === 'partial_0_5') return 0.5;
+  if (kind === 'partial_1_5' || kind === 'aromatic') return 1.5;
+  if (kind === 'double' || kind === 'crossed_double') return 2;
+  if (kind === 'partial_2_5') return 2.5;
+  if (kind === 'triple') return 3;
+  if (kind === 'quadruple') return 4;
+  return 1;
 }
 
 /**
@@ -64,9 +70,9 @@ export function getDecoratorOffset(
     }
   });
 
-  const extraX = Math.max(0, (labelText.length - 1) * 4.0);
-  const rx = 15 + extraX;
-  const ry = 15;
+  const extraX = Math.max(0, (labelText.length - 1) * 4.5);
+  const rx = 18 + extraX;
+  const ry = 18;
   return {
     x: Math.cos(bestAngle) * rx,
     y: Math.sin(bestAngle) * ry,
@@ -121,12 +127,11 @@ export function getAtomDisplayInfo(
   if (atom.element === 'B' && (atom.charge ?? 0) < 0) effVal = 4;
   const implicitH = atom.element === 'H' ? 0 : Math.max(0, Math.floor(effVal - orderSum));
 
-  // Carbon visibility rules (ACS 1996)
+  // Carbon visibility rules (ACS 1996): bonded carbons stay as skeletal vertices unless explicitly shown
   if (atom.element === 'C') {
     const isTerminalMethyl = showMethyl && degree === 1 && implicitH === 3;
     const isIsolated = degree === 0;
-    const hasDecor = Boolean(atom.charge || atom.radical || atom.lonePair || atom.partialCharge || atom.excited);
-    if (!isTerminalMethyl && !isIsolated && !hasDecor) {
+    if (!isTerminalMethyl && !isIsolated && !atom.showLabel) {
       return { text: '', hidden: true, implicitH, hOnLeft };
     }
     if (implicitH === 0) return { text: 'C', hidden: false, implicitH: 0, hOnLeft };
@@ -187,4 +192,87 @@ export function findBondRingCentroid(
     }
   }
   return null;
+}
+
+export type DetectedRing = {
+  atomIds: string[];
+  bondIds: Set<string>;
+  cx: number;
+  cy: number;
+  inradius: number;
+  circleRadius: number;
+};
+
+/**
+ * Finds all smallest rings (3..8 atoms) in the drawing, deduplicated by atom set,
+ * returning each ring's centroid, inradius, ideal inscribed aromatic circle radius,
+ * and participating bond IDs.
+ */
+export function findAllRings(atoms: Atom[], bonds: Bond[]): DetectedRing[] {
+  const atomMap = new Map(atoms.map((a) => [a.id, a]));
+  const adj = new Map<string, Array<{ to: string; bondId: string }>>();
+  for (const b of bonds) {
+    if (!adj.has(b.a)) adj.set(b.a, []);
+    if (!adj.has(b.b)) adj.set(b.b, []);
+    adj.get(b.a)!.push({ to: b.b, bondId: b.id });
+    adj.get(b.b)!.push({ to: b.a, bondId: b.id });
+  }
+
+  const seenKeys = new Set<string>();
+  const rings: DetectedRing[] = [];
+
+  for (const startBond of bonds) {
+    const visited = new Set<string>([startBond.a]);
+    const queue: Array<{ node: string; path: string[]; bPath: string[] }> = [
+      { node: startBond.a, path: [startBond.a], bPath: [startBond.id] },
+    ];
+    let found: { path: string[]; bPath: string[] } | null = null;
+    while (queue.length && !found) {
+      const cur = queue.shift()!;
+      if (cur.path.length > 8) continue;
+      for (const edge of adj.get(cur.node) ?? []) {
+        if (edge.bondId === startBond.id) continue;
+        if (edge.to === startBond.b && cur.path.length >= 2) {
+          found = { path: [...cur.path, edge.to], bPath: [...cur.bPath, edge.bondId] };
+          break;
+        }
+        if (!visited.has(edge.to)) {
+          visited.add(edge.to);
+          queue.push({ node: edge.to, path: [...cur.path, edge.to], bPath: [...cur.bPath, edge.bondId] });
+        }
+      }
+    }
+    if (!found) continue;
+    const key = [...found.path].sort().join(',');
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+
+    const ringAtoms = found.path.map((aid) => atomMap.get(aid)).filter((a): a is Atom => Boolean(a));
+    if (ringAtoms.length < 3) continue;
+    const cx = ringAtoms.reduce((s, a) => s + a.x, 0) / ringAtoms.length;
+    const cy = ringAtoms.reduce((s, a) => s + a.y, 0) / ringAtoms.length;
+    let minMidDist = Infinity;
+    const bondIdSet = new Set(found.bPath);
+    for (const bid of found.bPath) {
+      const b = bonds.find((x) => x.id === bid);
+      if (!b) continue;
+      const a1 = atomMap.get(b.a), a2 = atomMap.get(b.b);
+      if (!a1 || !a2) continue;
+      const mx = (a1.x + a2.x) / 2;
+      const my = (a1.y + a2.y) / 2;
+      const d = Math.hypot(mx - cx, my - cy);
+      if (d < minMidDist) minMidDist = d;
+    }
+    const inradius = Number.isFinite(minMidDist) ? minMidDist : 24;
+    rings.push({
+      atomIds: found.path,
+      bondIds: bondIdSet,
+      cx,
+      cy,
+      inradius,
+      circleRadius: Math.max(8, Math.round(inradius * 0.62 * 10) / 10),
+    });
+  }
+
+  return rings;
 }

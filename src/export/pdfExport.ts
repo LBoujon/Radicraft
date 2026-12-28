@@ -94,6 +94,8 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
 
     if (bond.kind === 'wedge') {
       ops.push(`${tx(ax)} ${ty(ay)} m ${tx(bx + ox * 1.45)} ${ty(by + oy * 1.45)} l ${tx(bx - ox * 1.45)} ${ty(by - oy * 1.45)} l h f`);
+    } else if (bond.kind === 'hollow_wedge') {
+      ops.push(`${tx(ax)} ${ty(ay)} m ${tx(bx + ox * 1.45)} ${ty(by + oy * 1.45)} l ${tx(bx - ox * 1.45)} ${ty(by - oy * 1.45)} l h S`);
     } else if (bond.kind === 'hash') {
       const steps = 6;
       for (let k = 1; k <= steps; k += 1) {
@@ -101,7 +103,13 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
         const mx = ax + (bx - ax) * f, my = ay + (by - ay) * f;
         ops.push(`${tx(mx + ox * 1.4 * f)} ${ty(my + oy * 1.4 * f)} m ${tx(mx - ox * 1.4 * f)} ${ty(my - oy * 1.4 * f)} l S`);
       }
-    } else if (bond.kind === 'double') {
+    } else if (bond.kind === 'bold') {
+      ops.push(`q ${(Number(defaultWidth) * 2.6).toFixed(2)} w ${tx(ax)} ${ty(ay)} m ${tx(bx)} ${ty(by)} l S Q`);
+    } else if (bond.kind === 'crossed_double') {
+      ops.push(`${tx(ax + ox * 0.65)} ${ty(ay + oy * 0.65)} m ${tx(bx - ox * 0.65)} ${ty(by - oy * 0.65)} l S`);
+      ops.push(`${tx(ax - ox * 0.65)} ${ty(ay - oy * 0.65)} m ${tx(bx + ox * 0.65)} ${ty(by + oy * 0.65)} l S`);
+    } else if (bond.kind === 'double' || bond.kind === 'partial_1_5') {
+      const isPartial = bond.kind === 'partial_1_5';
       const ringCenter = findBondRingCentroid(bond, drawing.atoms, drawing.bonds);
       if (ringCenter) {
         const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
@@ -109,22 +117,36 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
         const sign = dot >= 0 ? 1 : -1;
         const inset = len * 0.14;
         ops.push(`${tx(ax)} ${ty(ay)} m ${tx(bx)} ${ty(by)} l S`);
-        ops.push(`${tx(ax + ox * sign + ux * inset)} ${ty(ay + oy * sign + uy * inset)} m ${tx(bx + ox * sign - ux * inset)} ${ty(by + oy * sign - uy * inset)} l S`);
+        if (isPartial) ops.push(`q [3.5 2.5] 0 d ${tx(ax + ox * sign + ux * inset)} ${ty(ay + oy * sign + uy * inset)} m ${tx(bx + ox * sign - ux * inset)} ${ty(by + oy * sign - uy * inset)} l S Q`);
+        else ops.push(`${tx(ax + ox * sign + ux * inset)} ${ty(ay + oy * sign + uy * inset)} m ${tx(bx + ox * sign - ux * inset)} ${ty(by + oy * sign - uy * inset)} l S`);
       } else {
         ops.push(`${tx(ax + ox * 0.55)} ${ty(ay + oy * 0.55)} m ${tx(bx + ox * 0.55)} ${ty(by + oy * 0.55)} l S`);
-        ops.push(`${tx(ax - ox * 0.55)} ${ty(ay - oy * 0.55)} m ${tx(bx - ox * 0.55)} ${ty(by - oy * 0.55)} l S`);
+        if (isPartial) ops.push(`q [3.5 2.5] 0 d ${tx(ax - ox * 0.55)} ${ty(ay - oy * 0.55)} m ${tx(bx - ox * 0.55)} ${ty(by - oy * 0.55)} l S Q`);
+        else ops.push(`${tx(ax - ox * 0.55)} ${ty(ay - oy * 0.55)} m ${tx(bx - ox * 0.55)} ${ty(by - oy * 0.55)} l S`);
       }
     } else if (bond.kind === 'triple') {
       ops.push(`${tx(ax)} ${ty(ay)} m ${tx(bx)} ${ty(by)} l S`);
       ops.push(`${tx(ax + ox)} ${ty(ay + oy)} m ${tx(bx + ox)} ${ty(by + oy)} l S`);
       ops.push(`${tx(ax - ox)} ${ty(ay - oy)} m ${tx(bx - ox)} ${ty(by - oy)} l S`);
-    } else if (bond.kind === 'dative') {
+    } else if (bond.kind === 'partial_2_5') {
       ops.push(`${tx(ax)} ${ty(ay)} m ${tx(bx)} ${ty(by)} l S`);
+      ops.push(`${tx(ax - ox)} ${ty(ay - oy)} m ${tx(bx - ox)} ${ty(by - oy)} l S`);
+      ops.push(`q [3.5 2.5] 0 d ${tx(ax + ox)} ${ty(ay + oy)} m ${tx(bx + ox)} ${ty(by + oy)} l S Q`);
+    } else if (bond.kind === 'quadruple') {
+      const qx = ox * 0.72, qy = oy * 0.72;
+      for (const m of [-1.5, -0.5, 0.5, 1.5]) {
+        ops.push(`${tx(ax + qx * m)} ${ty(ay + qy * m)} m ${tx(bx + qx * m)} ${ty(by + qy * m)} l S`);
+      }
+    } else if (bond.kind === 'dative' || bond.kind === 'dative_dashed') {
+      if (bond.kind === 'dative_dashed') ops.push(`q [3.5 2.5] 0 d ${tx(ax)} ${ty(ay)} m ${tx(bx)} ${ty(by)} l S Q`);
+      else ops.push(`${tx(ax)} ${ty(ay)} m ${tx(bx)} ${ty(by)} l S`);
       const hLen = 8, hW = 4.2;
       const hx = bx - ux * hLen, hy = by - uy * hLen;
       ops.push(`${tx(bx)} ${ty(by)} m ${tx(hx - uy * hW)} ${ty(hy + ux * hW)} l ${tx(hx + uy * hW)} ${ty(hy - ux * hW)} l h f`);
     } else if (bond.kind === 'hbond') {
-      ops.push(`q [2.5 2.5] 0 d ${tx(ax)} ${ty(ay)} m ${tx(bx)} ${ty(by)} l S Q`);
+      ops.push(`q [2.0 3.2] 0 d ${tx(ax)} ${ty(ay)} m ${tx(bx)} ${ty(by)} l S Q`);
+    } else if (bond.kind === 'partial_0_5') {
+      ops.push(`q [4.5 3.0] 0 d ${tx(ax)} ${ty(ay)} m ${tx(bx)} ${ty(by)} l S Q`);
     } else {
       ops.push(`${tx(ax)} ${ty(ay)} m ${tx(bx)} ${ty(by)} l S`);
     }
@@ -184,7 +206,16 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
     const dec = getDecoratorOffset(atom, drawing.bonds, atomMap, info?.text ?? '');
     if (atom.charge) {
       const chTxt = `${Math.abs(atom.charge) > 1 ? Math.abs(atom.charge) : ''}${atom.charge > 0 ? '+' : '-'}`;
-      pushFormattedText(chTxt, atom.x + dec.x, atom.y + dec.y, subFontSize, atom.color ?? strokeHex, 'center');
+      const isCircled = atom.chargeCircled !== undefined ? atom.chargeCircled : Boolean(style.circledCharges);
+      const chHex = atom.color ?? strokeHex;
+      if (isCircled) {
+        const cr = (Math.abs(atom.charge) > 1 ? 8.5 : 6.8) * scale;
+        const cxPt = (atom.x + dec.x - minX) * scale;
+        const cyPt = H - (atom.y + dec.y - minY) * scale;
+        const k = 0.5523 * cr;
+        ops.push(`q ${hexToRgbPdf(chHex)} RG 0.8 w ${(cxPt + cr).toFixed(2)} ${cyPt.toFixed(2)} m ${(cxPt + cr).toFixed(2)} ${(cyPt + k).toFixed(2)} ${(cxPt + k).toFixed(2)} ${(cyPt + cr).toFixed(2)} ${cxPt.toFixed(2)} ${(cyPt + cr).toFixed(2)} c ${(cxPt - k).toFixed(2)} ${(cyPt + cr).toFixed(2)} ${(cxPt - cr).toFixed(2)} ${(cyPt + k).toFixed(2)} ${(cxPt - cr).toFixed(2)} ${cyPt.toFixed(2)} c ${(cxPt - cr).toFixed(2)} ${(cyPt - k).toFixed(2)} ${(cxPt - k).toFixed(2)} ${(cyPt - cr).toFixed(2)} ${cxPt.toFixed(2)} ${(cyPt - cr).toFixed(2)} c ${(cxPt + k).toFixed(2)} ${(cyPt - cr).toFixed(2)} ${(cxPt + cr).toFixed(2)} ${(cyPt - k).toFixed(2)} ${(cxPt + cr).toFixed(2)} ${cyPt.toFixed(2)} c S Q`);
+      }
+      pushFormattedText(chTxt, atom.x + dec.x, atom.y + dec.y, subFontSize, chHex, 'center');
     }
     if (atom.excited) {
       pushFormattedText('*', atom.x + dec.x, atom.y + dec.y, fontSize * 0.9, '#e04f5f', 'center');
@@ -229,6 +260,52 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
       ops.push(`${tx(rx(half, 4))} ${ty(ry(half, 4))} m ${tx(rx(-half, 4))} ${ty(ry(-half, 4))} l ${tx(rx(-half + 8, 9))} ${ty(ry(-half + 8, 9))} l S`);
       if (note.topText) pushFormattedText(note.topText, rx(0, -16), ry(0, -16), fontSize * 0.82, nHex, 'center');
       if (note.bottomText) pushFormattedText(note.bottomText, rx(0, 18), ry(0, 18), fontSize * 0.82, nHex, 'center');
+    } else if (note.kind === 'equilibrium_fwd') {
+      const sh = half * 0.55;
+      if (note.flip) {
+        ops.push(`${tx(rx(-sh, -4))} ${ty(ry(-sh, -4))} m ${tx(rx(sh, -4))} ${ty(ry(sh, -4))} l ${tx(rx(sh - 7, -8.5))} ${ty(ry(sh - 7, -8.5))} l S`);
+        ops.push(`${tx(rx(half, 4))} ${ty(ry(half, 4))} m ${tx(rx(-half, 4))} ${ty(ry(-half, 4))} l ${tx(rx(-half + 8, 9))} ${ty(ry(-half + 8, 9))} l S`);
+      } else {
+        ops.push(`${tx(rx(-half, -4))} ${ty(ry(-half, -4))} m ${tx(rx(half, -4))} ${ty(ry(half, -4))} l ${tx(rx(half - 8, -9))} ${ty(ry(half - 8, -9))} l S`);
+        ops.push(`${tx(rx(sh, 4))} ${ty(ry(sh, 4))} m ${tx(rx(-sh, 4))} ${ty(ry(-sh, 4))} l ${tx(rx(-sh + 7, 8.5))} ${ty(ry(-sh + 7, 8.5))} l S`);
+      }
+      if (note.topText) pushFormattedText(note.topText, rx(0, -16), ry(0, -16), fontSize * 0.82, nHex, 'center');
+      if (note.bottomText) pushFormattedText(note.bottomText, rx(0, 18), ry(0, 18), fontSize * 0.82, nHex, 'center');
+    } else if (note.kind === 'resonance') {
+      ops.push(`${tx(rx(-half, 0))} ${ty(ry(-half, 0))} m ${tx(rx(half, 0))} ${ty(ry(half, 0))} l S`);
+      ops.push(`${tx(rx(half - 8, -5))} ${ty(ry(half - 8, -5))} m ${tx(rx(half, 0))} ${ty(ry(half, 0))} l ${tx(rx(half - 8, 5))} ${ty(ry(half - 8, 5))} l S`);
+      ops.push(`${tx(rx(-half + 8, -5))} ${ty(ry(-half + 8, -5))} m ${tx(rx(-half, 0))} ${ty(ry(-half, 0))} l ${tx(rx(-half + 8, 5))} ${ty(ry(-half + 8, 5))} l S`);
+    } else if (note.kind === 'no_reaction') {
+      ops.push(`${tx(rx(-half, 0))} ${ty(ry(-half, 0))} m ${tx(rx(half, 0))} ${ty(ry(half, 0))} l S`);
+      ops.push(`${tx(rx(half - 8, -5))} ${ty(ry(half - 8, -5))} m ${tx(rx(half, 0))} ${ty(ry(half, 0))} l ${tx(rx(half - 8, 5))} ${ty(ry(half - 8, 5))} l S`);
+      ops.push(`${tx(rx(-5, -6))} ${ty(ry(-5, -6))} m ${tx(rx(5, 6))} ${ty(ry(5, 6))} l S`);
+      ops.push(`${tx(rx(5, -6))} ${ty(ry(5, -6))} m ${tx(rx(-5, 6))} ${ty(ry(-5, 6))} l S`);
+    } else if (note.kind === 'dipole_arrow') {
+      ops.push(`${tx(rx(-half, 0))} ${ty(ry(-half, 0))} m ${tx(rx(half, 0))} ${ty(ry(half, 0))} l S`);
+      ops.push(`${tx(rx(half - 8, -5))} ${ty(ry(half - 8, -5))} m ${tx(rx(half, 0))} ${ty(ry(half, 0))} l ${tx(rx(half - 8, 5))} ${ty(ry(half - 8, 5))} l S`);
+      ops.push(`${tx(rx(-half + 10, -6))} ${ty(ry(-half + 10, -6))} m ${tx(rx(-half + 10, 6))} ${ty(ry(-half + 10, 6))} l S`);
+    } else if (note.kind === 'lone_pair_bar') {
+      const hw = Math.max(5, (note.size ?? 10) * 0.85);
+      ops.push(`q ${(Number(defaultWidth) * 1.4).toFixed(2)} w ${tx(rx(-hw, 0))} ${ty(ry(-hw, 0))} m ${tx(rx(hw, 0))} ${ty(ry(hw, 0))} l S Q`);
+    } else if (note.kind === 'aromatic_ring') {
+      const ar = Math.max(10, note.size ?? 26) * scale;
+      const cxPt = (note.x - minX) * scale;
+      const cyPt = H - (note.y - minY) * scale;
+      const k = 0.5523 * ar;
+      ops.push(`${(cxPt + ar).toFixed(2)} ${cyPt.toFixed(2)} m ${(cxPt + ar).toFixed(2)} ${(cyPt + k).toFixed(2)} ${(cxPt + k).toFixed(2)} ${(cyPt + ar).toFixed(2)} ${cxPt.toFixed(2)} ${(cyPt + ar).toFixed(2)} c ${(cxPt - k).toFixed(2)} ${(cyPt + ar).toFixed(2)} ${(cxPt - ar).toFixed(2)} ${(cyPt + k).toFixed(2)} ${(cxPt - ar).toFixed(2)} ${cyPt.toFixed(2)} c ${(cxPt - ar).toFixed(2)} ${(cyPt - k).toFixed(2)} ${(cxPt - k).toFixed(2)} ${(cyPt - ar).toFixed(2)} ${cxPt.toFixed(2)} ${(cyPt - ar).toFixed(2)} c ${(cxPt + k).toFixed(2)} ${(cyPt - ar).toFixed(2)} ${(cxPt + ar).toFixed(2)} ${(cyPt - k).toFixed(2)} ${(cxPt + ar).toFixed(2)} ${cyPt.toFixed(2)} c S`);
+    } else if (note.kind === 'charge_plus_circle' || note.kind === 'charge_minus_circle' || note.kind === 'radical_cation' || note.kind === 'radical_anion') {
+      const cr = Math.max(5.5, (note.size ?? 8) * 0.85) * scale;
+      const cxPt = (note.x - minX) * scale;
+      const cyPt = H - (note.y - minY) * scale;
+      const k = 0.5523 * cr;
+      ops.push(`q 0.85 w ${(cxPt + cr).toFixed(2)} ${cyPt.toFixed(2)} m ${(cxPt + cr).toFixed(2)} ${(cyPt + k).toFixed(2)} ${(cxPt + k).toFixed(2)} ${(cyPt + cr).toFixed(2)} ${cxPt.toFixed(2)} ${(cyPt + cr).toFixed(2)} c ${(cxPt - k).toFixed(2)} ${(cyPt + cr).toFixed(2)} ${(cxPt - cr).toFixed(2)} ${(cyPt + k).toFixed(2)} ${(cxPt - cr).toFixed(2)} ${cyPt.toFixed(2)} c ${(cxPt - cr).toFixed(2)} ${(cyPt - k).toFixed(2)} ${(cxPt - k).toFixed(2)} ${(cyPt - cr).toFixed(2)} ${cxPt.toFixed(2)} ${(cyPt - cr).toFixed(2)} c ${(cxPt + k).toFixed(2)} ${(cyPt - cr).toFixed(2)} ${(cxPt + cr).toFixed(2)} ${(cyPt - k).toFixed(2)} ${(cxPt + cr).toFixed(2)} ${cyPt.toFixed(2)} c S Q`);
+      const sym = (note.kind === 'charge_plus_circle' || note.kind === 'radical_cation') ? '+' : '-';
+      pushFormattedText(sym, note.x, note.y, subFontSize, nHex, 'center');
+    } else if (note.kind === 'charge_plus' || note.kind === 'charge_minus' || note.kind === 'partial_plus' || note.kind === 'partial_minus' || note.kind === 'excited_star' || note.kind === 'ts_dagger') {
+      const symMap: Record<string, string> = {
+        charge_plus: '+', charge_minus: '-', partial_plus: 'd+', partial_minus: 'd-', excited_star: '*', ts_dagger: '+',
+      };
+      pushFormattedText(symMap[note.kind] ?? '', note.x, note.y, Math.max(8, (note.size ?? 14) * scale), nHex, 'center');
     } else if (note.kind === 'retro') {
       ops.push(`${tx(rx(half, -3))} ${ty(ry(half, -3))} m ${tx(rx(-half + 6, -3))} ${ty(ry(-half + 6, -3))} l S`);
       ops.push(`${tx(rx(half, 3))} ${ty(ry(half, 3))} m ${tx(rx(-half + 6, 3))} ${ty(ry(-half + 6, 3))} l S`);

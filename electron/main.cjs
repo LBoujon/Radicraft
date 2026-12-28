@@ -168,21 +168,10 @@ function createWindow() {
     return { action: 'deny' };
   });
 
-  // Allow Ctrl+/Ctrl- UI zoom in desktop app (saved across sessions)
+  // Allow F11 fullscreen toggle; Ctrl+/Ctrl- are handled in the renderer for canvas zoom
   win.webContents.on('before-input-event', (event, input) => {
     if (input.key === 'F11' && input.type === 'keyDown') {
       win.setFullScreen(!win.isFullScreen());
-      event.preventDefault();
-      return;
-    }
-    if (!input.control && !input.meta) return;
-    if (input.key === '+' || input.key === '=') {
-      win.webContents.setZoomFactor(Math.min(2, +(win.webContents.getZoomFactor() + 0.1).toFixed(2)));
-      scheduleSave();
-      event.preventDefault();
-    } else if (input.key === '-') {
-      win.webContents.setZoomFactor(Math.max(0.7, +(win.webContents.getZoomFactor() - 0.1).toFixed(2)));
-      scheduleSave();
       event.preventDefault();
     }
   });

@@ -5,10 +5,23 @@ export const ORBITAL_TOOLS: Array<{
   id: NoteKind;
   short: string;
   title: string;
-  group: 'pares' | 'sp' | 'df';
+  group: 'pares' | 'sp' | 'df' | 'charges';
 }> = [
   { id: 'lone_pair', short: 'Par :', title: 'Par electrónico solitario (:)', group: 'pares' },
   { id: 'radical', short: 'Rad •', title: 'Electrón desapareado / Radical (•)', group: 'pares' },
+
+  { id: 'lone_pair_bar', short: 'Par —', title: 'Par solitario en barra (—)', group: 'charges' },
+  { id: 'radical_cation', short: '⊕•', title: 'Catión radical (⊕•)', group: 'charges' },
+  { id: 'radical_anion', short: '⊖•', title: 'Anión radical (⊖•)', group: 'charges' },
+  { id: 'ts_dagger', short: '‡', title: 'Estado de transición (‡)', group: 'charges' },
+  { id: 'aromatic_ring', short: '◯', title: 'Círculo de aromaticidad (benceno / Cp⁻)', group: 'charges' },
+  { id: 'charge_plus', short: '+', title: 'Carga positiva plana (+)', group: 'charges' },
+  { id: 'charge_minus', short: '−', title: 'Carga negativa plana (−)', group: 'charges' },
+  { id: 'charge_plus_circle', short: '⊕', title: 'Carga positiva en círculo (⊕)', group: 'charges' },
+  { id: 'charge_minus_circle', short: '⊖', title: 'Carga negativa en círculo (⊖)', group: 'charges' },
+  { id: 'partial_plus', short: 'δ+', title: 'Carga parcial positiva (δ+)', group: 'charges' },
+  { id: 'partial_minus', short: 'δ−', title: 'Carga parcial negativa (δ−)', group: 'charges' },
+  { id: 'excited_star', short: '*', title: 'Estado excitado (*)', group: 'charges' },
 
   { id: 'orbital_s', short: 's (+)', title: 'Orbital s (fase positiva / sombreado)', group: 'sp' },
   { id: 'orbital_s_empty', short: 's (−)', title: 'Orbital s (fase opuesta / vacío)', group: 'sp' },
@@ -29,6 +42,19 @@ export const ORBITAL_TOOLS: Array<{
 ];
 
 export const ORBITAL_KIND_SET = new Set<string>(ORBITAL_TOOLS.map((o) => o.id));
+
+export function getDefaultSymbolSize(kind: string, fallbackOrbitalSize = 28): number {
+  if (kind === 'lone_pair' || kind === 'lone_pair_bar') return 13;
+  if (kind === 'radical') return 5;
+  if (kind === 'radical_cation' || kind === 'radical_anion') return 12;
+  if (kind === 'charge_plus_circle' || kind === 'charge_minus_circle') return 11;
+  if (kind === 'charge_plus' || kind === 'charge_minus') return 19;
+  if (kind === 'partial_plus' || kind === 'partial_minus') return 17;
+  if (kind === 'excited_star') return 24;
+  if (kind === 'ts_dagger') return 21;
+  if (kind === 'aromatic_ring') return 26;
+  return fallbackOrbitalSize;
+}
 
 function lobePath(r: number, widthFactor = 0.56): string {
   const w = r * widthFactor;
@@ -63,10 +89,7 @@ export function renderOrbitalSvg(
             y={-lr * 0.58}
             textAnchor="middle"
             dominantBaseline="central"
-            fontSize={Math.max(8, lr * 0.34)}
-            fontWeight="700"
-            fill={strokeCol}
-            stroke="none"
+            style={{ fontSize: Math.max(8, lr * 0.34), fontWeight: 700, fill: strokeCol, stroke: 'none' }}
           >
             {sign}
           </text>
@@ -78,28 +101,158 @@ export function renderOrbitalSvg(
   switch (kind) {
     case 'lone_pair': {
       const sp = Math.max(3, size * 0.5);
+      const dotR = Math.max(1.8, size * 0.27);
       return (
         <>
-          <rect x={-sp - 6} y="-8" width={sp * 2 + 12} height="16" fill="transparent" stroke="none" />
-          <circle cx={-sp} cy="0" r="2.7" fill={strokeCol} stroke="none" />
-          <circle cx={sp} cy="0" r="2.7" fill={strokeCol} stroke="none" />
+          <rect x={-sp - dotR - 4} y={-dotR - 5} width={(sp + dotR + 4) * 2} height={(dotR + 5) * 2} fill="transparent" stroke="none" />
+          <circle cx={-sp} cy="0" r={dotR} fill={strokeCol} stroke="none" />
+          <circle cx={sp} cy="0" r={dotR} fill={strokeCol} stroke="none" />
+        </>
+      );
+    }
+    case 'lone_pair_bar': {
+      const hw = Math.max(5, size * 0.85);
+      const barW = Math.max(1.4, size * 0.24);
+      return (
+        <>
+          <rect x={-hw - 5} y={-barW - 5} width={hw * 2 + 10} height={(barW + 5) * 2} fill="transparent" stroke="none" />
+          <line x1={-hw} y1="0" x2={hw} y2="0" stroke={strokeCol} strokeWidth={barW} strokeLinecap="round" />
         </>
       );
     }
     case 'radical':
       return (
         <>
-          <circle r="10" fill="transparent" stroke="none" />
+          <circle r={Math.max(10, size + 6)} fill="transparent" stroke="none" />
           <circle cx="0" cy="0" r={Math.max(2.5, size)} fill={strokeCol} stroke="none" />
         </>
       );
+    case 'radical_cation': {
+      const cr = Math.max(5, size * 0.82);
+      const arm = cr * 0.55;
+      const lineW = Math.max(1, cr * 0.19);
+      const dotR = Math.max(1.8, cr * 0.32);
+      const cx = -cr * 0.35;
+      return (
+        <>
+          <circle r={cr + 8} fill="transparent" stroke="none" />
+          <circle cx={cx} cy="0" r={cr} fill={emptyFill} stroke={strokeCol} strokeWidth={lineW} />
+          <line x1={cx - arm} y1="0" x2={cx + arm} y2="0" stroke={strokeCol} strokeWidth={lineW} strokeLinecap="round" />
+          <line x1={cx} y1={-arm} x2={cx} y2={arm} stroke={strokeCol} strokeWidth={lineW} strokeLinecap="round" />
+          <circle cx={cx + cr + dotR * 1.4} cy={-cr * 0.4} r={dotR} fill={strokeCol} stroke="none" />
+        </>
+      );
+    }
+    case 'radical_anion': {
+      const cr = Math.max(5, size * 0.82);
+      const arm = cr * 0.55;
+      const lineW = Math.max(1, cr * 0.19);
+      const dotR = Math.max(1.8, cr * 0.32);
+      const cx = -cr * 0.35;
+      return (
+        <>
+          <circle r={cr + 8} fill="transparent" stroke="none" />
+          <circle cx={cx} cy="0" r={cr} fill={emptyFill} stroke={strokeCol} strokeWidth={lineW} />
+          <line x1={cx - arm} y1="0" x2={cx + arm} y2="0" stroke={strokeCol} strokeWidth={lineW} strokeLinecap="round" />
+          <circle cx={cx + cr + dotR * 1.4} cy={-cr * 0.4} r={dotR} fill={strokeCol} stroke="none" />
+        </>
+      );
+    }
+    case 'ts_dagger': {
+      const fs = Math.max(10, size * 1.15);
+      return (
+        <>
+          <circle r={fs * 0.7} fill="transparent" stroke="none" />
+          <text x="0" y="0" textAnchor="middle" dominantBaseline="central" style={{ fontSize: fs, fontWeight: 700, fill: strokeCol, stroke: 'none' }}>‡</text>
+        </>
+      );
+    }
+    case 'charge_plus': {
+      const fs = Math.max(9, size);
+      return (
+        <>
+          <circle r={fs * 0.75} fill="transparent" stroke="none" />
+          <text x="0" y="0" textAnchor="middle" dominantBaseline="central" style={{ fontSize: fs, fontWeight: 700, fill: strokeCol, stroke: 'none' }}>+</text>
+        </>
+      );
+    }
+    case 'charge_minus': {
+      const fs = Math.max(9, size);
+      return (
+        <>
+          <circle r={fs * 0.75} fill="transparent" stroke="none" />
+          <text x="0" y="0" textAnchor="middle" dominantBaseline="central" style={{ fontSize: fs, fontWeight: 700, fill: strokeCol, stroke: 'none' }}>−</text>
+        </>
+      );
+    }
+    case 'charge_plus_circle': {
+      const cr = Math.max(4.5, size * 0.85);
+      const arm = cr * 0.55;
+      const lineW = Math.max(1, cr * 0.19);
+      return (
+        <>
+          <circle r={cr + 5} fill="transparent" stroke="none" />
+          <circle cx="0" cy="0" r={cr} fill={emptyFill} stroke={strokeCol} strokeWidth={lineW} />
+          <line x1={-arm} y1="0" x2={arm} y2="0" stroke={strokeCol} strokeWidth={lineW} strokeLinecap="round" />
+          <line x1="0" y1={-arm} x2="0" y2={arm} stroke={strokeCol} strokeWidth={lineW} strokeLinecap="round" />
+        </>
+      );
+    }
+    case 'charge_minus_circle': {
+      const cr = Math.max(4.5, size * 0.85);
+      const arm = cr * 0.55;
+      const lineW = Math.max(1, cr * 0.19);
+      return (
+        <>
+          <circle r={cr + 5} fill="transparent" stroke="none" />
+          <circle cx="0" cy="0" r={cr} fill={emptyFill} stroke={strokeCol} strokeWidth={lineW} />
+          <line x1={-arm} y1="0" x2={arm} y2="0" stroke={strokeCol} strokeWidth={lineW} strokeLinecap="round" />
+        </>
+      );
+    }
+    case 'partial_plus': {
+      const fs = Math.max(9, size);
+      return (
+        <>
+          <circle r={fs * 0.8} fill="transparent" stroke="none" />
+          <text x="0" y="0" textAnchor="middle" dominantBaseline="central" style={{ fontSize: fs, fontWeight: 700, fill: strokeCol, stroke: 'none' }}>δ+</text>
+        </>
+      );
+    }
+    case 'partial_minus': {
+      const fs = Math.max(9, size);
+      return (
+        <>
+          <circle r={fs * 0.8} fill="transparent" stroke="none" />
+          <text x="0" y="0" textAnchor="middle" dominantBaseline="central" style={{ fontSize: fs, fontWeight: 700, fill: strokeCol, stroke: 'none' }}>δ−</text>
+        </>
+      );
+    }
+    case 'excited_star': {
+      const fs = Math.max(10, size);
+      return (
+        <>
+          <circle r={fs * 0.65} fill="transparent" stroke="none" />
+          <text x="0" y="0" textAnchor="middle" dominantBaseline="central" style={{ fontSize: fs, fontWeight: 800, fill: strokeCol, stroke: 'none' }}>*</text>
+        </>
+      );
+    }
+    case 'aromatic_ring': {
+      const ar = Math.max(10, size);
+      return (
+        <>
+          <circle cx="0" cy="0" r={ar} fill="none" stroke="transparent" strokeWidth="10" />
+          <circle cx="0" cy="0" r={ar} fill="none" stroke={strokeCol} strokeWidth="1.6" />
+        </>
+      );
+    }
 
     case 'orbital_s': {
       const sr = r * 0.65;
       return (
         <>
           <circle cx="0" cy="0" r={sr} fill={shadedFill} fillOpacity="0.26" stroke={strokeCol} strokeWidth={sw} />
-          {showSigns && <text x="0" y="0" textAnchor="middle" dominantBaseline="central" fontSize={Math.max(9, sr * 0.65)} fontWeight="700" fill={strokeCol} stroke="none">+</text>}
+          {showSigns && <text x="0" y="0" textAnchor="middle" dominantBaseline="central" style={{ fontSize: Math.max(9, sr * 0.65), fontWeight: 700, fill: strokeCol, stroke: 'none' }}>+</text>}
         </>
       );
     }
@@ -108,7 +261,7 @@ export function renderOrbitalSvg(
       return (
         <>
           <circle cx="0" cy="0" r={sr} fill={emptyFill} fillOpacity="0.82" stroke={strokeCol} strokeWidth={sw} />
-          {showSigns && <text x="0" y="0" textAnchor="middle" dominantBaseline="central" fontSize={Math.max(9, sr * 0.65)} fontWeight="700" fill={strokeCol} stroke="none">−</text>}
+          {showSigns && <text x="0" y="0" textAnchor="middle" dominantBaseline="central" style={{ fontSize: Math.max(9, sr * 0.65), fontWeight: 700, fill: strokeCol, stroke: 'none' }}>−</text>}
         </>
       );
     }
@@ -166,8 +319,8 @@ export function renderOrbitalSvg(
           <ellipse cx="0" cy={gap + h * 0.7} rx={w} ry={h} fill={emptyFill} fillOpacity="0.82" stroke={strokeCol} strokeWidth={sw} />
           {showSigns && (
             <>
-              <text x="0" y={-gap - h * 0.7} textAnchor="middle" dominantBaseline="central" fontSize={Math.max(8, h * 0.9)} fontWeight="700" fill={strokeCol} stroke="none">+</text>
-              <text x="0" y={gap + h * 0.7} textAnchor="middle" dominantBaseline="central" fontSize={Math.max(8, h * 0.9)} fontWeight="700" fill={strokeCol} stroke="none">−</text>
+              <text x="0" y={-gap - h * 0.7} textAnchor="middle" dominantBaseline="central" style={{ fontSize: Math.max(8, h * 0.9), fontWeight: 700, fill: strokeCol, stroke: 'none' }}>+</text>
+              <text x="0" y={gap + h * 0.7} textAnchor="middle" dominantBaseline="central" style={{ fontSize: Math.max(8, h * 0.9), fontWeight: 700, fill: strokeCol, stroke: 'none' }}>−</text>
             </>
           )}
         </>
@@ -180,7 +333,7 @@ export function renderOrbitalSvg(
           {renderLobe(0, true, 1.05, 0, '+')}
           {renderLobe(180, true, 1.05, 1, '+')}
           <ellipse cx="0" cy="0" rx={r * 0.58} ry={r * 0.2} fill={emptyFill} fillOpacity="0.92" stroke={strokeCol} strokeWidth={sw} />
-          {showSigns && <text x={r * 0.74} y="0" textAnchor="middle" dominantBaseline="central" fontSize={Math.max(8, r * 0.3)} fontWeight="700" fill={strokeCol} stroke="none">−</text>}
+          {showSigns && <text x={r * 0.74} y="0" textAnchor="middle" dominantBaseline="central" style={{ fontSize: Math.max(8, r * 0.3), fontWeight: 700, fill: strokeCol, stroke: 'none' }}>−</text>}
         </>
       );
 

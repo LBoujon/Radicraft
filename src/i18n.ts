@@ -12,6 +12,7 @@ const DICT = {
     // Leftbar sections
     secSelect: 'SELECCIÓN',
     secBonds: 'ENLACES',
+    secCharges: 'CARGAS Y SÍMBOLOS',
     secRings: 'ANILLOS Y CADENAS',
     secTools: 'TEXTO Y ECUACIONES',
     secAtoms: 'ÁTOMOS',
@@ -19,7 +20,7 @@ const DICT = {
     secExcited: 'ESTADOS EXCITADOS',
     secStereo: 'ESTEREOQUÍMICA',
     secOrbitals: 'ORBITALES Y PARES',
-    moreBonds: '+ Cuña / dativo (→) / H-bond (⋯)',
+    moreBonds: '+ Más enlaces (1.5 / 2.5 / TS / cuña…)',
     lessBonds: '− Menos enlaces',
     moreGroups: '+ Más grupos funcionales',
     lessGroups: '− Menos grupos',
@@ -101,6 +102,7 @@ const DICT = {
     // Leftbar sections
     secSelect: 'SELECTION',
     secBonds: 'BONDS',
+    secCharges: 'CHARGES & SYMBOLS',
     secRings: 'RINGS & CHAINS',
     secTools: 'TEXT & EQUATIONS',
     secAtoms: 'ATOMS',
@@ -108,7 +110,7 @@ const DICT = {
     secExcited: 'EXCITED STATES',
     secStereo: 'STEREOCHEMISTRY',
     secOrbitals: 'ORBITALS & PAIRS',
-    moreBonds: '+ Wedge / dative (→) / H-bond (⋯)',
+    moreBonds: '+ More bonds (1.5 / 2.5 / TS / wedge…)',
     lessBonds: '− Fewer bonds',
     moreGroups: '+ More functional groups',
     lessGroups: '− Fewer groups',
@@ -353,6 +355,7 @@ export function trRingName(lang: AppLang, name: string): string {
 const PRESET_EN: Record<string, string> = {
   'Presentación / Diapositivas': 'Presentation / Slides',
   'Presentación Oscura': 'Dark Presentation',
+  'Compacto': 'Compact',
   'Libro de texto clásico': 'Classic Textbook',
 };
 
