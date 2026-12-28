@@ -22,17 +22,19 @@ export type CustomThemes = {
 
 const DARK_THEME_PRESETS: Array<{ nameEs: string; nameEn: string; palette: ThemePalette }> = [
   { nameEs: 'Radicraft Índigo', nameEn: 'Radicraft Indigo', palette: {} },
-  { nameEs: 'Negro OLED', nameEn: 'OLED Black', palette: { side: '#0b0d12', soft: '#141720', ink: '#f1f5f9', line: '#232836', accent: '#818cf8' } },
+  { nameEs: 'Obsidian OLED', nameEn: 'Obsidian OLED', palette: { side: '#0b0d12', soft: '#141720', ink: '#f1f5f9', line: '#232836', accent: '#7c3aed' } },
   { nameEs: 'Nord Ártico', nameEn: 'Arctic Nord', palette: { side: '#2e3440', soft: '#3b4252', ink: '#eceff4', line: '#4c566a', accent: '#88c0d0' } },
   { nameEs: 'Esmeralda Lab', nameEn: 'Emerald Lab', palette: { side: '#111917', soft: '#1a2623', ink: '#ecfdf5', line: '#293c36', accent: '#34d399' } },
   { nameEs: 'Ámbar Radical', nameEn: 'Radical Amber', palette: { side: '#1a1512', soft: '#261f1a', ink: '#fef3c7', line: '#3b3028', accent: '#f59e0b' } },
+  { nameEs: 'Coral Abisal', nameEn: 'Abyssal Coral', palette: { side: '#161215', soft: '#211b20', ink: '#fdf2f8', line: '#382c34', accent: '#fb7185' } },
 ];
 
 const LIGHT_THEME_PRESETS: Array<{ nameEs: string; nameEn: string; palette: ThemePalette }> = [
   { nameEs: 'Radicraft Claro', nameEn: 'Radicraft Light', palette: {} },
   { nameEs: 'Obsidian Claro', nameEn: 'Obsidian Light', palette: { side: '#f6f6f9', soft: '#ededf4', ink: '#222226', line: '#e0e0e8', accent: '#7c3aed' } },
-  { nameEs: 'Papel Cálido', nameEn: 'Warm Paper', palette: { side: '#fbf9f5', soft: '#f3efe6', ink: '#292524', line: '#e4ddd0', accent: '#c2410c' } },
+  { nameEs: 'Grafito Editorial', nameEn: 'Editorial Graphite', palette: { side: '#fafafa', soft: '#f1f1f4', ink: '#18181b', line: '#e4e4e7', accent: '#52525b' } },
   { nameEs: 'Menta Lab', nameEn: 'Mint Lab', palette: { side: '#ffffff', soft: '#f0f7f4', ink: '#162c25', line: '#d4e6de', accent: '#0d9488' } },
+  { nameEs: 'Papel Cálido', nameEn: 'Warm Paper', palette: { side: '#fbf9f5', soft: '#f3efe6', ink: '#292524', line: '#e4ddd0', accent: '#c2410c' } },
   { nameEs: 'Fresa Pastel', nameEn: 'Strawberry Pastel', palette: { side: '#fff7f9', soft: '#fdecef', ink: '#3a1c26', line: '#f3cfd9', accent: '#e14d7b' } },
 ];
 
@@ -258,19 +260,16 @@ export function SettingsModal(props: Props) {
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="dialog settings-dialog" onClick={(e) => e.stopPropagation()}>
-        <div className="dialog-head">
-          <div>
-            <span className="eyebrow">{tr(lang, 'settingsEyebrow')}</span>
-            <h2>{tr(lang, 'settingsTitle')}</h2>
-          </div>
-          <button onClick={onClose} title="Esc">×</button>
+      <div className="dialog settings-dialog eb-settings" onClick={(e) => e.stopPropagation()}>
+        <div className="eb-settings-header">
+          <h2>{tr(lang, 'settingsTitle')}</h2>
+          <button type="button" className="icon-btn" onClick={onClose} title="Esc">×</button>
         </div>
 
-        <div className="settings-tabs">
+        <div className="eb-settings-tabs">
           <button type="button" className={tab === 'appearance' ? 'active' : ''} onClick={() => setTab('appearance')}>{tr(lang, 'tabAppearance')}</button>
           <button type="button" className={tab === 'canvas' ? 'active' : ''} onClick={() => setTab('canvas')}>{tr(lang, 'tabCanvas')}</button>
-          <button type="button" className={tab === 'shortcuts' ? 'active' : ''} onClick={() => setTab('shortcuts')}>{bi(lang, '⌨ Atajos', '⌨ Shortcuts')}</button>
+          <button type="button" className={tab === 'shortcuts' ? 'active' : ''} onClick={() => setTab('shortcuts')}>{bi(lang, 'Atajos', 'Shortcuts')}</button>
           <button type="button" className={tab === 'window' ? 'active' : ''} onClick={() => setTab('window')}>{tr(lang, 'tabWindow')}</button>
           <button type="button" className={tab === 'workflow' ? 'active' : ''} onClick={() => setTab('workflow')}>{tr(lang, 'tabWorkflow')}</button>
         </div>
@@ -279,21 +278,20 @@ export function SettingsModal(props: Props) {
           {tab === 'appearance' && (
             <div className="settings-grid">
               <div className="settings-card">
-                <div className="settings-card-title">{tr(lang, 'languageTitle')}</div>
-                <p className="settings-hint">{tr(lang, 'languageHint')}</p>
-                <div className="settings-seg" style={{ gridTemplateColumns: '1fr 1fr' }}>
-                  <button type="button" className={lang === 'es' ? 'active' : ''} onClick={() => onChangeLang('es')}>🇪🇸 Español</button>
-                  <button type="button" className={lang === 'en' ? 'active' : ''} onClick={() => onChangeLang('en')}>🇬🇧 English</button>
+                <div className="eb-kv-row">
+                  <span className="settings-card-title">{tr(lang, 'languageTitle')}</span>
+                  <div className="eb-seg-group">
+                    <button type="button" className={lang === 'es' ? 'active' : ''} onClick={() => onChangeLang('es')}>Español</button>
+                    <button type="button" className={lang === 'en' ? 'active' : ''} onClick={() => onChangeLang('en')}>English</button>
+                  </div>
                 </div>
-              </div>
-
-              <div className="settings-card">
-                <div className="settings-card-title">{tr(lang, 'themeTitle')}</div>
-                <p className="settings-hint">{tr(lang, 'themeHint')}</p>
-                <div className="settings-seg">
-                  <button type="button" className={themeMode === 'dark' ? 'active' : ''} onClick={() => onChangeThemeMode('dark')}>{tr(lang, 'themeDark')}</button>
-                  <button type="button" className={themeMode === 'light' ? 'active' : ''} onClick={() => onChangeThemeMode('light')}>{tr(lang, 'themeLight')}</button>
-                  <button type="button" className={themeMode === 'system' ? 'active' : ''} onClick={() => onChangeThemeMode('system')}>{tr(lang, 'themeSystem')}</button>
+                <div className="eb-kv-row">
+                  <span className="settings-card-title">{tr(lang, 'themeTitle')}</span>
+                  <div className="eb-seg-group">
+                    <button type="button" className={themeMode === 'dark' ? 'active' : ''} onClick={() => onChangeThemeMode('dark')}>{tr(lang, 'themeDark')}</button>
+                    <button type="button" className={themeMode === 'light' ? 'active' : ''} onClick={() => onChangeThemeMode('light')}>{tr(lang, 'themeLight')}</button>
+                    <button type="button" className={themeMode === 'system' ? 'active' : ''} onClick={() => onChangeThemeMode('system')}>{tr(lang, 'themeSystem')}</button>
+                  </div>
                 </div>
               </div>
 
@@ -303,6 +301,10 @@ export function SettingsModal(props: Props) {
                 const defs = isDarkActive ? DARK_DEFAULTS : LIGHT_DEFAULTS;
                 const presets = isDarkActive ? DARK_THEME_PRESETS : LIGHT_THEME_PRESETS;
                 const hasCustom = Object.values(activePal).some(Boolean);
+                const isPresetActive = (p: ThemePalette) =>
+                  Object.keys(p).length === 0
+                    ? !hasCustom
+                    : (Object.keys(p) as Array<keyof ThemePalette>).every((k) => activePal[k] === p[k]);
                 const updateToken = (k: keyof ThemePalette, val: string) => {
                   onChangeCustomThemes({
                     ...customThemes,
@@ -310,19 +312,17 @@ export function SettingsModal(props: Props) {
                   });
                 };
                 const tokenFields: Array<{ key: keyof ThemePalette; label: string }> = [
-                  { key: 'accent', label: lang === 'en' ? 'Accent color' : 'Color de acento' },
-                  { key: 'side', label: lang === 'en' ? 'Panels & bars' : 'Fondos y paneles' },
-                  { key: 'soft', label: lang === 'en' ? 'Cards & controls' : 'Tarjetas y controles' },
-                  { key: 'ink', label: lang === 'en' ? 'Primary text' : 'Texto principal' },
-                  { key: 'line', label: lang === 'en' ? 'Borders' : 'Bordes y divisores' },
+                  { key: 'accent', label: bi(lang, 'Color de acento', 'Accent color') },
+                  { key: 'side', label: bi(lang, 'Fondos y paneles', 'Panels & bars') },
+                  { key: 'soft', label: bi(lang, 'Tarjetas y controles', 'Cards & controls') },
+                  { key: 'ink', label: bi(lang, 'Texto principal', 'Primary text') },
+                  { key: 'line', label: bi(lang, 'Bordes y divisores', 'Borders') },
                 ];
                 return (
                   <div className="settings-card">
                     <div className="settings-row-between">
                       <span className="settings-card-title">
-                        {lang === 'en'
-                          ? `Customize ${isDarkActive ? 'Dark' : 'Light'} theme colors`
-                          : `Personalizar colores del tema ${isDarkActive ? 'Oscuro' : 'Claro'}`}
+                        {bi(lang, `Paleta del tema ${isDarkActive ? 'Oscuro' : 'Claro'}`, `${isDarkActive ? 'Dark' : 'Light'} theme palette`)}
                       </span>
                       {hasCustom && (
                         <button
@@ -330,21 +330,30 @@ export function SettingsModal(props: Props) {
                           className="theme-reset-link"
                           onClick={() => onChangeCustomThemes({ ...customThemes, [activeKey]: {} })}
                         >
-                          {lang === 'en' ? 'Reset defaults' : 'Restaurar predeterminados'}
+                          {bi(lang, 'Restaurar', 'Reset')}
                         </button>
                       )}
                     </div>
-                    <div className="gp-chips" style={{ marginTop: 2 }}>
-                      {presets.map((pr) => (
-                        <button
-                          key={pr.nameEs}
-                          type="button"
-                          className={JSON.stringify(activePal) === JSON.stringify(pr.palette) ? 'active' : ''}
-                          onClick={() => onChangeCustomThemes({ ...customThemes, [activeKey]: { ...pr.palette } })}
-                        >
-                          {bi(lang, pr.nameEs, pr.nameEn)}
-                        </button>
-                      ))}
+                    <div className="eb-theme-grid">
+                      {presets.map((pr) => {
+                        const side = pr.palette.side ?? defs.side;
+                        const accent = pr.palette.accent ?? defs.accent;
+                        const line = pr.palette.line ?? defs.line;
+                        return (
+                          <button
+                            key={pr.nameEs}
+                            type="button"
+                            className={`eb-theme-card ${isPresetActive(pr.palette) ? 'active' : ''}`}
+                            onClick={() => onChangeCustomThemes({ ...customThemes, [activeKey]: { ...pr.palette } })}
+                          >
+                            <span className="eb-theme-preview" aria-hidden="true">
+                              <span className="eb-dot-base" style={{ background: side, borderColor: line }} />
+                              <span className="eb-dot-accent" style={{ background: accent, borderColor: side }} />
+                            </span>
+                            <span>{bi(lang, pr.nameEs, pr.nameEn)}</span>
+                          </button>
+                        );
+                      })}
                     </div>
                     <div className="theme-token-grid">
                       {tokenFields.map(({ key, label }) => {
@@ -599,7 +608,7 @@ export function SettingsModal(props: Props) {
               <div className="settings-card">
                 <label className="settings-toggle-row">
                   <div>
-                    <strong>{bi(lang, '🔒 Modo 100% sin conexión (Privacidad / Confidencialidad)', '🔒 100% Offline mode (Privacy / Confidentiality)')}</strong>
+                    <strong>{bi(lang, 'Modo avión / privado (sin conexión)', 'Airplane / private mode (offline)')}</strong>
                     <span>{bi(lang, 'Bloquea por completo cualquier petición de red saliente (PubChem, OPSIN, NCI Cactus y búsqueda IUPAC). Ninguna estructura sale jamás de tu equipo.', 'Strictly blocks all outgoing network requests (PubChem, OPSIN, NCI Cactus, and IUPAC lookups). No chemical structure ever leaves your machine.')}</span>
                   </div>
                   <input type="checkbox" checked={offlineMode} onChange={(e) => onChangeOfflineMode(e.target.checked)} />
@@ -642,9 +651,14 @@ export function SettingsModal(props: Props) {
           )}
         </div>
 
-        <div className="dialog-actions">
-          <span className="settings-footer-note">{tr(lang, 'quickShortcut')} <kbd>Ctrl+,</kbd></span>
-          <button type="button" className="primary-btn" onClick={onClose}>{tr(lang, 'done')}</button>
+        <div className="eb-settings-footer">
+          <button type="button" className="outline-btn" onClick={onResetDefaults}>
+            {bi(lang, 'Restablecer', 'Reset defaults')}
+          </button>
+          <span className="settings-footer-note" />
+          <button type="button" className="primary-btn" onClick={onClose}>
+            {bi(lang, 'Cerrar', 'Close')}
+          </button>
         </div>
       </div>
     </div>

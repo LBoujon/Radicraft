@@ -28,12 +28,23 @@ type Props = {
   onCopy: (content: string) => void;
 };
 
+const CC_PREFS_KEY = 'radicraft-compchem-prefs-v1';
+
+function loadCompChemPrefs() {
+  try {
+    const raw = localStorage.getItem(CC_PREFS_KEY);
+    if (raw) return JSON.parse(raw) as Partial<{ engine: Engine; functional: string; basis: string; nprocs: number; memGb: number }>;
+  } catch { /* ignore */ }
+  return {};
+}
+
 export function CompChemModal({ lang = 'es', atoms, defaultCharge, title, onClose, onDownload, onCopy }: Props) {
-  const [engine, setEngine] = useState<Engine>('gaussian');
+  const savedPrefs = useMemo(loadCompChemPrefs, []);
+  const [engine, setEngine] = useState<Engine>(savedPrefs.engine ?? 'gaussian');
   const [jobType, setJobType] = useState<JobType>('tddft');
-  const [functional, setFunctional] = useState('CAM-B3LYP');
+  const [functional, setFunctional] = useState(savedPrefs.functional ?? 'CAM-B3LYP');
   const [engineNotice, setEngineNotice] = useState<string | null>(null);
-  const [basis, setBasis] = useState('def2-TZVP');
+  const [basis, setBasis] = useState(savedPrefs.basis ?? 'def2-TZVP');
   const [dispersion, setDispersion] = useState(true);
   const [counterpoise, setCounterpoise] = useState(false);
   const [solventModel, setSolventModel] = useState<SolventModel>('smd');
@@ -46,9 +57,21 @@ export function CompChemModal({ lang = 'es', atoms, defaultCharge, title, onClos
   const [wantSoc, setWantSoc] = useState(false);
   const [charge, setCharge] = useState(defaultCharge);
   const [mult, setMult] = useState(() => calcDefaultMultiplicity(atoms, defaultCharge));
-  const [nprocs, setNprocs] = useState(8);
-  const [memGb, setMemGb] = useState(16);
+  const [nprocs, setNprocs] = useState(savedPrefs.nprocs ?? 8);
+  const [memGb, setMemGb] = useState(savedPrefs.memGb ?? 16);
+  const [extraKeywords, setExtraKeywords] = useState('');
   const [customText, setCustomText] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CC_PREFS_KEY, JSON.stringify({ engine, functional, basis, nprocs, memGb }));
+    } catch { /* ignore */ }
+  }, [engine, functional, basis, nprocs, memGb]);
+
+  useEffect(() => {
+    setCharge(defaultCharge);
+    setMult(calcDefaultMultiplicity(atoms, defaultCharge));
+  }, [atoms, defaultCharge]);
 
   const safeTitle = (title || 'molecula').replace(/[^a-zA-Z0-9_-]/g, '_');
   const isTd = jobType === 'tddft' || jobType === 'opt_s1';
@@ -113,11 +136,11 @@ export function CompChemModal({ lang = 'es', atoms, defaultCharge, title, onClos
   const built = useMemo(() => buildCompChemInput({
     engine, jobType, functional, basis, dispersion, counterpoise,
     solventModel, solventIdx, nstates, root, spinStates, useTda, wantNto, wantSoc,
-    charge, mult, nprocs, memGb, title, atoms, fragmentStates,
+    charge, mult, nprocs, memGb, title, atoms, fragmentStates, extraKeywords,
   }), [
     engine, jobType, functional, basis, dispersion, counterpoise,
     solventModel, solventIdx, nstates, root, spinStates, useTda, wantNto, wantSoc,
-    charge, mult, nprocs, memGb, title, atoms, fragmentStates,
+    charge, mult, nprocs, memGb, title, atoms, fragmentStates, extraKeywords,
   ]);
 
   const textValue = customText ?? built.input;
@@ -152,6 +175,7 @@ export function CompChemModal({ lang = 'es', atoms, defaultCharge, title, onClos
             <select value={jobType} onChange={(e) => { setJobType(e.target.value as JobType); setCustomText(null); }}>
               <option value="opt_freq">{bi(lang, 'Optimización + Frecuencias (S₀)', 'Optimization + Frequencies (S₀)')}</option>
               <option value="opt">{bi(lang, 'Solo Optimización (S₀)', 'Optimization only (S₀)')}</option>
+              <option value="opt_ts">{bi(lang, 'Estado de transición (TS‡ + Freq)', 'Transition State (TS‡ + Freq)')}</option>
               <option value="sp">{bi(lang, 'Single Point (Energía)', 'Single Point (Energy)')}</option>
               <option value="tddft">{bi(lang, 'TD-DFT (Absorción / Estados excitados)', 'TD-DFT (Absorption / Excited states)')}</option>
               <option value="opt_s1">{bi(lang, 'Optimización estado excitado (S₁ / Emisión)', 'Excited-state Optimization (S₁ / Emission)')}</option>
@@ -241,6 +265,18 @@ export function CompChemModal({ lang = 'es', atoms, defaultCharge, title, onClos
               {bi(lang, `Counterpoise BSSE${detectedFragCount >= 2 ? ` (${detectedFragCount} frag.)` : ''}`, `Counterpoise BSSE${detectedFragCount >= 2 ? ` (${detectedFragCount} frags)` : ''}`)}
             </label>
           </div>
+
+          <label style={{ gridColumn: '1 / -1' }}>
+            {bi(lang, 'Keywords adicionales (opcional)', 'Extra keywords (optional)')}
+            <input
+              type="text"
+              className="text-input"
+              style={{ height: 32, padding: '0 9px' }}
+              value={extraKeywords}
+              placeholder={engine === 'gaussian' ? 'TightOpt Int=UltraFine IRC=(CalcFC)' : 'TightOpt VeryTightSCF DefGrid3'}
+              onChange={(e) => { setExtraKeywords(e.target.value); setCustomText(null); }}
+            />
+          </label>
         </div>
 
         {counterpoise && (
@@ -281,7 +317,7 @@ export function CompChemModal({ lang = 'es', atoms, defaultCharge, title, onClos
             <div className="cc-grid">
               <label>
                 {bi(lang, 'Nº estados (nstates/nroots)', '# of states (nstates/nroots)')}
-                <input type="number" min={1} max={50} value={nstates} onChange={(e) => { setNstates(Math.max(1, Number(e.target.value) || 10)); setCustomText(null); }} />
+                <input type="number" min={1} max={50} value={nstates} onChange={(e) => { const nextN = Math.max(1, Number(e.target.value) || 10); setNstates(nextN); setRoot((r) => Math.min(r, nextN)); setCustomText(null); }} />
               </label>
               <label>
                 {bi(lang, 'Estado objetivo (root)', 'Target state (root)')}
@@ -310,6 +346,13 @@ export function CompChemModal({ lang = 'es', atoms, defaultCharge, title, onClos
                 </label>
               )}
             </div>
+          </div>
+        )}
+
+        {built.warnings.length > 0 && (
+          <div className="struct-warn-box" style={{ marginBottom: 10 }}>
+            <strong>{bi(lang, 'Avisos de validación del input', 'Input validation warnings')}</strong>
+            {built.warnings.map((w, i) => <span key={i}>• {w}</span>)}
           </div>
         )}
 

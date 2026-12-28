@@ -143,7 +143,58 @@ describe('CompChem Input Builder (Gaussian 16 & ORCA 5/6)', () => {
       solventModel: 'smd',
       solventIdx: 3, // DCM -> CH2Cl2
     })).input;
-    assert.match(oWb, /!\s+wB97X-D3 def2-TZVP RIJCOSX def2\/J CPCM\(CH2Cl2\)/);
-    assert.match(oWb, /SMDsolvent "CH2Cl2"/);
+    assert.match(oWb, /!\s+wB97X-D3 def2-TZVP RIJCOSX def2\/J CPCM TightSCF/);
+    assert.match(oWb, /SMDsolvent "Dichloromethane"/);
+  });
+
+  it('generates transition state (opt_ts) inputs and appends extraKeywords cleanly', () => {
+    const gTs = buildCompChemInput(makeOpts({
+      engine: 'gaussian',
+      jobType: 'opt_ts',
+      extraKeywords: 'Int=UltraFine\nNoSymm',
+    }));
+    assert.match(gTs.input, /Opt=\(TS,CalcFC,NoEigenTest\) Freq Int=UltraFine NoSymm/);
+    assert.equal(gTs.warnings.length, 0);
+
+    const oTs = buildCompChemInput(makeOpts({
+      engine: 'orca',
+      jobType: 'opt_ts',
+      extraKeywords: 'DefGrid3',
+    }));
+    assert.match(oTs.input, /OptTS Freq TightSCF DefGrid3/);
+    assert.match(oTs.input, /%geom\n  Calc_Hess true\nend/);
+    assert.equal(oTs.warnings.length, 0);
+  });
+
+  it('emits irootmult triplet for ORCA excited-state triplet optimization and clamps root <= nstates', () => {
+    const oTrip = buildCompChemInput(makeOpts({
+      engine: 'orca',
+      jobType: 'opt_s1',
+      spinStates: 'triplets',
+      nstates: 5,
+      root: 9,
+    }));
+    assert.match(oTrip.input, /nroots 5/);
+    assert.match(oTrip.input, /iroot 5/);
+    assert.match(oTrip.input, /irootmult triplet/);
+  });
+
+  it('warns on invalid spin parity, heavy atoms with Pople basis, and incompatible method/job combinations', () => {
+    const badParity = buildCompChemInput(makeOpts({ charge: 0, mult: 2 }));
+    assert.ok(badParity.warnings.some((w) => /parity/i.test(w)));
+
+    const heavyPople = buildCompChemInput(makeOpts({
+      atoms: [{ element: 'Pd', x: 0, y: 0, z: 0 }, { element: 'Cl', x: 2.3, y: 0, z: 0 }, { element: 'Cl', x: -2.3, y: 0, z: 0 }],
+      basis: '6-31G(d,p)',
+      charge: 0,
+      mult: 1,
+    }));
+    assert.ok(heavyPople.warnings.some((w) => /Z > 36/i.test(w)));
+
+    const dlpnoOpt = buildCompChemInput(makeOpts({ engine: 'orca', functional: 'DLPNO-CCSD(T)', jobType: 'opt_freq' }));
+    assert.ok(dlpnoOpt.warnings.some((w) => /single-point/i.test(w)));
+
+    const mp2Td = buildCompChemInput(makeOpts({ engine: 'gaussian', functional: 'MP2', jobType: 'tddft' }));
+    assert.ok(mp2Td.warnings.some((w) => /TD-DFT/i.test(w)));
   });
 });

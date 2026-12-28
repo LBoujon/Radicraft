@@ -29,7 +29,7 @@ export function CompChemResultsModal({
     hasUv ? 'uv' : hasIr ? 'ir' : hasNmr ? 'nmr' : 'summary',
   );
   const [irFwhm, setIrFwhm] = useState(28);
-  const [uvFwhmNm, setUvFwhmNm] = useState(22);
+  const [uvFwhmEv, setUvFwhmEv] = useState(0.30);
 
   // NMR state (1H vs 13C + adjustable TMS isotropic reference)
   const has1H = analysis.nmrShieldings.some((s) => s.element === 'H');
@@ -79,16 +79,17 @@ export function CompChemResultsModal({
     const minNm = Math.max(120, Math.floor(((nms.length ? Math.min(...nms) : 200) - 60) / 50) * 50);
     const maxNm = Math.min(1100, Math.ceil(((nms.length ? Math.max(...nms) : 500) + 80) / 50) * 50);
     const span = Math.max(100, maxNm - minNm);
-    const sigma = Math.max(4, uvFwhmNm / 2.355);
+    const sigmaEv = Math.max(0.04, uvFwhmEv / 2.355);
     const samples = 320;
     const pts: Array<{ nm: number; val: number }> = [];
     let maxVal = 1e-6;
     for (let i = 0; i <= samples; i += 1) {
       const nm = minNm + (i / samples) * span;
+      const ePoint = 1239.84193 / nm;
       let sum = 0;
       for (const s of analysis.tddftStates) {
-        const diff = nm - s.nm;
-        sum += s.osc * Math.exp(-(diff * diff) / (2 * sigma * sigma));
+        const diffEv = ePoint - s.energyEv;
+        sum += s.osc * Math.exp(-(diffEv * diffEv) / (2 * sigmaEv * sigmaEv));
       }
       if (sum > maxVal) maxVal = sum;
       pts.push({ nm, val: sum });
@@ -106,7 +107,7 @@ export function CompChemResultsModal({
     const ticks: number[] = [];
     for (let t = Math.ceil(minNm / tickStep) * tickStep; t <= maxNm; t += tickStep) ticks.push(t);
     return { W, H, padL, padR, padT, padB, d, sticks, ticks, mapX };
-  }, [analysis.tddftStates, hasUv, uvFwhmNm]);
+  }, [analysis.tddftStates, hasUv, uvFwhmEv]);
 
   // Build GIAO NMR spectrum (1H: 12 -> 0 ppm, 13C: 220 -> 0 ppm)
   const nmrSpectrum = useMemo(() => {
@@ -257,7 +258,7 @@ export function CompChemResultsModal({
                       </tr>
                     </thead>
                     <tbody>
-                      {analysis.frequencies.slice(0, 45).map((f, i) => {
+                      {analysis.frequencies.map((f, i) => {
                         const canAnim = Boolean(onAnimateMode && analysis.atoms3D && f.displacements && f.displacements.length === analysis.atoms3D.length);
                         return (
                           <tr key={i} className={f.freq < 0 ? 'imag-row' : ''}>
@@ -293,9 +294,9 @@ export function CompChemResultsModal({
               <div className="settings-card">
                 <div className="settings-row-between">
                   <span className="settings-card-title">{bi(lang, 'Espectro UV-Vis calculado (TD-DFT)', 'Computed UV-Vis Spectrum (TD-DFT)')}</span>
-                  <span>{bi(lang, 'Ensanchamiento:', 'Broadening:')} <EditableNumber lang={lang} value={uvFwhmNm} min={5} max={80} suffix=" nm" onChange={setUvFwhmNm} /></span>
+                  <span>{bi(lang, 'Ensanchamiento:', 'Broadening:')} <EditableNumber lang={lang} value={uvFwhmEv} min={0.08} max={1.0} step={0.02} decimals={2} suffix=" eV" onChange={setUvFwhmEv} /></span>
                 </div>
-                <input type="range" min={8} max={60} step={2} value={uvFwhmNm} onChange={(e) => setUvFwhmNm(Number(e.target.value))} />
+                <input type="range" min={0.10} max={0.80} step={0.02} value={uvFwhmEv} onChange={(e) => setUvFwhmEv(Number(e.target.value))} />
                 <svg viewBox={`0 0 ${uvSpectrum.W} ${uvSpectrum.H}`} width="100%" className="spectrum-svg">
                   <line x1={uvSpectrum.padL} y1={uvSpectrum.H - uvSpectrum.padB} x2={uvSpectrum.W - uvSpectrum.padR} y2={uvSpectrum.H - uvSpectrum.padB} stroke="currentColor" strokeOpacity="0.3" />
                   {uvSpectrum.sticks.map((s, i) => (

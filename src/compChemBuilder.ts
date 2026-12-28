@@ -1,26 +1,43 @@
 import type { Atom3D } from './chemUtils';
 
-const ATOMIC_Z: Record<string, number> = {
-  H: 1, He: 2, Li: 3, Be: 4, B: 5, C: 6, N: 7, O: 8, F: 9, Ne: 10,
-  Na: 11, Mg: 12, Al: 13, Si: 14, P: 15, S: 16, Cl: 17, Ar: 18, K: 19, Ca: 20,
-  Ti: 22, Cr: 24, Mn: 25, Fe: 26, Co: 27, Ni: 28, Cu: 29, Zn: 30,
-  Ga: 31, Ge: 32, As: 33, Se: 34, Br: 35, Kr: 36, Ru: 44, Rh: 45, Pd: 46, Ag: 47,
-  Sn: 50, Sb: 51, Te: 52, I: 53, Xe: 54, Ir: 77, Pt: 78, Au: 79, Hg: 80, Pb: 82,
-};
+const PERIODIC_SYMBOLS = [
+  'H','He','Li','Be','B','C','N','O','F','Ne','Na','Mg','Al','Si','P','S','Cl','Ar',
+  'K','Ca','Sc','Ti','V','Cr','Mn','Fe','Co','Ni','Cu','Zn','Ga','Ge','As','Se','Br','Kr',
+  'Rb','Sr','Y','Zr','Nb','Mo','Tc','Ru','Rh','Pd','Ag','Cd','In','Sn','Sb','Te','I','Xe',
+  'Cs','Ba','La','Ce','Pr','Nd','Pm','Sm','Eu','Gd','Tb','Dy','Ho','Er','Tm','Yb','Lu',
+  'Hf','Ta','W','Re','Os','Ir','Pt','Au','Hg','Tl','Pb','Bi','Po','At','Rn',
+  'Fr','Ra','Ac','Th','Pa','U','Np','Pu','Am','Cm','Bk','Cf','Es','Fm','Md','No','Lr',
+  'Rf','Db','Sg','Bh','Hs','Mt','Ds','Rg','Cn','Nh','Fl','Mc','Lv','Ts','Og',
+] as const;
+
+const ATOMIC_Z: Record<string, number> = Object.fromEntries(
+  PERIODIC_SYMBOLS.map((el, idx) => [el, idx + 1]),
+);
 
 const COVALENT_R: Record<string, number> = {
   H: 0.31, B: 0.84, C: 0.76, N: 0.71, O: 0.66, F: 0.57, Na: 1.66, Mg: 1.41,
   Al: 1.21, Si: 1.11, P: 1.07, S: 1.05, Cl: 1.02, K: 2.03, Ca: 1.76,
-  Fe: 1.32, Co: 1.26, Ni: 1.24, Cu: 1.32, Zn: 1.22, Br: 1.20, Pd: 1.39, I: 1.39, Pt: 1.36, Au: 1.36,
+  Ti: 1.60, Cr: 1.39, Mn: 1.39, Fe: 1.32, Co: 1.26, Ni: 1.24, Cu: 1.32, Zn: 1.22,
+  Se: 1.20, Br: 1.20, Mo: 1.54, Ru: 1.46, Rh: 1.42, Pd: 1.39, Ag: 1.45, Sn: 1.39,
+  I: 1.39, W: 1.62, Re: 1.51, Ir: 1.41, Pt: 1.36, Au: 1.36, Hg: 1.32, Pb: 1.46,
 };
 
+function totalElectrons(atoms: Atom3D[], charge: number): number {
+  return atoms.reduce((s, a) => s + (ATOMIC_Z[a.element] ?? 6), 0) - charge;
+}
+
 function inferDefaultMult(atoms: Atom3D[], charge: number): number {
-  const totalE = atoms.reduce((s, a) => s + (ATOMIC_Z[a.element] ?? 6), 0) - charge;
-  return totalE % 2 === 0 ? 1 : 2;
+  return totalElectrons(atoms, charge) % 2 === 0 ? 1 : 2;
+}
+
+function isParityValid(atoms: Atom3D[], charge: number, mult: number): boolean {
+  const nElec = totalElectrons(atoms, charge);
+  if (nElec < 0 || mult < 1) return false;
+  return (nElec % 2) === ((mult - 1) % 2);
 }
 
 export type Engine = 'gaussian' | 'orca';
-export type JobType = 'opt_freq' | 'opt' | 'sp' | 'tddft' | 'opt_s1' | 'nmr' | 'nbo';
+export type JobType = 'opt_freq' | 'opt' | 'opt_ts' | 'sp' | 'tddft' | 'opt_s1' | 'nmr' | 'nbo';
 export type SolventModel = 'none' | 'smd' | 'pcm';
 export type SpinStates = 'singlets' | 'triplets' | '50-50';
 
@@ -51,6 +68,7 @@ export type CompChemOptions = {
   title: string;
   atoms: Atom3D[];
   fragmentStates?: FragmentChargeMult[];
+  extraKeywords?: string;
 };
 
 export type CompChemBuildResult = {
@@ -82,10 +100,9 @@ export const METHOD_GROUPS: Array<{ labelEs: string; labelEn: string; methods: s
   },
 ];
 
-/** Methods that are only natively supported in ORCA (not Gaussian 16). */
 export const ORCA_ONLY_METHODS = new Set(['SCS-MP2', 'DLPNO-CCSD(T)']);
+const POST_HF_METHODS = new Set(['MP2', 'SCS-MP2', 'CCSD', 'CCSD(T)', 'DLPNO-CCSD(T)']);
 
-/** Methods that already include dispersion or are wavefunction methods where D3BJ should not be added blindly. */
 export const NO_DISP_METHODS = new Set([
   'HF', 'MP2', 'SCS-MP2', 'CCSD', 'CCSD(T)', 'DLPNO-CCSD(T)', 'wB97X-D', 'M06-2X', 'M06-L',
 ]);
@@ -94,15 +111,15 @@ export const BASIS_SETS = [
   '6-31G(d,p)', '6-311+G(d,p)', '6-311++G(d,p)', 'def2-SVP', 'def2-TZVP', 'def2-TZVPP', 'cc-pVDZ', 'cc-pVTZ', 'aug-cc-pVDZ', 'aug-cc-pVTZ',
 ];
 
-export const SOLVENTS: Array<{ labelEs: string; labelEn: string; gaussian: string; orca: string }> = [
-  { labelEs: 'Acetonitrilo (MeCN)', labelEn: 'Acetonitrile (MeCN)', gaussian: 'Acetonitrile', orca: 'Acetonitrile' },
-  { labelEs: 'Agua (H₂O)', labelEn: 'Water (H₂O)', gaussian: 'Water', orca: 'Water' },
-  { labelEs: 'DMSO', labelEn: 'DMSO', gaussian: 'DimethylSulfoxide', orca: 'DMSO' },
-  { labelEs: 'Diclorometano (DCM)', labelEn: 'Dichloromethane (DCM)', gaussian: 'Dichloromethane', orca: 'CH2Cl2' },
-  { labelEs: 'THF', labelEn: 'THF', gaussian: 'TetraHydroFuran', orca: 'THF' },
-  { labelEs: 'Tolueno', labelEn: 'Toluene', gaussian: 'Toluene', orca: 'Toluene' },
-  { labelEs: 'Metanol (MeOH)', labelEn: 'Methanol (MeOH)', gaussian: 'Methanol', orca: 'Methanol' },
-  { labelEs: 'Cloroformo (CHCl₃)', labelEn: 'Chloroform (CHCl₃)', gaussian: 'Chloroform', orca: 'Chloroform' },
+export const SOLVENTS: Array<{ labelEs: string; labelEn: string; gaussian: string; orca: string; orcaSmd: string }> = [
+  { labelEs: 'Acetonitrilo (MeCN)', labelEn: 'Acetonitrile (MeCN)', gaussian: 'Acetonitrile', orca: 'Acetonitrile', orcaSmd: 'Acetonitrile' },
+  { labelEs: 'Agua (H₂O)', labelEn: 'Water (H₂O)', gaussian: 'Water', orca: 'Water', orcaSmd: 'Water' },
+  { labelEs: 'DMSO', labelEn: 'DMSO', gaussian: 'DimethylSulfoxide', orca: 'DMSO', orcaSmd: 'DimethylSulfoxide' },
+  { labelEs: 'Diclorometano (DCM)', labelEn: 'Dichloromethane (DCM)', gaussian: 'Dichloromethane', orca: 'CH2Cl2', orcaSmd: 'Dichloromethane' },
+  { labelEs: 'THF', labelEn: 'THF', gaussian: 'TetraHydroFuran', orca: 'THF', orcaSmd: 'TetraHydroFuran' },
+  { labelEs: 'Tolueno', labelEn: 'Toluene', gaussian: 'Toluene', orca: 'Toluene', orcaSmd: 'Toluene' },
+  { labelEs: 'Metanol (MeOH)', labelEn: 'Methanol (MeOH)', gaussian: 'Methanol', orca: 'Methanol', orcaSmd: 'Methanol' },
+  { labelEs: 'Cloroformo (CHCl₃)', labelEn: 'Chloroform (CHCl₃)', gaussian: 'Chloroform', orca: 'Chloroform', orcaSmd: 'Chloroform' },
 ];
 
 export function isMethodSupportedByEngine(method: string, engine: Engine): boolean {
@@ -110,7 +127,6 @@ export function isMethodSupportedByEngine(method: string, engine: Engine): boole
   return true;
 }
 
-/** Infers connected molecular fragments (1-indexed) from 3D covalent radii for Counterpoise BSSE. */
 export function detect3DFragments(atoms: Atom3D[]): number[] {
   const n = atoms.length;
   const adj: number[][] = Array.from({ length: n }, () => []);
@@ -159,11 +175,15 @@ export function buildCompChemInput(opts: CompChemOptions): CompChemBuildResult {
   const {
     engine, jobType, functional, basis, dispersion, counterpoise,
     solventModel, solventIdx, nstates, root, spinStates, useTda, wantNto, wantSoc,
-    charge, mult, nprocs, memGb, title, atoms, fragmentStates,
+    charge, mult, nprocs, memGb, title, atoms, fragmentStates, extraKeywords,
   } = opts;
 
   const warnings: string[] = [];
   const safeTitle = (title || 'molecula').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const safeNstates = Math.max(1, Math.trunc(nstates || 10));
+  const safeRoot = Math.max(1, Math.min(safeNstates, Math.trunc(root || 1)));
+  const cleanExtra = (extraKeywords ?? '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const extraPart = cleanExtra ? ` ${cleanExtra}` : '';
   const isTd = jobType === 'tddft' || jobType === 'opt_s1';
   const fragIds = detect3DFragments(atoms);
   const detectedFragCount = Math.max(1, ...fragIds);
@@ -173,6 +193,52 @@ export function buildCompChemInput(opts: CompChemOptions): CompChemBuildResult {
   const resolvedFrags: FragmentChargeMult[] = Array.from({ length: nFrags }, (_, i) => (
     fragmentStates?.[i] ?? defaultFragStates[i] ?? { charge: 0, mult: 1 }
   ));
+
+  if (atoms.length > 0 && !isParityValid(atoms, charge, mult)) {
+    const nElec = totalElectrons(atoms, charge);
+    warnings.push(
+      `Invalid charge/multiplicity parity: ${nElec} electrons cannot have multiplicity ${mult} (expected ${nElec % 2 === 0 ? 'odd (1, 3, ...)' : 'even (2, 4, ...)'}).`,
+    );
+  }
+
+  const heavyEls = Array.from(new Set(atoms.map((a) => a.element).filter((el) => (ATOMIC_Z[el] ?? 0) > 36)));
+  if (heavyEls.length > 0 && basis.startsWith('6-31')) {
+    warnings.push(
+      `Basis ${basis} does not cover heavy elements (${heavyEls.join(', ')}, Z > 36) without custom GenECP. Switch to def2-SVP or def2-TZVP (built-in def2-ECP).`,
+    );
+  }
+
+  if (functional === 'DLPNO-CCSD(T)' && jobType !== 'sp') {
+    warnings.push('DLPNO-CCSD(T) in ORCA supports single-point (SP) energy only; switch Job type to Single Point or use DFT/MP2 for Opt/Freq/TD-DFT/NMR.');
+  }
+
+  if (isTd && POST_HF_METHODS.has(functional)) {
+    warnings.push(`TD-DFT (${jobType}) cannot be combined with ${functional}. Select a DFT functional (e.g. CAM-B3LYP, wB97X-D, PBE0) or HF.`);
+  }
+
+  if (functional === 'B2PLYP' && (jobType === 'opt_s1' || jobType === 'nmr')) {
+    warnings.push(`Double-hybrid B2PLYP with ${jobType} has limited/unsupported analytical derivatives; verify support or use a hybrid DFT functional.`);
+  }
+
+  if (counterpoise) {
+    if (detectedFragCount < 2) {
+      warnings.push('Counterpoise BSSE: only 1 connected fragment was detected in 3D; atoms were split 50/50 as fallback. Verify fragment assignments.');
+    }
+    const sumFragQ = resolvedFrags.reduce((s, f) => s + f.charge, 0);
+    if (sumFragQ !== charge) {
+      warnings.push(`Counterpoise BSSE: sum of fragment charges (${sumFragQ}) does not match total complex charge (${charge}).`);
+    }
+    for (let f = 1; f <= nFrags; f += 1) {
+      const fAtoms = atoms.filter((_, idx) => assignFrag(idx) === f);
+      const fState = resolvedFrags[f - 1] ?? { charge: 0, mult: 1 };
+      if (fAtoms.length > 0 && !isParityValid(fAtoms, fState.charge, fState.mult)) {
+        warnings.push(`Counterpoise Fragment ${f}: incompatible charge (${fState.charge}) / multiplicity (${fState.mult}) for ${totalElectrons(fAtoms, fState.charge)} electrons.`);
+      }
+    }
+    if (engine === 'orca' && (jobType === 'opt' || jobType === 'opt_freq' || jobType === 'opt_ts' || jobType === 'opt_s1')) {
+      warnings.push('ORCA Counterpoise ($new_job) evaluates ghost-atom monomers on the input coordinates, not the optimized geometry. Run Opt first, then Counterpoise as Single Point (SP).');
+    }
+  }
 
   const formatCoordLine = (a: Atom3D, frag?: number, ghost = false) => {
     const elPart = frag !== undefined
@@ -220,6 +286,7 @@ export function buildCompChemInput(opts: CompChemOptions): CompChemBuildResult {
     let jobKw = '';
     if (jobType === 'opt_freq') jobKw = 'Opt Freq';
     else if (jobType === 'opt') jobKw = 'Opt';
+    else if (jobType === 'opt_ts') jobKw = 'Opt=(TS,CalcFC,NoEigenTest) Freq';
     else if (jobType === 'sp') jobKw = '';
     else if (jobType === 'nmr') jobKw = 'NMR=GIAO';
     else if (jobType === 'nbo') jobKw = 'Pop=NBO';
@@ -228,10 +295,10 @@ export function buildCompChemInput(opts: CompChemOptions): CompChemBuildResult {
       const spinKw = spinStates === 'triplets' ? 'Triplets,' : spinStates === '50-50' ? '50-50,' : 'Singlets,';
       const optPart = jobType === 'opt_s1' ? ' Opt' : '';
       const ntoPart = wantNto ? ' Density=Current Pop=(Full,NTO)' : '';
-      jobKw = `${tdMode}=(${spinKw}NStates=${nstates},Root=${root})${optPart}${ntoPart}`;
+      jobKw = `${tdMode}=(${spinKw}NStates=${safeNstates},Root=${safeRoot})${optPart}${ntoPart}`;
     }
 
-    const route = `#p ${gFunc}/${gBasis}${dispKw}${scrfKw}${cpKw}${jobKw ? ` ${jobKw}` : ''}`.replace(/\s+/g, ' ').trim();
+    const route = `#p ${gFunc}/${gBasis}${dispKw}${scrfKw}${cpKw}${jobKw ? ` ${jobKw}` : ''}${extraPart}`.replace(/\s+/g, ' ').trim();
     const chgMultLine = counterpoise
       ? `${charge} ${mult} ${resolvedFrags.map((f) => `${f.charge} ${f.mult}`).join(' ')}`
       : `${charge} ${mult}`;
@@ -267,49 +334,60 @@ export function buildCompChemInput(opts: CompChemOptions): CompChemBuildResult {
   const riKw = needsCorrAux
     ? (basis.startsWith('def2') ? ` RIJCOSX def2/J ${basis}/C` : ' RIJCOSX AutoAux')
     : (basis.startsWith('def2') ? ' RIJCOSX def2/J' : ' RIJCOSX AutoAux');
-  const solvKw = solventModel === 'none' ? '' : ` CPCM(${solvent.orca})`;
+  const solvKw = solventModel === 'none'
+    ? ''
+    : solventModel === 'smd'
+      ? ' CPCM'
+      : ` CPCM(${solvent.orca})`;
   let jobKw = '';
   if (jobType === 'opt_freq') jobKw = ' Opt Freq';
   else if (jobType === 'opt' || jobType === 'opt_s1') jobKw = ' Opt';
+  else if (jobType === 'opt_ts') jobKw = ' OptTS Freq';
   else if (jobType === 'nmr') jobKw = ' NMR';
   else if (jobType === 'nbo') jobKw = ' NBO';
 
   const maxcoreMb = Math.max(500, Math.floor((memGb * 1024 * 0.75) / Math.max(1, nprocs)));
-  const headerLine = `! ${oFunc} ${basis}${dispKw}${riKw}${solvKw}${jobKw} TightSCF`.replace(/\s+/g, ' ').trim();
+  const headerLine = `! ${oFunc} ${basis}${dispKw}${riKw}${solvKw}${jobKw} TightSCF${extraPart}`.replace(/\s+/g, ' ').trim();
   const blocks: string[] = [
     headerLine,
     `%pal nprocs ${nprocs} end`,
     `%maxcore ${maxcoreMb}`,
   ];
 
+  if (jobType === 'opt_ts') {
+    blocks.push(`%geom\n  Calc_Hess true\nend`);
+  }
+
   if (solventModel === 'smd') {
-    blocks.push(`%cpcm\n  smd true\n  SMDsolvent "${solvent.orca}"\nend`);
+    blocks.push(`%cpcm\n  smd true\n  SMDsolvent "${solvent.orcaSmd}"\nend`);
   }
 
   if (isTd) {
     const tdLines = [
       `%tddft`,
-      `  nroots ${nstates}`,
-      `  iroot ${root}`,
+      `  nroots ${safeNstates}`,
+      `  iroot ${safeRoot}`,
       `  tda ${useTda ? 'true' : 'false'}`,
     ];
     if (spinStates === 'triplets' || spinStates === '50-50' || wantSoc) {
       tdLines.push(`  triplets true`);
+    }
+    if (jobType === 'opt_s1' && spinStates === 'triplets') {
+      tdLines.push(`  irootmult triplet`);
     }
     if (wantSoc) {
       tdLines.push(`  dosoc true`);
     }
     if (wantNto) {
       tdLines.push(`  DoNTO true`);
-      tdLines.push(`  NTOStates ${root}`);
+      tdLines.push(`  NTOStates ${safeRoot}`);
     }
     tdLines.push(`end`);
     blocks.push(tdLines.join('\n'));
   }
 
   if (counterpoise) {
-    // ORCA Boys-Bernardi Counterpoise BSSE multi-job: Full complex + each fragment with ghost atoms (:)
-    const spHeader = `! ${oFunc} ${basis}${dispKw}${riKw}${solvKw} TightSCF`.replace(/\s+/g, ' ').trim();
+    const spHeader = `! ${oFunc} ${basis}${dispKw}${riKw}${solvKw} TightSCF${extraPart}`.replace(/\s+/g, ' ').trim();
     blocks.push(`# Counterpoise BSSE Job 1: Full complex (${nFrags} fragments)\n* xyz ${charge} ${mult}\n${coords}\n*`);
     for (let f = 1; f <= nFrags; f += 1) {
       const fState = resolvedFrags[f - 1] ?? { charge: 0, mult: 1 };

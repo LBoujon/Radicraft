@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Atom3D, COVALENT_RADII, CPK_COLORS, type VibrationalModeEntry, buildGaussianCom, buildZMatrix } from './chemUtils';
 import { type CubeVolume, extractCubeIsosurface } from './cubeParser';
 import { EditableNumber } from './EditableNumber';
@@ -12,9 +12,10 @@ type Props = {
   vibMode?: VibrationalModeEntry;
   cubeVolume?: CubeVolume;
   onClose: () => void;
+  xyzText?: string;
   onDownloadXyz?: () => void;
   onDownloadZmat?: (zmatText: string) => void;
-  onCopyZmat?: (zmatText: string) => void;
+  onCopyCoords?: (text: string, format: 'xyz' | 'zmat') => void;
   onDownloadGaussian?: (comText: string) => void;
   onOpenCompChem?: () => void;
 };
@@ -27,14 +28,17 @@ export function Viewer3DModal({
   vibMode,
   cubeVolume,
   onClose,
+  xyzText,
   onDownloadXyz,
   onDownloadZmat,
-  onCopyZmat,
+  onCopyCoords,
   onDownloadGaussian,
   onOpenCompChem,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [viewMode, setViewMode] = useState<'3d' | 'zmat'>('3d');
+  const [viewMode, setViewMode] = useState<'3d' | 'coords'>('3d');
+  const [coordFormat, setCoordFormat] = useState<'xyz' | 'zmat'>('xyz');
+  const [copiedFormat, setCopiedFormat] = useState<'xyz' | 'zmat' | null>(null);
   const [rot, setRot] = useState({ x: 0.35, y: 0.55 });
   const [zoom, setZoom] = useState(1);
   const [picked, setPicked] = useState<number[]>([]);
@@ -43,7 +47,8 @@ export function Viewer3DModal({
   const [animPlaying, setAnimPlaying] = useState(true);
   const [animAmp, setAnimAmp] = useState(0.55);
   const [showVectors, setShowVectors] = useState(true);
-  const [phase, setPhase] = useState(0);
+  const phaseRef = useRef(0);
+  const projectedRef = useRef<Array<{ idx: number; element: string; sx: number; sy: number; vx2?: number; vy2?: number; z: number; r: number }>>([]);
 
   // Volumetric .cube orbital / density isosurface state
   const defaultIso = useMemo(() => {
@@ -53,23 +58,38 @@ export function Viewer3DModal({
       : Number(Math.min(0.04, Math.max(0.002, cubeVolume.maxAbs * 0.08)).toFixed(3));
   }, [cubeVolume]);
   const [isovalue, setIsovalue] = useState(defaultIso);
+  useEffect(() => {
+    setIsovalue(defaultIso);
+  }, [defaultIso]);
   const [lobeOpacity, setLobeOpacity] = useState(42);
 
   const dragging = useRef<{ x: number; y: number } | null>(null);
   const moved = useRef(false);
   const zmatText = useMemo(() => buildZMatrix(atoms), [atoms]);
-
-  useEffect(() => {
-    if (!vibMode || !animPlaying || viewMode !== '3d') return;
-    let raf = 0;
-    const t0 = performance.now();
-    const tick = (now: number) => {
-      setPhase(((now - t0) / 1000) * Math.PI * 2.6);
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [vibMode, animPlaying, viewMode]);
+  const resolvedXyzText = useMemo(() => {
+    if (xyzText && xyzText.trim()) return xyzText;
+    const rows = atoms.map((a) => `${a.element} ${a.x.toFixed(6)} ${a.y.toFixed(6)} ${a.z.toFixed(6)}`);
+    return `${atoms.length}\n${title || 'RadiCraft'}\n${rows.join('\n')}\n`;
+  }, [xyzText, atoms, title]);
+  const activeCoordText = coordFormat === 'xyz' ? resolvedXyzText : zmatText;
+  const copyFeedbackTimer = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (copyFeedbackTimer.current) window.clearTimeout(copyFeedbackTimer.current);
+  }, []);
+  const handleCopyCoords = async () => {
+    try {
+      if (onCopyCoords) {
+        onCopyCoords(activeCoordText, coordFormat);
+      } else {
+        await navigator.clipboard?.writeText(activeCoordText);
+      }
+      setCopiedFormat(coordFormat);
+      if (copyFeedbackTimer.current) window.clearTimeout(copyFeedbackTimer.current);
+      copyFeedbackTimer.current = window.setTimeout(() => setCopiedFormat(null), 1800);
+    } catch {
+      setCopiedFormat(null);
+    }
+  };
 
   const centroid = useMemo(() => {
     if (!atoms.length) return { cx: 0, cy: 0, cz: 0 };
@@ -99,21 +119,6 @@ export function Viewer3DModal({
     return list;
   }, [baseCentered]);
 
-  const displacedCentered = useMemo(() => {
-    if (!vibMode?.displacements?.length) return baseCentered;
-    const factor = Math.sin(phase) * animAmp;
-    return baseCentered.map((a, idx) => {
-      const dv = vibMode.displacements![idx];
-      if (!dv) return a;
-      return {
-        ...a,
-        x: a.x + dv[0] * factor,
-        y: a.y + dv[1] * factor,
-        z: a.z + dv[2] * factor,
-      };
-    });
-  }, [baseCentered, vibMode, phase, animAmp]);
-
   const isoPoints = useMemo(() => {
     if (!cubeVolume) return [];
     const pts = extractCubeIsosurface(cubeVolume, isovalue);
@@ -132,41 +137,6 @@ export function Viewer3DModal({
     const maxR = Math.max(maxAtomR, maxIsoR * 0.92);
     return ((Math.min(W, H) * 0.36) / maxR) * zoom;
   }, [baseCentered, isoPoints, zoom]);
-
-  const projected = useMemo(() => {
-    const W = 540, H = 360;
-    const cosX = Math.cos(rot.x), sinX = Math.sin(rot.x);
-    const cosY = Math.cos(rot.y), sinY = Math.sin(rot.y);
-    return displacedCentered.map((a, idx) => {
-      const x1 = a.x * cosY + a.z * sinY;
-      const z1 = -a.x * sinY + a.z * cosY;
-      const y2 = a.y * cosX - z1 * sinX;
-      const z2 = a.y * sinX + z1 * cosX;
-      const persp = 14 / (14 - z2 * 0.45);
-      // Optional projected displacement arrow tip
-      let vx2: number | undefined;
-      let vy2: number | undefined;
-      const dv = vibMode?.displacements?.[idx];
-      if (dv && showVectors && Math.hypot(dv[0], dv[1], dv[2]) > 0.08) {
-        const tx = a.x + dv[0] * 1.15, ty = a.y + dv[1] * 1.15, tz = a.z + dv[2] * 1.15;
-        const tx1 = tx * cosY + tz * sinY;
-        const tz1 = -tx * sinY + tz * cosY;
-        const ty2 = ty * cosX - tz1 * sinX;
-        vx2 = W / 2 + tx1 * sceneScale * persp;
-        vy2 = H / 2 - ty2 * sceneScale * persp;
-      }
-      return {
-        idx,
-        element: a.element,
-        sx: W / 2 + x1 * sceneScale * persp,
-        sy: H / 2 - y2 * sceneScale * persp,
-        vx2,
-        vy2,
-        z: z2,
-        r: Math.max(5, (a.element === 'H' ? 7 : 12) * Math.sqrt(zoom) * persp),
-      };
-    });
-  }, [displacedCentered, rot, zoom, sceneScale, vibMode, showVectors]);
 
   const projectedIso = useMemo(() => {
     if (!isoPoints.length || !cubeVolume) return [];
@@ -190,22 +160,66 @@ export function Viewer3DModal({
     });
   }, [isoPoints, cubeVolume, rot, sceneScale]);
 
-  useEffect(() => {
+  const drawScene = useCallback((phaseVal: number) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    const W = canvas.width, H = canvas.height;
+
+    const W = 540, H = 360;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (canvas.width !== W * dpr || canvas.height !== H * dpr) {
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
     ctx.fillStyle = '#141720';
     ctx.fillRect(0, 0, W, H);
 
-    const byIdx = new Map(projected.map((p) => [p.idx, p]));
+    const cosX = Math.cos(rot.x), sinX = Math.sin(rot.x);
+    const cosY = Math.cos(rot.y), sinY = Math.sin(rot.y);
+    const factor = vibMode?.displacements?.length ? Math.sin(phaseVal) * animAmp : 0;
+
+    const proj = baseCentered.map((base, idx) => {
+      const dv = vibMode?.displacements?.[idx];
+      const ax = dv ? base.x + dv[0] * factor : base.x;
+      const ay = dv ? base.y + dv[1] * factor : base.y;
+      const az = dv ? base.z + dv[2] * factor : base.z;
+      const x1 = ax * cosY + az * sinY;
+      const z1 = -ax * sinY + az * cosY;
+      const y2 = ay * cosX - z1 * sinX;
+      const z2 = ay * sinX + z1 * cosX;
+      const persp = 14 / (14 - z2 * 0.45);
+      let vx2: number | undefined;
+      let vy2: number | undefined;
+      if (dv && showVectors && Math.hypot(dv[0], dv[1], dv[2]) > 0.08) {
+        const tx = ax + dv[0] * 1.15, ty = ay + dv[1] * 1.15, tz = az + dv[2] * 1.15;
+        const tx1 = tx * cosY + tz * sinY;
+        const tz1 = -tx * sinY + tz * cosY;
+        const ty2 = ty * cosX - tz1 * sinX;
+        vx2 = W / 2 + tx1 * sceneScale * persp;
+        vy2 = H / 2 - ty2 * sceneScale * persp;
+      }
+      return {
+        idx,
+        element: base.element,
+        sx: W / 2 + x1 * sceneScale * persp,
+        sy: H / 2 - y2 * sceneScale * persp,
+        vx2,
+        vy2,
+        z: z2,
+        r: Math.max(5, (base.element === 'H' ? 7 : 12) * Math.sqrt(zoom) * persp),
+      };
+    });
+    projectedRef.current = proj;
+
+    const pickedSet = new Set(picked);
     type DrawItem = { z: number; draw: () => void };
     const queue: DrawItem[] = [];
 
     for (const [i, j] of bonds) {
-      const a = byIdx.get(i), b = byIdx.get(j);
+      const a = proj[i], b = proj[j];
       if (!a || !b) continue;
       queue.push({
         z: (a.z + b.z) / 2 - 0.05,
@@ -221,7 +235,7 @@ export function Viewer3DModal({
       });
     }
 
-    for (const p of projected) {
+    for (const p of proj) {
       queue.push({
         z: p.z,
         draw: () => {
@@ -234,7 +248,7 @@ export function Viewer3DModal({
           ctx.arc(p.sx, p.sy, p.r, 0, Math.PI * 2);
           ctx.fillStyle = grad;
           ctx.fill();
-          if (picked.includes(p.idx)) {
+          if (pickedSet.has(p.idx)) {
             ctx.strokeStyle = '#ffd166';
             ctx.lineWidth = 2.5;
             ctx.stroke();
@@ -244,10 +258,11 @@ export function Viewer3DModal({
             const len = Math.hypot(dx, dy);
             if (len > 4) {
               const ux = dx / len, uy = dy / len;
+              const col = vibMode && vibMode.freq < 0 ? '#f43f5e' : '#38bdf8';
               ctx.beginPath();
               ctx.moveTo(p.sx, p.sy);
               ctx.lineTo(p.vx2, p.vy2);
-              ctx.strokeStyle = vibMode && vibMode.freq < 0 ? '#f43f5e' : '#38bdf8';
+              ctx.strokeStyle = col;
               ctx.lineWidth = 2;
               ctx.stroke();
               ctx.beginPath();
@@ -255,7 +270,7 @@ export function Viewer3DModal({
               ctx.lineTo(p.vx2 - ux * 6 - uy * 3.5, p.vy2 - uy * 6 + ux * 3.5);
               ctx.lineTo(p.vx2 - ux * 6 + uy * 3.5, p.vy2 - uy * 6 - ux * 3.5);
               ctx.closePath();
-              ctx.fillStyle = vibMode && vibMode.freq < 0 ? '#f43f5e' : '#38bdf8';
+              ctx.fillStyle = col;
               ctx.fill();
             }
           }
@@ -277,8 +292,25 @@ export function Viewer3DModal({
     }
 
     queue.sort((a, b) => a.z - b.z);
-    queue.forEach((item) => item.draw());
-  }, [projected, projectedIso, bonds, zoom, picked, lobeOpacity, vibMode]);
+    for (const item of queue) item.draw();
+  }, [baseCentered, bonds, projectedIso, rot, zoom, sceneScale, picked, lobeOpacity, vibMode, animAmp, showVectors]);
+
+  useEffect(() => {
+    if (viewMode === '3d') drawScene(phaseRef.current);
+  }, [drawScene, viewMode]);
+
+  useEffect(() => {
+    if (!vibMode || !animPlaying || viewMode !== '3d') return;
+    let raf = 0;
+    const t0 = performance.now() - (phaseRef.current / (Math.PI * 2.6)) * 1000;
+    const tick = (now: number) => {
+      phaseRef.current = ((now - t0) / 1000) * Math.PI * 2.6;
+      drawScene(phaseRef.current);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [vibMode, animPlaying, viewMode, drawScene]);
 
   const exportSnapshotPng = () => {
     const canvas = canvasRef.current;
@@ -339,7 +371,7 @@ export function Viewer3DModal({
         {!cubeVolume && !vibMode && (
           <div className="cc-tabs" style={{ marginBottom: 10 }}>
             <button className={viewMode === '3d' ? 'active' : ''} onClick={() => setViewMode('3d')}>{bi(lang, 'Vista 3D interactiva', 'Interactive 3D view')}</button>
-            <button className={viewMode === 'zmat' ? 'active' : ''} onClick={() => setViewMode('zmat')}>{bi(lang, 'Z-Matrix (coordenadas internas)', 'Z-Matrix (internal coordinates)')}</button>
+            <button className={viewMode === 'coords' ? 'active' : ''} onClick={() => setViewMode('coords')}>{bi(lang, 'Coordenadas (XYZ / Z-Matrix)', 'Coordinates (XYZ / Z-Matrix)')}</button>
           </div>
         )}
 
@@ -407,7 +439,7 @@ export function Viewer3DModal({
                   const rect = e.currentTarget.getBoundingClientRect();
                   const x = ((e.clientX - rect.left) / rect.width) * 540;
                   const y = ((e.clientY - rect.top) / rect.height) * 360;
-                  const hit = [...projected].sort((a, b) => b.z - a.z).find((p) => Math.hypot(p.sx - x, p.sy - y) <= p.r + 4);
+                  const hit = [...projectedRef.current].sort((a, b) => b.z - a.z).find((p) => Math.hypot(p.sx - x, p.sy - y) <= p.r + 4);
                   if (hit) setPicked((prev) => prev.length >= 3 ? [hit.idx] : [...prev, hit.idx]);
                   else setPicked([]);
                 }
@@ -420,7 +452,30 @@ export function Viewer3DModal({
             <div className="viewer-3d-measure">{measurement}</div>
           </>
         ) : (
-          <textarea className="cc-preview" rows={14} value={zmatText} readOnly spellCheck={false} />
+          <div style={{ display: 'grid', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+              <div className="export-scope-row" style={{ marginBottom: 0, minWidth: 240 }}>
+                <button
+                  type="button"
+                  className={coordFormat === 'xyz' ? 'active' : ''}
+                  onClick={() => { setCoordFormat('xyz'); setCopiedFormat(null); }}
+                >
+                  {bi(lang, 'XYZ (cartesianas)', 'XYZ (Cartesian)')}
+                </button>
+                <button
+                  type="button"
+                  className={coordFormat === 'zmat' ? 'active' : ''}
+                  onClick={() => { setCoordFormat('zmat'); setCopiedFormat(null); }}
+                >
+                  {bi(lang, 'Z-Matrix (internas)', 'Z-Matrix (internal)')}
+                </button>
+              </div>
+              <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 600 }}>
+                {atoms.length} {bi(lang, 'átomos', 'atoms')}
+              </span>
+            </div>
+            <textarea className="cc-preview" rows={13} value={activeCoordText} readOnly spellCheck={false} />
+          </div>
         )}
 
         <div className="dialog-actions">
@@ -430,7 +485,13 @@ export function Viewer3DModal({
               <button className="outline-btn" onClick={exportSnapshotPng}>{bi(lang, 'Guardar PNG 3D', 'Save 3D PNG')}</button>
             </>
           ) : (
-            onCopyZmat && <button className="outline-btn" onClick={() => onCopyZmat(zmatText)}>{bi(lang, 'Copiar Z-Matrix', 'Copy Z-Matrix')}</button>
+            <button type="button" className="outline-btn" onClick={() => void handleCopyCoords()}>
+              {copiedFormat === coordFormat
+                ? bi(lang, '✓ Copiado', '✓ Copied')
+                : coordFormat === 'xyz'
+                  ? bi(lang, 'Copiar XYZ', 'Copy XYZ')
+                  : bi(lang, 'Copiar Z-Matrix', 'Copy Z-Matrix')}
+            </button>
           )}
           {!cubeVolume && !vibMode && (
             <>
@@ -439,8 +500,16 @@ export function Viewer3DModal({
               ) : (
                 onDownloadGaussian && <button className="outline-btn" onClick={() => onDownloadGaussian(buildGaussianCom(atoms, totalCharge, title))}>{bi(lang, 'Descargar .com', 'Download .com')}</button>
               )}
-              {onDownloadZmat && <button className="outline-btn" onClick={() => onDownloadZmat(zmatText)}>{bi(lang, 'Descargar .zmat', 'Download .zmat')}</button>}
-              {onDownloadXyz && <button className="primary-btn" onClick={onDownloadXyz}>{bi(lang, 'Descargar .xyz', 'Download .xyz')}</button>}
+              {viewMode === 'coords' ? (
+                coordFormat === 'zmat'
+                  ? onDownloadZmat && <button className="primary-btn" onClick={() => onDownloadZmat(zmatText)}>{bi(lang, 'Descargar .zmat', 'Download .zmat')}</button>
+                  : onDownloadXyz && <button className="primary-btn" onClick={onDownloadXyz}>{bi(lang, 'Descargar .xyz', 'Download .xyz')}</button>
+              ) : (
+                <>
+                  {onDownloadZmat && <button className="outline-btn" onClick={() => onDownloadZmat(zmatText)}>{bi(lang, 'Descargar .zmat', 'Download .zmat')}</button>}
+                  {onDownloadXyz && <button className="primary-btn" onClick={onDownloadXyz}>{bi(lang, 'Descargar .xyz', 'Download .xyz')}</button>}
+                </>
+              )}
             </>
           )}
           {(cubeVolume || vibMode) && (

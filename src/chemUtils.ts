@@ -43,6 +43,12 @@ export type NoteKind =
   | 'arc_inout'
   | 'newman_circle'
   | 'highlight_box'
+  | 'shape_rect'
+  | 'shape_rounded'
+  | 'shape_diamond'
+  | 'shape_ellipse'
+  | 'shape_triangle'
+  | 'shape_callout'
   | 'energy_level'
   | 'lone_pair'
   | 'radical'
@@ -90,6 +96,10 @@ export type Note = {
   italic?: boolean;
   underline?: boolean;
   textAlign?: 'start' | 'middle' | 'end';
+  fillOpacity?: number;
+  borderStyle?: 'solid' | 'dashed';
+  cornerRadius?: number;
+  labelPos?: 'top' | 'bottom' | 'inside' | 'left' | 'right';
 };
 
 export type Drawing = {
@@ -121,29 +131,41 @@ export type Atom3D = {
   z: number;
 };
 
-export const ATOMIC_NUMBERS: Record<string, number> = {
-  H: 1, He: 2, Li: 3, Be: 4, B: 5, C: 6, N: 7, O: 8, F: 9, Ne: 10,
-  Na: 11, Mg: 12, Al: 13, Si: 14, P: 15, S: 16, Cl: 17, Ar: 18,
-  K: 19, Ca: 20, Ti: 22, Cr: 24, Mn: 25, Fe: 26, Co: 27, Ni: 28, Cu: 29, Zn: 30,
-  Se: 34, Br: 35, Ru: 44, Rh: 45, Pd: 46, Ag: 47, Sn: 50, I: 53, Ir: 77, Pt: 78, Au: 79,
-};
+const PERIODIC_SYMBOLS = [
+  'H','He','Li','Be','B','C','N','O','F','Ne','Na','Mg','Al','Si','P','S','Cl','Ar',
+  'K','Ca','Sc','Ti','V','Cr','Mn','Fe','Co','Ni','Cu','Zn','Ga','Ge','As','Se','Br','Kr',
+  'Rb','Sr','Y','Zr','Nb','Mo','Tc','Ru','Rh','Pd','Ag','Cd','In','Sn','Sb','Te','I','Xe',
+  'Cs','Ba','La','Ce','Pr','Nd','Pm','Sm','Eu','Gd','Tb','Dy','Ho','Er','Tm','Yb','Lu',
+  'Hf','Ta','W','Re','Os','Ir','Pt','Au','Hg','Tl','Pb','Bi','Po','At','Rn',
+  'Fr','Ra','Ac','Th','Pa','U','Np','Pu','Am','Cm','Bk','Cf','Es','Fm','Md','No','Lr',
+  'Rf','Db','Sg','Bh','Hs','Mt','Ds','Rg','Cn','Nh','Fl','Mc','Lv','Ts','Og',
+] as const;
+
+export const ATOMIC_NUMBERS: Record<string, number> = Object.fromEntries(
+  PERIODIC_SYMBOLS.map((el, idx) => [el, idx + 1]),
+);
 
 export const Z_TO_ELEMENT: Record<number, string> = Object.fromEntries(
-  Object.entries(ATOMIC_NUMBERS).map(([el, z]) => [z, el]),
+  PERIODIC_SYMBOLS.map((el, idx) => [idx + 1, el]),
 );
 
 export const STANDARD_ATOMIC_WEIGHT: Record<string, number> = {
-  H: 1.008, Li: 6.94, B: 10.81, C: 12.011, N: 14.007, O: 15.999, F: 18.998,
-  Na: 22.99, Mg: 24.305, Al: 26.982, Si: 28.085, P: 30.974, S: 32.06, Cl: 35.45,
-  K: 39.098, Fe: 55.845, Co: 58.933, Ni: 58.693, Cu: 63.546, Zn: 65.38,
-  Se: 78.971, Br: 79.904, Ru: 101.07, Pd: 106.42, Sn: 118.71, I: 126.904, Ir: 192.22, Pt: 195.08, Au: 196.97,
+  H: 1.008, He: 4.0026, Li: 6.94, Be: 9.0122, B: 10.81, C: 12.011, N: 14.007, O: 15.999, F: 18.998, Ne: 20.18,
+  Na: 22.99, Mg: 24.305, Al: 26.982, Si: 28.085, P: 30.974, S: 32.06, Cl: 35.45, Ar: 39.948,
+  K: 39.098, Ca: 40.078, Sc: 44.956, Ti: 47.867, V: 50.942, Cr: 51.996, Mn: 54.938,
+  Fe: 55.845, Co: 58.933, Ni: 58.693, Cu: 63.546, Zn: 65.38, Ga: 69.723, Ge: 72.63, As: 74.922,
+  Se: 78.971, Br: 79.904, Kr: 83.798, Zr: 91.224, Mo: 95.95, Ru: 101.07, Rh: 102.91, Pd: 106.42,
+  Ag: 107.87, Cd: 112.41, Sn: 118.71, Sb: 121.76, Te: 127.6, I: 126.904, Xe: 131.29,
+  W: 183.84, Re: 186.21, Os: 190.23, Ir: 192.22, Pt: 195.08, Au: 196.97, Hg: 200.59, Pb: 207.2, Bi: 208.98,
 };
 
 // Cordero et al. (Dalton Trans., 2008, 2832) covalent radii in Angstroms
 export const COVALENT_RADII: Record<string, number> = {
-  H: 0.31, B: 0.84, C: 0.76, N: 0.71, O: 0.66, F: 0.57,
-  Si: 1.11, P: 1.07, S: 1.05, Cl: 1.02, Se: 1.20, Br: 1.20, I: 1.39,
-  Fe: 1.32, Ru: 1.46, Pd: 1.39, Ir: 1.41, Pt: 1.36, Au: 1.36, Cu: 1.32, Zn: 1.22,
+  H: 0.31, Li: 1.28, Be: 0.96, B: 0.84, C: 0.76, N: 0.71, O: 0.66, F: 0.57,
+  Na: 1.66, Mg: 1.41, Al: 1.21, Si: 1.11, P: 1.07, S: 1.05, Cl: 1.02, K: 2.03, Ca: 1.76,
+  Ti: 1.60, Cr: 1.39, Mn: 1.39, Fe: 1.32, Co: 1.26, Ni: 1.24, Cu: 1.32, Zn: 1.22,
+  Se: 1.20, Br: 1.20, Mo: 1.54, Ru: 1.46, Rh: 1.42, Pd: 1.39, Ag: 1.45, Sn: 1.39, I: 1.39,
+  W: 1.62, Re: 1.51, Ir: 1.41, Pt: 1.36, Au: 1.36, Hg: 1.32, Pb: 1.46,
 };
 
 export const CPK_COLORS: Record<string, string> = {
@@ -163,6 +185,7 @@ export function toSubscriptNum(n: number): string {
 }
 
 export function bondNumericOrder(kind: string): number {
+  if (kind === 'hbond') return 0;
   return kind === 'double' ? 2 : kind === 'triple' ? 3 : kind === 'aromatic' ? 1.5 : 1;
 }
 
@@ -1486,6 +1509,15 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
   const ty = (y: number) => (H - (y - minY) * scale).toFixed(2);
 
   const ops: string[] = [];
+  const alphaStates: Array<{ name: string; ca: number }> = [];
+  const getFillAlphaGs = (alpha: number) => {
+    const clamped = Math.max(0.01, Math.min(1, Number(alpha.toFixed(2))));
+    const existing = alphaStates.find((s) => s.ca === clamped);
+    if (existing) return existing.name;
+    const name = `GS${alphaStates.length + 1}`;
+    alphaStates.push({ name, ca: clamped });
+    return name;
+  };
   if (!style.transparent && (style.canvasBg || style.darkCanvas)) {
     const bgHex = style.canvasBg || '#20222c';
     ops.push(`${hexToRgbPdf(bgHex)} rg 0 0 ${W.toFixed(2)} ${H.toFixed(2)} re f`);
@@ -1717,10 +1749,18 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
         ops.push(`${tx(rx(half - tvx * 8.5 - nvx * 4.5, -tvy * 8.5 - nvy * 4.5))} ${ty(ry(half - tvx * 8.5 - nvx * 4.5, -tvy * 8.5 - nvy * 4.5))} m ${tx(rx(half, 0))} ${ty(ry(half, 0))} l ${tx(rx(half - tvx * 8.5 + nvx * 4.5, -tvy * 8.5 + nvy * 4.5))} ${ty(ry(half - tvx * 8.5 + nvx * 4.5, -tvy * 8.5 + nvy * 4.5))} l S`);
       }
     } else if (note.kind === 'bracket' || note.kind === 'polymer') {
-      const bw = note.kind === 'polymer' ? 27 : 20, bh = note.kind === 'polymer' ? 28 : 24, arm = 8;
+      const fullW = note.width ?? (note.kind === 'polymer' ? 64 : 52);
+      const fullH = note.height ?? (note.kind === 'polymer' ? 60 : 52);
+      const bw = fullW / 2, bh = fullH / 2, arm = Math.max(6, Math.min(18, fullW * 0.18));
+      ops.push(`${((note.strokeWidth ?? 1.8) * scale).toFixed(2)} w`);
       ops.push(`${tx(rx(-bw + arm, -bh))} ${ty(ry(-bw + arm, -bh))} m ${tx(rx(-bw, -bh))} ${ty(ry(-bw, -bh))} l ${tx(rx(-bw, bh))} ${ty(ry(-bw, bh))} l ${tx(rx(-bw + arm, bh))} ${ty(ry(-bw + arm, bh))} l S`);
       ops.push(`${tx(rx(bw - arm, -bh))} ${ty(ry(bw - arm, -bh))} m ${tx(rx(bw, -bh))} ${ty(ry(bw, -bh))} l ${tx(rx(bw, bh))} ${ty(ry(bw, bh))} l ${tx(rx(bw - arm, bh))} ${ty(ry(bw - arm, bh))} l S`);
-      if (note.kind === 'polymer') pushFormattedText(note.subscript ?? 'n', rx(bw + 6, bh - 2), ry(bw + 6, bh - 2), subFontSize, nHex, 'left');
+      if (note.kind === 'polymer') {
+        const sub = note.subscript ?? 'n';
+        if (sub !== '') pushFormattedText(sub, rx(bw + 5, bh + 2), ry(bw + 5, bh + 2), (note.fontSize ?? 13) * scale, nHex, 'left');
+      } else if (note.text) {
+        pushFormattedText(note.text, rx(bw + 5, -bh + 4), ry(bw + 5, -bh + 4), (note.fontSize ?? 13) * scale, nHex, 'left');
+      }
     } else if (note.kind === 'lone_pair' || note.kind === 'radical') {
       const dotR = 2.4 * scale;
       const drawDot = (lx: number, ly: number) => {
@@ -1759,8 +1799,77 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
       const nr = (note.size ?? 24) * scale, cx = (note.x - minX) * scale, cy = H - (note.y - minY) * scale, k = nr * 0.5523;
       ops.push(`${(cx + nr).toFixed(2)} ${cy.toFixed(2)} m ${(cx + nr).toFixed(2)} ${(cy + k).toFixed(2)} ${(cx + k).toFixed(2)} ${(cy + nr).toFixed(2)} ${cx.toFixed(2)} ${(cy + nr).toFixed(2)} c ${(cx - k).toFixed(2)} ${(cy + nr).toFixed(2)} ${(cx - nr).toFixed(2)} ${(cy + k).toFixed(2)} ${(cx - nr).toFixed(2)} ${cy.toFixed(2)} c ${(cx - nr).toFixed(2)} ${(cy - k).toFixed(2)} ${(cx - k).toFixed(2)} ${(cy - nr).toFixed(2)} ${cx.toFixed(2)} ${(cy - nr).toFixed(2)} c ${(cx + k).toFixed(2)} ${(cy - nr).toFixed(2)} ${(cx + nr).toFixed(2)} ${(cy - k).toFixed(2)} ${(cx + nr).toFixed(2)} ${cy.toFixed(2)} c S`);
     } else if (note.kind === 'energy_level') {
-      ops.push(`${(style.bondWidth * scale * 1.8).toFixed(2)} w ${tx(note.x - 32)} ${ty(note.y)} m ${tx(note.x + 32)} ${ty(note.y)} l S`);
-      if (note.text) pushFormattedText(note.text, note.x + 42, note.y, fontSize * 0.85, nHex, 'left');
+      const half = (note.length ?? 76) / 2;
+      const lw = (note.strokeWidth ?? 2.8) * scale;
+      const isDash = note.borderStyle === 'dashed';
+      ops.push(`${isDash ? '[5 4] 0 d ' : '[] 0 d '}${lw.toFixed(2)} w ${tx(note.x - half)} ${ty(note.y)} m ${tx(note.x + half)} ${ty(note.y)} l S [] 0 d`);
+      if (note.text) {
+        const onLeft = note.labelPos === 'left';
+        pushFormattedText(note.text, onLeft ? note.x - half - 8 : note.x + half + 8, note.y, (note.fontSize ?? 13) * scale, nHex, onLeft ? 'right' : 'left');
+      }
+    } else if (note.kind === 'highlight_box' || note.kind === 'shape_rect' || note.kind === 'shape_rounded' || note.kind === 'shape_diamond' || note.kind === 'shape_ellipse' || note.kind === 'shape_triangle' || note.kind === 'shape_callout') {
+      const isHighlight = note.kind === 'highlight_box';
+      const defaultW = note.kind === 'shape_diamond' ? 96 : note.kind === 'shape_triangle' ? 96 : note.kind === 'shape_callout' ? 140 : isHighlight ? 110 : 124;
+      const defaultH = note.kind === 'shape_diamond' ? 76 : note.kind === 'shape_triangle' ? 84 : note.kind === 'shape_rounded' ? 52 : isHighlight ? 76 : 64;
+      const bw = note.width ?? defaultW;
+      const bh = note.height ?? defaultH;
+      const hw = bw / 2, hh = bh / 2;
+      const isDash = (note.borderStyle ?? (isHighlight ? 'dashed' : 'solid')) === 'dashed';
+      const lw = (note.strokeWidth ?? (isHighlight ? 1.4 : 1.7)) * scale;
+      const fillOp = note.fillOpacity ?? (isHighlight ? 0.14 : 0.1);
+      const cr = Math.min(hw, hh, note.cornerRadius ?? (note.kind === 'shape_rounded' ? hh : note.kind === 'shape_rect' ? 6 : 10));
+      const pPt = (lx: number, ly: number) => `${tx(rx(lx, ly))} ${ty(ry(lx, ly))}`;
+      const k = 0.5523;
+      const buildShapePath = () => {
+        if (note.kind === 'shape_ellipse') {
+          return `${pPt(hw, 0)} m ${pPt(hw, -hh * k)} ${pPt(hw * k, -hh)} ${pPt(0, -hh)} c ${pPt(-hw * k, -hh)} ${pPt(-hw, -hh * k)} ${pPt(-hw, 0)} c ${pPt(-hw, hh * k)} ${pPt(-hw * k, hh)} ${pPt(0, hh)} c ${pPt(hw * k, hh)} ${pPt(hw, hh * k)} ${pPt(hw, 0)} c h`;
+        }
+        if (note.kind === 'shape_diamond') {
+          return `${pPt(0, -hh)} m ${pPt(hw, 0)} l ${pPt(0, hh)} l ${pPt(-hw, 0)} l h`;
+        }
+        if (note.kind === 'shape_triangle') {
+          return `${pPt(0, -hh)} m ${pPt(hw, hh)} l ${pPt(-hw, hh)} l h`;
+        }
+        if (note.kind === 'shape_callout') {
+          const tailH = Math.min(18, bh * 0.28);
+          const bodyB = hh - tailH;
+          const r = Math.min(cr, hw, (bh - tailH) / 2);
+          const fl = note.flip ? -1 : 1;
+          const tx1 = fl * Math.min(hw - r - 6, Math.max(8, bw * 0.2));
+          const tx2 = fl * Math.min(hw - r - 2, Math.max(20, bw * 0.34));
+          const tipX = fl * Math.min(hw - r, Math.max(24, bw * 0.38));
+          const minTx = Math.min(tx1, tx2), maxTx = Math.max(tx1, tx2);
+          return `${pPt(-hw + r, -hh)} m ${pPt(hw - r, -hh)} l ${pPt(hw - r + r * k, -hh)} ${pPt(hw, -hh + r - r * k)} ${pPt(hw, -hh + r)} c ${pPt(hw, bodyB - r)} l ${pPt(hw, bodyB - r + r * k)} ${pPt(hw - r + r * k, bodyB)} ${pPt(hw - r, bodyB)} c ${pPt(maxTx, bodyB)} l ${pPt(tipX, hh)} l ${pPt(minTx, bodyB)} l ${pPt(-hw + r, bodyB)} l ${pPt(-hw + r - r * k, bodyB)} ${pPt(-hw, bodyB - r + r * k)} ${pPt(-hw, bodyB - r)} c ${pPt(-hw, -hh + r)} l ${pPt(-hw, -hh + r - r * k)} ${pPt(-hw + r - r * k, -hh)} ${pPt(-hw + r, -hh)} c h`;
+        }
+        if (cr <= 0.5) {
+          return `${pPt(-hw, -hh)} m ${pPt(hw, -hh)} l ${pPt(hw, hh)} l ${pPt(-hw, hh)} l h`;
+        }
+        return `${pPt(-hw + cr, -hh)} m ${pPt(hw - cr, -hh)} l ${pPt(hw - cr + cr * k, -hh)} ${pPt(hw, -hh + cr - cr * k)} ${pPt(hw, -hh + cr)} c ${pPt(hw, hh - cr)} l ${pPt(hw, hh - cr + cr * k)} ${pPt(hw - cr + cr * k, hh)} ${pPt(hw - cr, hh)} c ${pPt(-hw + cr, hh)} l ${pPt(-hw + cr - cr * k, hh)} ${pPt(-hw, hh - cr + cr * k)} ${pPt(-hw, hh - cr)} c ${pPt(-hw, -hh + cr)} l ${pPt(-hw, -hh + cr - cr * k)} ${pPt(-hw + cr - cr * k, -hh)} ${pPt(-hw + cr, -hh)} c h`;
+      };
+      const pathStr = buildShapePath();
+      if (fillOp > 0) {
+        const gs = getFillAlphaGs(fillOp);
+        ops.push(`q /${gs} gs ${hexToRgbPdf(nHex)} rg ${pathStr} f Q`);
+      }
+      ops.push(`${isDash ? '[5 3] 0 d ' : '[] 0 d '}${lw.toFixed(2)} w ${hexToRgbPdf(nHex)} RG ${pathStr} S [] 0 d`);
+      if (note.text) {
+        const lines = note.text.split('\n');
+        const fs = (note.fontSize ?? (isHighlight ? 11 : 12.5)) * scale;
+        const lineH = (note.fontSize ?? (isHighlight ? 11 : 12.5)) * 1.28;
+        if (isHighlight) {
+          const lp = note.labelPos ?? 'top';
+          const baseLy = lp === 'bottom' ? hh + 13 : lp === 'inside' ? -hh + 16 : -hh - 6;
+          lines.forEach((ln, idx) => {
+            pushFormattedText(ln, rx(0, baseLy + idx * lineH), ry(0, baseLy + idx * lineH), fs, nHex, 'center');
+          });
+        } else {
+          const yOff = note.kind === 'shape_triangle' ? hh * 0.25 : note.kind === 'shape_callout' ? -Math.min(18, bh * 0.28) / 2 : 0;
+          const startY = yOff - ((lines.length - 1) * lineH) / 2;
+          lines.forEach((ln, idx) => {
+            pushFormattedText(ln, rx(0, startY + idx * lineH), ry(0, startY + idx * lineH), fs, nHex, 'center');
+          });
+        }
+      }
     } else if (note.kind === 'plus') {
       ops.push(`${tx(note.x - 8)} ${ty(note.y)} m ${tx(note.x + 8)} ${ty(note.y)} l S`);
       ops.push(`${tx(note.x)} ${ty(note.y - 8)} m ${tx(note.x)} ${ty(note.y + 8)} l S`);
@@ -1772,12 +1881,17 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
 
   const stream = ops.join('\n');
   const fontName = style.font.includes('Times') ? 'Times-Bold' : 'Helvetica-Bold';
+  const gsObjects = alphaStates.map((st, idx) => `${6 + idx} 0 obj\n<< /Type /ExtGState /ca ${st.ca.toFixed(2)} >>\nendobj\n`);
+  const gsResDict = alphaStates.length > 0
+    ? ` /ExtGState << ${alphaStates.map((st, idx) => `/${st.name} ${6 + idx} 0 R`).join(' ')} >>`
+    : '';
   const objects = [
     '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
     '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
-    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W.toFixed(2)} ${H.toFixed(2)}] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`,
+    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W.toFixed(2)} ${H.toFixed(2)}] /Resources << /Font << /F1 4 0 R >>${gsResDict} >> /Contents 5 0 R >>\nendobj\n`,
     `4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /${fontName} >>\nendobj\n`,
     `5 0 obj\n<< /Length ${stream.length} >>\nstream\n${stream}\nendstream\nendobj\n`,
+    ...gsObjects,
   ];
 
   let pdf = '%PDF-1.4\n';
@@ -1858,16 +1972,20 @@ export function parseCompChemOutputAnalysis(content: string): CompChemOutputAnal
   const oZpe = content.match(/Zero point energy\s*\.+\s*(-?\d+\.\d+)/i);
   if (oZpe) zpeHartree = Number(oZpe[1]);
 
-  // HOMO-LUMO gap (Gaussian Alpha occ / virt)
+  // HOMO-LUMO gap (Gaussian Alpha occ / virt from the final SCF block)
   let homoLumoGapEv: number | undefined;
   const occMatches = [...content.matchAll(/Alpha\s+occ\.\s+eigenvalues\s+--\s+([^\n]+)/g)];
-  const virtMatches = [...content.matchAll(/Alpha\s+virt\.\s+eigenvalues\s+--\s+([^\n]+)/g)];
-  if (occMatches.length && virtMatches.length) {
-    const lastOccNums = occMatches[occMatches.length - 1][1].trim().split(/\s+/).map(Number).filter(Number.isFinite);
-    const firstVirtNums = virtMatches[0][1].trim().split(/\s+/).map(Number).filter(Number.isFinite);
-    if (lastOccNums.length && firstVirtNums.length) {
-      const gapEh = firstVirtNums[0] - lastOccNums[lastOccNums.length - 1];
-      if (gapEh > 0 && gapEh < 2) homoLumoGapEv = gapEh * 27.211386;
+  if (occMatches.length) {
+    const lastOcc = occMatches[occMatches.length - 1];
+    const lastOccEnd = (lastOcc.index ?? 0) + lastOcc[0].length;
+    const nextVirt = content.slice(lastOccEnd).match(/Alpha\s+virt\.\s+eigenvalues\s+--\s+([^\n]+)/);
+    if (nextVirt) {
+      const lastOccNums = (lastOcc[1].match(/-?\d+\.\d+/g) ?? []).map(Number);
+      const firstVirtNums = (nextVirt[1].match(/-?\d+\.\d+/g) ?? []).map(Number);
+      if (lastOccNums.length && firstVirtNums.length) {
+        const gapEh = firstVirtNums[0] - lastOccNums[lastOccNums.length - 1];
+        if (gapEh > 0 && gapEh < 2) homoLumoGapEv = gapEh * 27.211386;
+      }
     }
   }
 
@@ -1992,16 +2110,26 @@ export function parseCompChemOutputAnalysis(content: string): CompChemOutputAnal
       });
     }
   } else if (isOrca) {
-    const absBlock = content.match(/ABSORPTION SPECTRUM VIA TRANSITION ELECTRIC DIPOLE MOMENTS[\s\S]*?-+\s*\n([\s\S]*?)\n\s*\n/);
+    const absBlock = content.match(/ABSORPTION SPECTRUM VIA TRANSITION ELECTRIC DIPOLE MOMENTS[\s\S]*?-+\s*\n([\s\S]*?)(?:\n\s*\n|$)/);
     if (absBlock) {
       for (const line of absBlock[1].split(/\r?\n/)) {
-        const m = line.match(/^\s*(\d+(?:-\d+[A-Z])?)\s+(\d+\.\d+)\s+(\d+\.\d+)\s+(\d+\.\d+)/);
-        if (m) {
-          const v1 = Number(m[2]);
-          const v2 = Number(m[3]);
-          const osc = Number(m[4]);
-          const nm = v1 > 100 ? v2 : v2 > 50 ? v2 : 1239.8419 / Math.max(0.01, v1);
-          const energyEv = 1239.8419 / Math.max(1, nm);
+        // ORCA 6: " 0-1A -> 1-1A   3.52750   28451.2   351.5   0.123456 ..."
+        const m6 = line.match(/^\s*(\S+\s*->\s*\S+)\s+(\d+\.\d+)\s+(\d+\.\d+)\s+(\d+\.\d+)\s+(\d+\.\d+)/);
+        if (m6) {
+          const energyEv = Number(m6[2]);
+          const nm = Number(m6[4]);
+          const osc = Number(m6[5]);
+          tddftStates.push({ label: `S${tddftStates.length + 1}`, energyEv, nm, osc });
+          continue;
+        }
+        // ORCA 5: "  1   28451.2   351.5   0.123456 ..."
+        const m5 = line.match(/^\s*(\d+(?:-\d+[A-Z])?)\s+(\d+\.\d+)\s+(\d+\.\d+)\s+(\d+\.\d+)/);
+        if (m5) {
+          const v1 = Number(m5[2]);
+          const v2 = Number(m5[3]);
+          const osc = Number(m5[4]);
+          const nm = v1 > 100 ? v2 : v2 > 50 ? v2 : 1239.84193 / Math.max(0.01, v1);
+          const energyEv = 1239.84193 / Math.max(1, nm);
           tddftStates.push({ label: `S${tddftStates.length + 1}`, energyEv, nm, osc });
         }
       }
