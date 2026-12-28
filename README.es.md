@@ -33,7 +33,7 @@
 
 La mayoría de los editores químicos tienen licencias caras, barras de herramientas recargadas de aspecto anticuado y ninguna conexión con la química computacional.
 
-Radicraft es open source y ligero, con una interfaz moderna e intuitiva. La pantalla se mantiene despejada y las herramientas que necesitas para trabajo computacional vienen integradas, así que puedes pasar de un boceto 2D a archivos de entrada, análisis de resultados y figuras de publicación en un solo lugar.
+Radicraft es open source y ligero, con una interfaz moderna e intuitiva. La pantalla se mantiene despejada y las herramientas que necesitas para trabajo computacional vienen integradas, así que puedes pasar de un boceto 2D a archivos de entrada y figuras de publicación en un solo lugar.
 
 ---
 
@@ -49,10 +49,7 @@ Pulsa `Ctrl+K` para importar compuestos por nombre, número CAS, SMILES o InChI,
 La fórmula, masa exacta, aductos ESI-MS y etiquetas CIP (*R*/*S*, *E*/*Z*) se actualizan en local mientras dibujas. También puedes consultar el nombre IUPAC y el InChIKey en PubChem bajo demanda o activando la búsqueda automática en Ajustes. Puedes reflejar una molécula respecto a un plano para obtener su enantiómero, o seleccionar dos estructuras para comprobar si son idénticas, enantiómeros, diastereómeros o isómeros constitucionales.
 
 ### Del boceto 2D a Gaussian y ORCA
-Genera inputs de Gaussian 16 (`.com`) y ORCA 5/6 (`.inp`) desde tu dibujo 2D, con soporte para DFT, métodos post-HF y *coupled-cluster* (`HF`, `MP2`/`SCS-MP2`, `B2PLYP`, `CCSD`/`CCSD(T)`/`DLPNO-CCSD(T)`), dispersión, solvatación, TD-DFT y corrección BSSE por fragmento. También puedes inspeccionar los confórmeros 3D MMFF94 y matrices Z generados en segundo plano.
-
-### Análisis de resultados y espectros vectoriales
-Cuando termine un cálculo, suelta el archivo `.log` o `.out` sobre el lienzo. Puedes consultar energías SCF y de Gibbs, encontrar frecuencias imaginarias y exportar espectros IR y UV-Vis (TD-DFT) como gráficos vectoriales.
+Genera inputs de Gaussian 16 (`.com`) y ORCA 5/6 (`.inp`) desde tu dibujo 2D, con soporte para DFT, métodos post-HF y *coupled-cluster* (`HF`, `MP2`/`SCS-MP2`, `B2PLYP`, `CCSD`/`CCSD(T)`/`DLPNO-CCSD(T)`), dispersión, solvatación, TD-DFT y corrección BSSE por fragmento. También puedes inspeccionar los confórmeros 3D MMFF94 y matrices Z generados en segundo plano. Para analizar resultados cuánticos (`.log`, `.out`) y archivos volumétricos `.cube`, recomendamos **Eigenblick**.
 
 ### Fotoquímica y perfiles de energía
 Radicraft incluye diagramas de Jablonski editables y un generador de coordenada de reacción compatible con `kcal/mol`, `kJ/mol` y `eV`.

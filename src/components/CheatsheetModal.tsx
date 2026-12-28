@@ -54,7 +54,7 @@ export function CheatsheetModal({ lang, onClose }: Props) {
           <div className="cs-section">
             <h3>{L('Química computacional y flujo pro', 'Comp-chem & pro workflow')}</h3>
             <div className="cs-row"><span><kbd>Ctrl+K</kbd></span><span>{L('Importar Nombre, CAS, SMILES, InChI, PDB, CIF, CDXML', 'Import Name, CAS, SMILES, InChI, PDB, CIF, CDXML')}</span></div>
-            <div className="cs-row"><span>{L('Arrastrar .log/.out', 'Drop .log/.out')}</span><span>{L('Analizar Gaussian/ORCA + espectros IR y UV-Vis SVG', 'Analyze Gaussian/ORCA + vector IR & UV-Vis spectra')}</span></div>
+            <div className="cs-row"><span>{L('Gaussian / ORCA', 'Gaussian / ORCA')}</span><span>{L('Generar inputs .com/.inp desde tu dibujo 2D', 'Generate .com/.inp inputs from your 2D sketch')}</span></div>
             <div className="cs-row"><span>{L('Doble clic elemento', 'Double-click item')}</span><span>{L('Editar flecha, orbital, texto enriquecido o LaTeX (\\ce{})', 'Edit arrow, orbital, rich text or LaTeX (\\ce{})')}</span></div>
             <div className="cs-row"><span><kbd>Ctrl+Shift+C</kbd></span><span>{L('Copiar PNG 600 DPI transparente', 'Copy transparent 600 DPI PNG')}</span></div>
             <div className="cs-row"><span>{L('Arrastrar imagen', 'Drop image')}</span><span>{L('Calco de fondo (no se exporta) · Doble clic pestaña renombra', 'Tracing overlay (not exported) · Double-click tab renames')}</span></div>

@@ -33,7 +33,7 @@
 
 Most chemical editors have expensive licenses, crowded toolbars that look dated and no link to computational chemistry.
 
-Radicraft is open source and lightweight, with a modern and intuitive interface. The screen stays uncluttered, and the tools you need for computational work are built in, so you can go from a 2D sketch to input files, output analysis and publication figures in one place.
+Radicraft is open source and lightweight, with a modern and intuitive interface. The screen stays uncluttered, and the tools you need for computational work are built in, so you can go from a 2D sketch to input files and publication figures in one place.
 
 ---
 
@@ -63,7 +63,7 @@ You can also mirror a molecule to get its enantiomer, or select two structures t
 
 Your 2D drawing can become a Gaussian 16 or ORCA 5/6 input file, with options ranging from DFT to coupled-cluster methods, including dispersion, solvation and TD-DFT. If you want to check the starting geometry, you can inspect the 3D conformers and Z-matrices.
 
-Once the job finishes, drop the output file onto the canvas. You can check energies, look for imaginary frequencies and export IR and UV-Vis spectra as vector graphics.
+For analyzing quantum chemistry outputs (`.log`, `.out`) and volumetric `.cube` files, we recommend **Eigenblick**.
 
 ### Photochemistry and energy profiles
 

@@ -323,10 +323,10 @@ export function QuickImportModal({ lang = 'es', offlineMode = false, hasExisting
         )}
 
         <label className="file-drop">
-          {bi(lang, 'Abrir archivo (.mol, .sdf, .cdxml, .xyz, .cif, .pdb, .log/.out, .cube, .json)', 'Open file (.mol, .sdf, .cdxml, .xyz, .cif, .pdb, .log/.out, .cube, .json)')}
+          {bi(lang, 'Abrir archivo (.mol, .sdf, .cdxml, .xyz, .cif, .pdb, .com/.inp, .json)', 'Open file (.mol, .sdf, .cdxml, .xyz, .cif, .pdb, .com/.inp, .json)')}
           <input
             type="file"
-            accept=".mol,.sdf,.cdxml,.xyz,.cif,.pdb,.log,.out,.com,.gjf,.inp,.cube,.cub,.json"
+            accept=".mol,.sdf,.cdxml,.xyz,.cif,.pdb,.com,.gjf,.inp,.json"
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) void handleFilePicked(f);
