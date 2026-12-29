@@ -431,6 +431,9 @@ export default function App() {
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; canvasPt: { x: number; y: number }; atomId?: string; bondId?: string; noteId?: string; isSelection?: boolean } | null>(null);
   const [chainCisIndices, setChainCisIndices] = useState<number[]>([]);
   const [chainLockedBaseAngle, setChainLockedBaseAngle] = useState<number | null>(null);
+  const chainDragRef = useRef<{ startPt: { x: number; y: number }; moved: boolean } | null>(null);
+  const [chainLengthDialog, setChainLengthDialog] = useState<{ start: { x: number; y: number }; angle: number } | null>(null);
+  const [chainLengthInput, setChainLengthInput] = useState('8');
   const [chainFlip, setChainFlip] = useState<1 | -1>(1);
   const [dialog, setDialog] = useState<'smiles' | 'text' | 'name' | null>(null);
   const [dialogText, setDialogText] = useState('');
@@ -1024,6 +1027,32 @@ export default function App() {
       }
     }
     return best;
+  };
+  const getHexSublatticeChainFlip = (p: { x: number; y: number }): 1 | -1 | null => {
+    if (gridMode !== 'hex' || !gridSnap) return null;
+    const gScale = gridScale / 100;
+    const sBond = activeBondLen * gScale;
+    const sW = sBond * Math.sqrt(3);
+    const sH = sBond * 3;
+    const rad = (gridAngle * Math.PI) / 180;
+    const cos = Math.cos(rad), sin = Math.sin(rad);
+    const u = p.x * cos + p.y * sin;
+    const v = -p.x * sin + p.y * cos;
+    const lu = ((u % sW) + sW) % sW;
+    const lv = ((v % sH) + sH) % sH;
+    // Sublattice A: right-going hex edge slopes down-right (+30°, flip = -1)
+    // Sublattice B: right-going hex edge slopes up-right (-30°, flip = 1)
+    const dA = Math.min(
+      Math.hypot(lu - sW / 2, lv - sBond * 0.5),
+      Math.hypot(lu, lv - sBond * 2.0),
+      Math.hypot(lu - sW, lv - sBond * 2.0),
+    );
+    const dB = Math.min(
+      Math.hypot(lu, lv - sBond * 1.0),
+      Math.hypot(lu - sW, lv - sBond * 1.0),
+      Math.hypot(lu - sW / 2, lv - sBond * 2.5),
+    );
+    return dA < dB ? -1 : 1;
   };
   const rotatePointsAround = (atoms: Atom[], cx: number, cy: number, deg: number) => {
     if (!deg) return atoms;
@@ -1938,46 +1967,22 @@ export default function App() {
       if (!chainStart) {
         const anchor = atom ?? nearestAtom(p);
         const startPt = anchor ? { x: anchor.x, y: anchor.y } : (event.altKey ? p : snapToHexPoint(p, 'vertex', 24));
+        const autoFlip = event.altKey ? null : getHexSublatticeChainFlip(startPt);
+        if (autoFlip !== null) setChainFlip(autoFlip);
+        if (event.shiftKey) {
+          setChainLengthDialog({ start: startPt, angle: 0 });
+          return;
+        }
         setChainStart(startPt);
         setChainEnd(startPt);
         setChainCisIndices([]);
         setChainLockedBaseAngle(null);
+        chainDragRef.current = { startPt, moved: false };
         return;
       }
       // Second click commits the chain
-      const distance = Math.hypot(p.x - chainStart.x, p.y - chainStart.y);
-      if (distance > 18) {
-        const pts = buildZigzagChainPoints(chainStart, p, chainCisIndices, chainFlip, chainLockedBaseAngle);
-        const startAnchor = nearestAtom(chainStart);
-        const addedAtoms: Atom[] = [];
-        const drawCol = activeDrawColor ? { color: activeDrawColor } : {};
-        const chainIds: string[] = pts.map((pt, i) => {
-          if (i === 0 && startAnchor) return startAnchor.id;
-          const existing = drawing.atoms.find((a) => Math.hypot(a.x - pt.x, a.y - pt.y) < 10);
-          if (existing) return existing.id;
-          const created: Atom = { id: id(), x: pt.x, y: pt.y, element: 'C', ...drawCol };
-          addedAtoms.push(created);
-          return created.id;
-        });
-        const existingEdges = new Set(drawing.bonds.map((b) => [b.a, b.b].sort().join(':')));
-        const bonds: Bond[] = [];
-        for (let i = 0; i < chainIds.length - 1; i += 1) {
-          const aId = chainIds[i], bId = chainIds[i + 1];
-          if (aId === bId) continue;
-          const key = [aId, bId].sort().join(':');
-          if (!existingEdges.has(key)) {
-            existingEdges.add(key);
-            bonds.push({ id: id(), a: aId, b: bId, kind: 'single', ...drawCol });
-          }
-        }
-        if (addedAtoms.length || bonds.length) {
-          commit({ ...drawing, atoms: [...drawing.atoms, ...addedAtoms], bonds: [...drawing.bonds, ...bonds] });
-        }
-      }
-      setChainStart(null);
-      setChainEnd(null);
-      setChainCisIndices([]);
-      setChainLockedBaseAngle(null);
+      commitChainBetween(chainStart, p);
+      chainDragRef.current = null;
       return;
     }
     if (tool === 'curved' || tool === 'fishhook') {
@@ -2275,7 +2280,12 @@ export default function App() {
       }
       movedPointer.current = Math.hypot(p.x - dragInfo.start.x, p.y - dragInfo.start.y) >= 4;
     }
-    if (tool === 'chain' && chainStart) setChainEnd(p);
+    if (tool === 'chain' && chainStart) {
+      setChainEnd(p);
+      if (chainDragRef.current && Math.hypot(p.x - chainDragRef.current.startPt.x, p.y - chainDragRef.current.startPt.y) > 16) {
+        chainDragRef.current.moved = true;
+      }
+    }
     if (drag) {
       const baseDrawing = dragSnapshot.current ?? drawing;
       let totalDx = p.x - drag.startX;
@@ -2364,6 +2374,47 @@ export default function App() {
       ? gridRad + Math.round((rawAngle - gridRad) / (Math.PI / 3)) * (Math.PI / 3)
       : rawAngle;
   };
+  const commitChainBetween = (
+    start: { x: number; y: number },
+    end: { x: number; y: number },
+    override?: { cisIndices?: number[]; lockedBaseAngle?: number | null },
+  ) => {
+    const distance = Math.hypot(end.x - start.x, end.y - start.y);
+    if (distance > 18) {
+      const cis = override?.cisIndices ?? chainCisIndices;
+      const locked = override && 'lockedBaseAngle' in override ? override.lockedBaseAngle : chainLockedBaseAngle;
+      const pts = buildZigzagChainPoints(start, end, cis, chainFlip, locked);
+      const startAnchor = nearestAtom(start);
+      const addedAtoms: Atom[] = [];
+      const drawCol = activeDrawColor ? { color: activeDrawColor } : {};
+      const chainIds: string[] = pts.map((pt, i) => {
+        if (i === 0 && startAnchor) return startAnchor.id;
+        const existing = drawing.atoms.find((a) => Math.hypot(a.x - pt.x, a.y - pt.y) < 10);
+        if (existing) return existing.id;
+        const created: Atom = { id: id(), x: pt.x, y: pt.y, element: 'C', ...drawCol };
+        addedAtoms.push(created);
+        return created.id;
+      });
+      const existingEdges = new Set(drawing.bonds.map((b) => [b.a, b.b].sort().join(':')));
+      const bonds: Bond[] = [];
+      for (let i = 0; i < chainIds.length - 1; i += 1) {
+        const aId = chainIds[i], bId = chainIds[i + 1];
+        if (aId === bId) continue;
+        const key = [aId, bId].sort().join(':');
+        if (!existingEdges.has(key)) {
+          existingEdges.add(key);
+          bonds.push({ id: id(), a: aId, b: bId, kind: 'single', ...drawCol });
+        }
+      }
+      if (addedAtoms.length || bonds.length) {
+        commit({ ...drawing, atoms: [...drawing.atoms, ...addedAtoms], bonds: [...drawing.bonds, ...bonds] });
+      }
+    }
+    setChainStart(null);
+    setChainEnd(null);
+    setChainCisIndices([]);
+    setChainLockedBaseAngle(null);
+  };
   const buildZigzagChainPoints = (
     start: { x: number; y: number },
     end: { x: number; y: number },
@@ -2376,7 +2427,7 @@ export default function App() {
     const snapHex = gridMode === 'hex' && gridSnap;
     const segLen = snapHex ? activeBondLen * (gridScale / 100) : activeBondLen;
     const stepForward = segLen * Math.cos(Math.PI / 6);
-    const count = Math.max(1, Math.min(24, Math.round(dist / stepForward)));
+    const count = Math.max(1, Math.min(40, Math.round(dist / stepForward)));
     const baseAngle = lockedBaseAngle ?? computeChainBaseAngle(start, end);
     const cisSet = new Set(cisIndices);
     const pts: Array<{ x: number; y: number }> = [{ x: start.x, y: start.y }];
@@ -2453,6 +2504,11 @@ export default function App() {
       setSelected([newNote.id]);
       setCurvedDrag(null);
       movedPointer.current = true;
+      return;
+    }
+    if (tool === 'chain' && chainStart && chainDragRef.current?.moved) {
+      commitChainBetween(chainStart, chainEnd ?? point(event));
+      chainDragRef.current = null;
       return;
     }
     if (lassoPoints) {
@@ -4721,7 +4777,7 @@ export default function App() {
       }
     }
 
-    // Live cis/trans toggle on the CURRENT bond index while placing a 2-click aliphatic chain
+    // Live cis/trans toggle on the NEXT bond index while placing a 2-click aliphatic chain
     if (tool === 'chain' && chainStart && chainEnd) {
       if (key === 'r' || key === 'f') {
         event.preventDefault();
@@ -4729,19 +4785,19 @@ export default function App() {
         const segLen = snapHex ? activeBondLen * (gridScale / 100) : activeBondLen;
         const stepForward = segLen * Math.cos(Math.PI / 6);
         const curCount = Math.max(1, Math.min(24, Math.round(Math.hypot(chainEnd.x - chainStart.x, chainEnd.y - chainStart.y) / stepForward)));
-        const lastBondIdx = curCount - 1;
-        if (lastBondIdx >= 1) {
-          setChainCisIndices((prev) => {
-            const exists = prev.includes(lastBondIdx);
-            const next = exists ? prev.filter((idx) => idx !== lastBondIdx) : [...prev.filter((idx) => idx < curCount), lastBondIdx];
-            if (next.length > 0 && chainLockedBaseAngle === null) {
-              setChainLockedBaseAngle(computeChainBaseAngle(chainStart, chainEnd));
-            } else if (next.length === 0) {
-              setChainLockedBaseAngle(null);
-            }
-            return next;
-          });
-        }
+        const nextBondIdx = Math.min(23, curCount);
+        setChainCisIndices((prev) => {
+          const exists = prev.includes(nextBondIdx);
+          const next = exists
+            ? prev.filter((idx) => idx !== nextBondIdx)
+            : [...prev.filter((idx) => idx < curCount), nextBondIdx];
+          if (next.length > 0 && chainLockedBaseAngle === null) {
+            setChainLockedBaseAngle(computeChainBaseAngle(chainStart, chainEnd));
+          } else if (next.length === 0) {
+            setChainLockedBaseAngle(null);
+          }
+          return next;
+        });
         return;
       }
       if (event.key === 'Tab') {
@@ -5477,7 +5533,11 @@ export default function App() {
                 </button>
               </div>
               {ringMenuOpen && <div className="ring-popover">{templates.map((item) => <button className={tool === 'ring' && ringTemplate.name === item.name ? 'active' : ''} key={item.name} onClick={() => { setRingTemplate(item); setTool('ring'); setRingMenuOpen(false); }}>{trRingName(lang, item.name)}</button>)}</div>}
-              {openSections.ringsMore && <div className="ring-library-box">
+            </>}
+          </div>
+          <div className="tool-group">
+            <button className="group-toggle" onClick={() => toggleSection('ringsMore')}><span>{L(`BIBLIOTECA (${RING_LIBRARY.length + 1})`, `LIBRARY (${RING_LIBRARY.length + 1})`)}</span><span className="chev">{openSections.ringsMore ? '▾' : '▸'}</span></button>
+            {openSections.ringsMore && <div className="ring-library-box">
                 <div className="custom-tpl-bar">
                   <button type="button" className="save-tpl-btn" onClick={saveSelectionAsCustomTemplate} title={L('Guardar la molécula o selección actual en Mis plantillas', 'Save current molecule or selection to My Templates')}>{t('saveCustomTpl')}</button>
                   {customTemplates.length > 0 && (
@@ -5525,8 +5585,6 @@ export default function App() {
                   );
                 })}
               </div>}
-              <button className="section-more-btn" onClick={() => toggleSection('ringsMore')}>{openSections.ringsMore ? t('lessTemplates') : `${t('fullLibrary')} (${RING_LIBRARY.length + 1})`}</button>
-            </>}
           </div>
           <div className="tool-group">
             <button className="group-toggle" onClick={() => toggleSection('tools')}><span>{t('secTools')}</span><span className="chev">{openSections.tools ? '▾' : '▸'}</span></button>
@@ -6788,7 +6846,10 @@ export default function App() {
               const pts = buildZigzagChainPoints(chainStart, chainEnd, chainCisIndices, chainFlip, chainLockedBaseAngle);
               const last = pts[pts.length - 1];
               const lastBondIsCis = chainCisIndices.includes(pts.length - 2);
-              return <g className="chain-preview" pointerEvents="none"><polyline points={pts.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" stroke={previewColor} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/><circle cx={chainStart.x} cy={chainStart.y} r="4.5" fill="#fff" stroke={previewColor} strokeWidth="1.6"/><rect x={last.x - 28} y={last.y - 32} width="56" height="19" rx="9" fill={lastBondIsCis ? '#f43f5e' : previewColor}/><text x={last.x} y={last.y - 19} textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#fff">{pts.length} C{lastBondIsCis ? ' · cis' : ''}</text></g>;
+              const nextBondIsCis = chainCisIndices.includes(pts.length - 1);
+              const badgeText = `${pts.length} C${lastBondIsCis ? ' · cis' : ''}${nextBondIsCis ? L(' · sig: cis', ' · next: cis') : ''}`;
+              const badgeW = nextBondIsCis ? 96 : lastBondIsCis ? 68 : 48;
+              return <g className="chain-preview" pointerEvents="none"><polyline points={pts.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" stroke={previewColor} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/><circle cx={chainStart.x} cy={chainStart.y} r="4.5" fill="#fff" stroke={previewColor} strokeWidth="1.6"/><rect x={last.x - badgeW / 2} y={last.y - 32} width={badgeW} height="19" rx="9" fill={(lastBondIsCis || nextBondIsCis) ? '#f43f5e' : previewColor}/><text x={last.x} y={last.y - 19} textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#fff">{badgeText}</text></g>;
             })()}
             {activeGuides.x !== undefined && <line className="align-guide" x1={activeGuides.x} y1={-4000} x2={activeGuides.x} y2={4000} stroke="#f43f5e" strokeWidth="1" strokeDasharray="5 4" pointerEvents="none"/>}
             {activeGuides.y !== undefined && <line className="align-guide" x1={-4000} y1={activeGuides.y} x2={4000} y2={activeGuides.y} stroke="#f43f5e" strokeWidth="1" strokeDasharray="5 4" pointerEvents="none"/>}
@@ -6832,17 +6893,18 @@ export default function App() {
             }
           };
 
-          const toggleChainLastCis = () => {
+          const toggleChainNextCis = () => {
             if (!chainStart || !chainEnd) return;
             const snapHex = gridMode === 'hex' && gridSnap;
             const segLen = snapHex ? activeBondLen * (gridScale / 100) : activeBondLen;
             const stepForward = segLen * Math.cos(Math.PI / 6);
             const curCount = Math.max(1, Math.min(24, Math.round(Math.hypot(chainEnd.x - chainStart.x, chainEnd.y - chainStart.y) / stepForward)));
-            const lastBondIdx = curCount - 1;
-            if (lastBondIdx < 1) return;
+            const nextBondIdx = Math.min(23, curCount);
             setChainCisIndices((prev) => {
-              const exists = prev.includes(lastBondIdx);
-              const next = exists ? prev.filter((idx) => idx !== lastBondIdx) : [...prev.filter((idx) => idx < curCount), lastBondIdx];
+              const exists = prev.includes(nextBondIdx);
+              const next = exists
+                ? prev.filter((idx) => idx !== nextBondIdx)
+                : [...prev.filter((idx) => idx < curCount), nextBondIdx];
               if (next.length > 0 && chainLockedBaseAngle === null) {
                 setChainLockedBaseAngle(computeChainBaseAngle(chainStart, chainEnd));
               } else if (next.length === 0) {
@@ -6856,8 +6918,8 @@ export default function App() {
           if (tool === 'chain') {
             items = chainStart && chainEnd ? (
               <>
-                <button type="button" className="canvas-hint-btn" onClick={toggleChainLastCis}>
-                  cis / trans <kbd>R</kbd>/<kbd>F</kbd>
+                <button type="button" className="canvas-hint-btn" onClick={toggleChainNextCis}>
+                  {L('sig. cis/trans', 'next cis/trans')} <kbd>R</kbd>/<kbd>F</kbd>
                 </button>
                 <button type="button" className="canvas-hint-btn" onClick={() => setChainFlip((v) => (v === 1 ? -1 : 1))}>
                   ⇄ {L('Invertir zigzag', 'Flip zigzag')} <kbd>Tab</kbd>
@@ -6866,9 +6928,23 @@ export default function App() {
               </>
             ) : (
               <>
-                <span>{L('2 clics para trazar', '2 clicks to draw')}</span>
-                <span><kbd>R</kbd>/<kbd>F</kbd>: cis/trans</span>
-                <span><kbd>Tab</kbd>: {L('invertir zigzag', 'flip zigzag')}</span>
+                <button
+                  type="button"
+                  className="canvas-hint-btn"
+                  onClick={() => {
+                    const rect = svgRef.current?.getBoundingClientRect();
+                    const scale = zoom / 100 || 1;
+                    const cx = rect ? (rect.width * 0.38 - pan.x) / scale : 360;
+                    const cy = rect ? (rect.height * 0.5 - pan.y) / scale : 280;
+                    setChainLengthDialog({ start: snapToHexPoint({ x: cx, y: cy }, 'vertex', 24), angle: 0 });
+                  }}
+                >
+                  # {L('Longitud', 'Length')}
+                </button>
+                <span>{L('Arrastrar o 2 clics', 'Drag or 2 clicks')}</span>
+                <span><kbd>Shift</kbd>+{L('clic', 'click')}: # C</span>
+                <span><kbd>R</kbd>/<kbd>F</kbd>: {L('sig. cis/trans', 'next cis/trans')}</span>
+                <span><kbd>Tab</kbd>: {L('invertir', 'flip')}</span>
                 <span><kbd>Esc</kbd>: {L('cancelar', 'cancel')}</span>
               </>
             );
@@ -7322,6 +7398,82 @@ export default function App() {
       <div className="custom-labels" style={{ marginTop: 10 }}>{[50, 75, 85, 115, 125, 150, 200].map((pct) => <button key={pct} onClick={() => { scaleSelectionByPercent(pct); setScaleDialogOpen(false); }}>{pct}%</button>)}</div>
       <div className="dialog-actions"><button className="outline-btn" onClick={() => setScaleDialogOpen(false)}>{L('Cancelar', 'Cancel')}</button><button className="primary-btn" onClick={() => { scaleSelectionByPercent(Number(scaleInput)); setScaleDialogOpen(false); }}>{L('Aplicar', 'Apply')}</button></div>
     </div></div>}
+    {chainLengthDialog && (() => {
+      const applyChainCount = (rawCount: number, angleDeg: number) => {
+        const atomCount = Math.max(2, Math.min(40, Math.round(rawCount)));
+        const snapHex = gridMode === 'hex' && gridSnap;
+        const segLen = snapHex ? activeBondLen * (gridScale / 100) : activeBondLen;
+        const stepForward = segLen * Math.cos(Math.PI / 6);
+        const rad = (angleDeg * Math.PI) / 180;
+        const dist = (atomCount - 1) * stepForward;
+        const end = {
+          x: chainLengthDialog.start.x + Math.cos(rad) * dist,
+          y: chainLengthDialog.start.y + Math.sin(rad) * dist,
+        };
+        commitChainBetween(chainLengthDialog.start, end, { cisIndices: [], lockedBaseAngle: rad });
+        setChainLengthDialog(null);
+      };
+      return (
+        <div className="modal-backdrop" onClick={() => setChainLengthDialog(null)}>
+          <div className="dialog" style={{ width: 'min(370px, 94vw)' }} onClick={(e) => e.stopPropagation()}>
+            <div className="dialog-head">
+              <div>
+                <span className="eyebrow">{L('CADENA ALIFÁTICA · SHIFT+CLIC', 'ALIPHATIC CHAIN · SHIFT+CLICK')}</span>
+                <h2>{L('Número de carbonos', 'Carbon count')}</h2>
+              </div>
+              <button onClick={() => setChainLengthDialog(null)}>×</button>
+            </div>
+            <input
+              className="text-input"
+              type="number"
+              min={2}
+              max={40}
+              step={1}
+              value={chainLengthInput}
+              onChange={(e) => setChainLengthInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  const n = Number(chainLengthInput);
+                  if (Number.isFinite(n)) applyChainCount(n, chainLengthDialog.angle);
+                } else if (e.key === 'Escape') {
+                  setChainLengthDialog(null);
+                }
+              }}
+              autoFocus
+            />
+            <div className="custom-labels" style={{ marginTop: 10 }}>
+              {[4, 6, 8, 10, 12, 16, 18, 20].map((n) => (
+                <button key={n} type="button" onClick={() => applyChainCount(n, chainLengthDialog.angle)}>{n} C</button>
+              ))}
+            </div>
+            <div className="custom-labels" style={{ marginTop: 6 }}>
+              {[
+                { l: '→ 0°', v: 0 },
+                { l: '↗ -30°', v: -30 },
+                { l: '↘ 30°', v: 30 },
+                { l: '↓ 90°', v: 90 },
+              ].map((a) => (
+                <button
+                  key={a.v}
+                  type="button"
+                  className={chainLengthDialog.angle === a.v ? 'active' : ''}
+                  onClick={() => setChainLengthDialog((prev) => (prev ? { ...prev, angle: a.v } : null))}
+                >
+                  {a.l}
+                </button>
+              ))}
+            </div>
+            <div className="dialog-actions">
+              <button className="outline-btn" onClick={() => setChainLengthDialog(null)}>{L('Cancelar', 'Cancel')}</button>
+              <button className="primary-btn" onClick={() => {
+                const n = Number(chainLengthInput);
+                if (Number.isFinite(n)) applyChainCount(n, chainLengthDialog.angle);
+              }}>{L('Insertar cadena', 'Insert chain')}</button>
+            </div>
+          </div>
+        </div>
+      );
+    })()}
     {rotationDialog && <div className="modal-backdrop" onClick={() => setRotationDialog(null)}><div className="dialog" style={{ width: 'min(370px, 94vw)' }} onClick={(e) => e.stopPropagation()}><div className="dialog-head"><div><span className="eyebrow">{L('ÁNGULO PERSONALIZADO · TAB', 'CUSTOM ANGLE · TAB')}</span><h2>{rotationDialog === 'ring' ? L(`Ángulo de ${ringTemplate.name}`, `${trRingName(lang, ringTemplate.name)} angle`) : rotationDialog === 'mirror' ? L('Ángulo del plano espejo', 'Mirror plane angle') : rotationDialog === 'orbital' ? L('Ángulo del orbital', 'Orbital angle') : rotationDialog === 'arrow' ? L('Ángulo de la flecha', 'Arrow angle') : L('Rotar selección', 'Rotate selection')}</h2></div><button onClick={() => setRotationDialog(null)}>×</button></div>
       <label className="dialog-label">{rotationDialog === 'mirror' ? L('Ángulo en grados (90° = vertical, 0° = horizontal)', 'Angle in degrees (90° = vertical, 0° = horizontal)') : L('Ángulo en grados (ej. 15, 30, 45, −30, 90, 180)', 'Angle in degrees (e.g. 15, 30, 45, −30, 90, 180)')}</label>
       <input className="text-input" type="number" step="1" value={rotationInput} onChange={(e) => setRotationInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { const val = Number(rotationInput); if (Number.isFinite(val)) { if (rotationDialog === 'ring') setRingAngle(((val % 360) + 360) % 360); else if (rotationDialog === 'mirror') setMirrorAngle(((val % 180) + 180) % 180); else if (rotationDialog === 'orbital') setOrbitalAngle(((val % 360) + 360) % 360); else if (rotationDialog === 'arrow') setArrowAngle(((val % 360) + 360) % 360); else rotateSelectionByDegrees(val); } setRotationDialog(null); } }} autoFocus/>
