@@ -197,4 +197,16 @@ describe('CompChem Input Builder (Gaussian 16 & ORCA 5/6)', () => {
     const mp2Td = buildCompChemInput(makeOpts({ engine: 'gaussian', functional: 'MP2', jobType: 'tddft' }));
     assert.ok(mp2Td.warnings.some((w) => /TD-DFT/i.test(w)));
   });
+
+  it('emits PBE1PBE for PBE0 in Gaussian, keeps PBE0 in ORCA, and warns on ORCA wB97X-D -> wB97X-D3', () => {
+    const gPbe0 = buildCompChemInput(makeOpts({ engine: 'gaussian', functional: 'PBE0', basis: 'def2-SVP' }));
+    assert.match(gPbe0.input, /#p PBE1PBE\/Def2SVP/);
+
+    const oPbe0 = buildCompChemInput(makeOpts({ engine: 'orca', functional: 'PBE0', basis: 'def2-SVP' }));
+    assert.match(oPbe0.input, /! PBE0 def2-SVP/);
+
+    const oWb97 = buildCompChemInput(makeOpts({ engine: 'orca', functional: 'wB97X-D', basis: 'def2-SVP' }));
+    assert.match(oWb97.input, /wB97X-D3/);
+    assert.ok(oWb97.warnings.some((w) => /wB97X-D3/.test(w)));
+  });
 });

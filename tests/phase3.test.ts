@@ -36,6 +36,61 @@ describe('Expanded CDXML Parser (Arrows, Brackets, Bonds, Notes)', () => {
     assert.ok(poly);
     assert.equal(poly.text, 'n');
   });
+
+  it('swaps bond endpoints for WedgeEnd, WedgedHashEnd, and HollowWedgeEnd to preserve stereochemistry', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8" ?>
+<CDXML CreationProgram="ChemDraw">
+  <page id="1">
+    <fragment id="2">
+      <n id="10" p="0 0"/>
+      <n id="11" p="20 0" Element="17"/>
+      <n id="12" p="0 20" Element="35"/>
+      <n id="13" p="-20 0" Element="9"/>
+      <b id="20" B="10" E="11" Order="1" Display="WedgeEnd"/>
+      <b id="21" B="10" E="12" Order="1" Display="WedgedHashEnd"/>
+      <b id="22" B="10" E="13" Order="1" Display="WedgeBegin"/>
+    </fragment>
+  </page>
+</CDXML>`;
+    const d = parseCdxml(xml);
+    const byId = new Map(d.atoms.map((a) => [a.id, a.element]));
+    const wEnd = d.bonds.find((b) => b.kind === 'wedge' && (byId.get(b.a) === 'Cl' || byId.get(b.b) === 'Cl'));
+    assert.ok(wEnd);
+    assert.equal(byId.get(wEnd.a), 'Cl');
+    assert.equal(byId.get(wEnd.b), 'C');
+    const hEnd = d.bonds.find((b) => b.kind === 'hash');
+    assert.ok(hEnd);
+    assert.equal(byId.get(hEnd.a), 'Br');
+    assert.equal(byId.get(hEnd.b), 'C');
+    const wBegin = d.bonds.find((b) => b.kind === 'wedge' && (byId.get(b.a) === 'F' || byId.get(b.b) === 'F'));
+    assert.ok(wBegin);
+    assert.equal(byId.get(wBegin.a), 'C');
+    assert.equal(byId.get(wBegin.b), 'F');
+  });
+
+  it('ignores nested fragment nodes inside abbreviated group labels (e.g. Ph)', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8" ?>
+<CDXML CreationProgram="ChemDraw">
+  <page id="1">
+    <fragment id="2">
+      <n id="10" p="0 0"/>
+      <n id="11" p="20 0" NodeType="Fragment">
+        <fragment id="3">
+          <n id="100" p="20 0"/>
+          <n id="101" p="40 0"/>
+          <b id="200" B="100" E="101" Order="2"/>
+        </fragment>
+        <t p="20 0"><s>Ph</s></t>
+      </n>
+      <b id="20" B="10" E="11" Order="1"/>
+    </fragment>
+  </page>
+</CDXML>`;
+    const d = parseCdxml(xml);
+    assert.equal(d.atoms.length, 2);
+    assert.equal(d.bonds.length, 1);
+    assert.equal(d.atoms[1].element, 'Ph');
+  });
 });
 
 describe('Schematic 2D NMR Correlations (COSY, HSQC, HMBC)', () => {

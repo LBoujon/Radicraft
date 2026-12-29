@@ -53,7 +53,7 @@ When the figure is ready, preview it and export it to SVG (in exact `pt` dimensi
 
 ### Importing and tracing
 
-Press `Ctrl+K` to find a compound by name, CAS number, SMILES or InChI (with PubChem autocomplete as you type), or build peptides directly from sequence (`pep:AGV` or `H-Tyr-Gly-Gly-Phe-Leu-OH`). You can also drop MOL, SDF, PDB, CIF, XYZ, CDXML, or editable Radicraft PNG/SVG files into your workspace.
+Press `Ctrl+K` to find a compound by name, CAS number, SMILES or InChI (with PubChem autocomplete as you type), or build peptides directly from sequence (`pep:AGV` or `H-Tyr-Gly-Gly-Phe-Leu-OH`). You can also drop MOL, SDF, PDB, CIF, XYZ, CDXML (not binary `.cdx`), or editable Radicraft PNG/SVG files into your workspace.
 
 Need to redraw a blurry scheme from an old paper, or a photo of a whiteboard? Use `Trace` to place the image underneath as a semi-transparent guide and draw over it. It won't appear in your export.
 

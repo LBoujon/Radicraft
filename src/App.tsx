@@ -6968,7 +6968,7 @@ export default function App() {
           setGridAngle(0);
           setSmartGuidesEnabled(true);
           setRestoreSession(true);
-          setAutoLookupIupac(true);
+          setAutoLookupIupac(false);
           setOfflineMode(false);
           setCustomShortcuts({});
           setNotice('Opciones restablecidas a valores de fábrica');

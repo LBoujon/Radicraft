@@ -25,22 +25,23 @@ function parseAttrs(raw: string): Record<string, string> {
   return attrs;
 }
 
-function mapBondKind(order: string, disp: string): string {
-  if (disp.includes('HollowWedge')) return 'hollow_wedge';
-  if (disp.includes('Wedge') && disp.includes('Hash')) return 'hash';
-  if (disp.includes('Wedge')) return 'wedge';
-  if (disp.includes('Wavy') && order === '2') return 'crossed_double';
-  if (disp.includes('Wavy')) return 'wavy';
-  if (disp.includes('Bold')) return 'bold';
-  if (order === '2') return 'double';
-  if (order === '3') return 'triple';
-  if (order === '4') return 'quadruple';
-  if (order === '2.5') return 'partial_2_5';
-  if (order === '1.5') return 'aromatic';
-  if (order === '0.5') return 'partial_0_5';
-  if (order === 'dative') return disp.includes('Dash') ? 'dative_dashed' : 'dative';
-  if (order === 'hydrogen') return 'hbond';
-  return 'single';
+function mapBondKind(order: string, disp: string): { kind: string; reverse: boolean } {
+  const reverse = disp === 'WedgeEnd' || disp === 'WedgedHashEnd' || disp === 'HollowWedgeEnd';
+  if (disp.includes('HollowWedge')) return { kind: 'hollow_wedge', reverse };
+  if (disp.includes('Wedge') && disp.includes('Hash')) return { kind: 'hash', reverse };
+  if (disp.includes('Wedge')) return { kind: 'wedge', reverse };
+  if (disp.includes('Wavy') && order === '2') return { kind: 'crossed_double', reverse: false };
+  if (disp.includes('Wavy')) return { kind: 'wavy', reverse: false };
+  if (disp.includes('Bold')) return { kind: 'bold', reverse: false };
+  if (order === '2') return { kind: 'double', reverse: false };
+  if (order === '3') return { kind: 'triple', reverse: false };
+  if (order === '4') return { kind: 'quadruple', reverse: false };
+  if (order === '2.5') return { kind: 'partial_2_5', reverse: false };
+  if (order === '1.5') return { kind: 'aromatic', reverse: false };
+  if (order === '0.5') return { kind: 'partial_0_5', reverse: false };
+  if (order === 'dative') return { kind: disp.includes('Dash') ? 'dative_dashed' : 'dative', reverse: false };
+  if (order === 'hydrogen') return { kind: 'hbond', reverse: false };
+  return { kind: 'single', reverse: false };
 }
 
 function inferArrowKind(attrs: Record<string, string>): NoteKind {
@@ -71,14 +72,26 @@ function extractTagsFromXml(xmlText: string): {
       for (const a of Array.from(el.attributes)) attrs[a.name] = a.value;
       return { attrs, text: el.textContent?.trim() ?? '' };
     };
+    const hasAncestorNode = (el: Element): boolean => {
+      let p = el.parentElement;
+      while (p) {
+        if (p.tagName.toLowerCase() === 'n') return true;
+        p = p.parentElement;
+      }
+      return false;
+    };
     return {
-      nodes: Array.from(doc.querySelectorAll('n')).map((el) => {
-        const t = toTag(el);
-        const childT = el.querySelector('t');
-        if (childT) t.text = childT.textContent?.trim() ?? '';
-        return t;
-      }),
-      bonds: Array.from(doc.querySelectorAll('b')).map(toTag),
+      nodes: Array.from(doc.querySelectorAll('n'))
+        .filter((el) => !hasAncestorNode(el))
+        .map((el) => {
+          const t = toTag(el);
+          const childT = Array.from(el.children).find((c) => c.tagName.toLowerCase() === 't');
+          if (childT) t.text = childT.textContent?.trim() ?? '';
+          return t;
+        }),
+      bonds: Array.from(doc.querySelectorAll('b'))
+        .filter((el) => !hasAncestorNode(el))
+        .map(toTag),
       texts: Array.from(doc.querySelectorAll('page > t')).map(toTag),
       arrows: Array.from(doc.querySelectorAll('arrow')).map(toTag),
       graphics: Array.from(doc.querySelectorAll('graphic')).map(toTag),
@@ -87,6 +100,56 @@ function extractTagsFromXml(xmlText: string): {
 
   // Lightweight pure-TS XML fallback for Node unit tests
   if (!xmlText.includes('<CDXML')) throw new Error('Archivo CDXML inválido.');
+  // Strip nested <n ...>...</n> inner contents (abbreviated group fragments like Ph, Boc)
+  // so only top-level atoms/bonds are extracted, matching the DOMParser path.
+  const extractTopLevelNodesAndBonds = (src: string): { nodes: SimpleTag[]; bonds: SimpleTag[] } => {
+    const nodes: SimpleTag[] = [];
+    const bonds: SimpleTag[] = [];
+    const tokRe = /<(\/?)(n|b|t)\b([^>]*?)(\/?)>/g;
+    let nodeDepth = 0;
+    let curNode: SimpleTag | null = null;
+    let inDirectT = false;
+    let tStart = 0;
+    let m: RegExpExecArray | null;
+    while ((m = tokRe.exec(src)) !== null) {
+      const isClose = m[1] === '/';
+      const tag = m[2];
+      const attrStr = m[3];
+      const selfClose = m[4] === '/';
+      if (tag === 'n') {
+        if (isClose) {
+          nodeDepth = Math.max(0, nodeDepth - 1);
+          if (nodeDepth === 0 && curNode) {
+            nodes.push(curNode);
+            curNode = null;
+          }
+        } else {
+          if (nodeDepth === 0) {
+            const nt: SimpleTag = { attrs: parseAttrs(attrStr), text: '' };
+            if (selfClose) nodes.push(nt);
+            else curNode = nt;
+          }
+          if (!selfClose) nodeDepth += 1;
+        }
+      } else if (tag === 'b') {
+        if (!isClose && nodeDepth === 0) {
+          bonds.push({ attrs: parseAttrs(attrStr), text: '' });
+        }
+      } else if (tag === 't') {
+        if (nodeDepth === 1 && curNode) {
+          if (!isClose && !selfClose) {
+            inDirectT = true;
+            tStart = tokRe.lastIndex;
+          } else if (isClose && inDirectT) {
+            const rawInner = src.slice(tStart, m.index);
+            curNode.text = unescapeXml(rawInner.replace(/<[^>]+>/g, '').trim());
+            inDirectT = false;
+          }
+        }
+      }
+    }
+    return { nodes, bonds };
+  };
   const findSelfOrPaired = (tag: string): SimpleTag[] => {
     const out: SimpleTag[] = [];
     const re = new RegExp(`<${tag}\\b([^>]*?)(?:/>|>([\\s\\S]*?)</${tag}>)`, 'g');
@@ -106,9 +169,10 @@ function extractTagsFromXml(xmlText: string): {
   while ((tm = tRe.exec(pageInner)) !== null) {
     texts.push({ attrs: parseAttrs(tm[1]), text: unescapeXml(tm[2].replace(/<[^>]+>/g, '').trim()) });
   }
+  const { nodes, bonds } = extractTopLevelNodesAndBonds(xmlText);
   return {
-    nodes: findSelfOrPaired('n'),
-    bonds: findSelfOrPaired('b'),
+    nodes,
+    bonds,
     texts,
     arrows: findSelfOrPaired('arrow'),
     graphics: findSelfOrPaired('graphic'),
@@ -148,8 +212,13 @@ export function parseCdxml(xmlText: string): Drawing {
     const a = idMap.get(b.attrs.B ?? '');
     const end = idMap.get(b.attrs.E ?? '');
     if (!a || !end) return [];
-    const kind = mapBondKind(b.attrs.Order ?? '', b.attrs.Display ?? '');
-    return [{ id: `cdxb_${i}_${Math.random().toString(36).slice(2, 6)}`, a, b: end, kind }];
+    const { kind, reverse } = mapBondKind(b.attrs.Order ?? '', b.attrs.Display ?? '');
+    return [{
+      id: `cdxb_${i}_${Math.random().toString(36).slice(2, 6)}`,
+      a: reverse ? end : a,
+      b: reverse ? a : end,
+      kind,
+    }];
   });
 
   const notes: Note[] = [];

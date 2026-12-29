@@ -263,13 +263,15 @@ export function buildCompChemInput(opts: CompChemOptions): CompChemBuildResult {
     }
     const gFunc = functional === 'wB97X-D'
       ? 'wB97XD'
-      : functional === 'M06-2X'
-        ? 'M062X'
-        : functional === 'M06-L'
-          ? 'M06L'
-          : functional === 'SCS-MP2'
-            ? 'MP2'
-            : functional === 'DLPNO-CCSD(T)'
+      : functional === 'PBE0'
+        ? 'PBE1PBE'
+        : functional === 'M06-2X'
+          ? 'M062X'
+          : functional === 'M06-L'
+            ? 'M06L'
+            : functional === 'SCS-MP2'
+              ? 'MP2'
+              : functional === 'DLPNO-CCSD(T)'
               ? 'CCSD(T)'
               : functional === 'B2PLYP' && dispersion
                 ? 'B2PLYPD3'
@@ -316,6 +318,9 @@ export function buildCompChemInput(opts: CompChemOptions): CompChemBuildResult {
   }
 
   // ORCA 5/6 input
+  if (functional === 'wB97X-D') {
+    warnings.push('ORCA emits wB97X-D3 (Grimme D3 parametrization), which differs slightly from Gaussian\'s wB97XD (Chai–Head-Gordon D2). Verify dispersion consistency when comparing energies across programs.');
+  }
   const needsCorrAux = ['MP2', 'SCS-MP2', 'B2PLYP', 'CCSD', 'CCSD(T)', 'DLPNO-CCSD(T)'].includes(functional);
   const oFunc = functional === 'wB97X-D'
     ? 'wB97X-D3'

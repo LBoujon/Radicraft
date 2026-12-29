@@ -53,7 +53,7 @@ Cuando la figura esté lista, revísala en la vista previa y expórtala a SVG (c
 
 ### Importación y calco
 
-Pulsa `Ctrl+K` para buscar un compuesto por nombre, número CAS, SMILES o InChI (con autocompletado de PubChem mientras escribes), o genera péptidos directamente por secuencia (`pep:AGV` o `H-Tyr-Gly-Gly-Phe-Leu-OH`). También puedes arrastrar archivos MOL, SDF, PDB, CIF, XYZ, CDXML o PNG/SVG editables de Radicraft a tu espacio de trabajo.
+Pulsa `Ctrl+K` para buscar un compuesto por nombre, número CAS, SMILES o InChI (con autocompletado de PubChem mientras escribes), o genera péptidos directamente por secuencia (`pep:AGV` o `H-Tyr-Gly-Gly-Phe-Leu-OH`). También puedes arrastrar archivos MOL, SDF, PDB, CIF, XYZ, CDXML (no `.cdx` binario) o PNG/SVG editables de Radicraft a tu espacio de trabajo.
 
 ¿Tienes que redibujar un esquema borroso de un artículo antiguo o la foto de una pizarra? Usa `Calcar` para poner la imagen debajo como guía semitransparente y dibuja encima. No aparecerá al exportar.
 
