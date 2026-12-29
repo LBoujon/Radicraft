@@ -1416,3 +1416,1451 @@
 .export-preview-close {
   margin-left: auto;
 }
+
+/* ---------- NMR Simulator Modal & Quick Buttons ---------- */
+.nmr-quick-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.nmr-quick-row button {
+  height: 29px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid color-mix(in srgb, var(--indigo) 38%, var(--line));
+  border-radius: 6px;
+  background: var(--indigo-soft);
+  color: var(--indigo);
+  font-size: 11px;
+  font-weight: 700;
+  transition: border-color .14s, filter .14s;
+}
+
+.nmr-quick-row button:hover {
+  border-color: var(--indigo);
+  filter: brightness(1.05);
+}
+
+.app.dark .nmr-quick-row button {
+  background: #2f334d;
+  border-color: #464c72;
+  color: #b4beff;
+}
+
+.dialog.nmr-dialog {
+  width: min(1040px, 96vw);
+  max-height: 92vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 22px;
+}
+
+.nmr-head {
+  margin-bottom: 2px;
+}
+
+.nmr-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--soft);
+}
+
+.nmr-seg {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--paper);
+}
+
+.nmr-seg button {
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.nmr-seg button + button {
+  border-left: 1px solid var(--line);
+}
+
+.nmr-seg button.active {
+  background: var(--indigo);
+  color: #fff;
+}
+
+.nmr-seg button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.nmr-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.nmr-ctrl select {
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.nmr-ctrl.nmr-lw input[type=range] {
+  width: 78px;
+  accent-color: var(--indigo);
+}
+
+.nmr-ctrl b {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.nmr-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--ink);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.nmr-check input {
+  accent-color: var(--indigo);
+}
+
+.nmr-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+}
+
+.nmr-actions .outline-btn,
+.nmr-actions .primary-btn {
+  height: 30px;
+  padding: 0 11px;
+  font-size: 11.5px;
+}
+
+.nmr-actions button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.nmr-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 11px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  border: 1px solid var(--line);
+}
+
+.nmr-banner.info {
+  background: var(--soft);
+  color: var(--muted);
+}
+
+.nmr-banner.warn {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.35);
+  color: #b45309;
+}
+
+.app.dark .nmr-banner.warn {
+  color: #fcd34d;
+  background: rgba(245, 158, 11, 0.16);
+}
+
+.nmr-banner button {
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.nmr-spectrum-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  padding: 10px 12px 8px;
+}
+
+.nmr-spectrum-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.nmr-spectrum-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.nmr-spectrum-meta strong {
+  color: var(--ink);
+}
+
+.nmr-spectrum-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nmr-zoom-hint {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.nmr-reset-btn,
+.nmr-inset-btn {
+  height: 23px;
+  padding: 0 9px;
+  border: 1px solid var(--indigo);
+  border-radius: 5px;
+  background: var(--indigo-soft);
+  color: var(--indigo);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.nmr-mono-check {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.nmr-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  user-select: none;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.nmr-baseline {
+  stroke: var(--ink);
+  stroke-width: 1.1;
+  opacity: 0.6;
+}
+
+.nmr-curve {
+  stroke: #2563eb;
+  stroke-width: 1.45;
+  stroke-linejoin: round;
+}
+
+.app.dark .nmr-curve {
+  stroke: #7aa2ff;
+}
+
+.nmr-svg.mono,
+.app.dark .nmr-svg.mono {
+  background: #ffffff;
+  border: 1px solid #d4d4d8;
+  border-radius: 6px;
+}
+
+.nmr-svg.mono .nmr-baseline,
+.app.dark .nmr-svg.mono .nmr-baseline {
+  stroke: #000000;
+  opacity: 1;
+}
+
+.nmr-svg.mono .nmr-curve,
+.app.dark .nmr-svg.mono .nmr-curve {
+  stroke: #000000;
+}
+
+.nmr-integral-curve {
+  stroke: #e11d48;
+  stroke-width: 1.25;
+  opacity: 0.85;
+}
+
+.app.dark .nmr-integral-curve {
+  stroke: #fb7185;
+}
+
+.nmr-svg.mono .nmr-integral-curve,
+.app.dark .nmr-svg.mono .nmr-integral-curve {
+  stroke: #404040;
+  opacity: 0.92;
+}
+
+.nmr-svg.mono .nmr-int-label,
+.app.dark .nmr-svg.mono .nmr-int-label {
+  fill: #262626;
+}
+
+.nmr-svg.mono .nmr-tick,
+.app.dark .nmr-svg.mono .nmr-tick {
+  stroke: #000000;
+  opacity: 1;
+}
+
+.nmr-svg.mono .nmr-tick.minor,
+.app.dark .nmr-svg.mono .nmr-tick.minor {
+  stroke: #525252;
+  opacity: 0.9;
+}
+
+.nmr-svg.mono .nmr-tick-label,
+.app.dark .nmr-svg.mono .nmr-tick-label {
+  fill: #000000;
+}
+
+.nmr-svg.mono .nmr-axis-title,
+.app.dark .nmr-svg.mono .nmr-axis-title {
+  fill: #000000;
+  opacity: 1;
+}
+
+.nmr-svg.mono .nmr-peak-label text,
+.app.dark .nmr-svg.mono .nmr-peak-label text {
+  fill: #000000;
+}
+
+.nmr-svg.mono .nmr-peak-label.active text,
+.app.dark .nmr-svg.mono .nmr-peak-label.active text {
+  fill: #000000;
+  text-decoration: underline;
+}
+
+.nmr-svg.mono .nmr-peak-band,
+.app.dark .nmr-svg.mono .nmr-peak-band {
+  fill: rgba(0, 0, 0, 0.08);
+}
+
+.nmr-svg.mono .nmr-solvent-line,
+.app.dark .nmr-svg.mono .nmr-solvent-line {
+  stroke: #525252;
+}
+
+.nmr-svg.mono .nmr-solvent-label,
+.app.dark .nmr-svg.mono .nmr-solvent-label {
+  fill: #404040;
+}
+
+.nmr-inset-box {
+  fill: var(--paper);
+  stroke: var(--ink);
+  stroke-width: 0.9;
+  opacity: 0.96;
+}
+
+.nmr-svg.mono .nmr-inset-box,
+.app.dark .nmr-svg.mono .nmr-inset-box {
+  fill: #ffffff;
+  stroke: #000000;
+}
+
+.nmr-svg.mono .nmr-inset-title,
+.app.dark .nmr-svg.mono .nmr-inset-title,
+.nmr-svg.mono .nmr-inset-tick-label,
+.app.dark .nmr-svg.mono .nmr-inset-tick-label {
+  fill: #000000;
+}
+
+.nmr-inset-source {
+  fill: rgba(37, 99, 235, 0.11);
+  stroke: var(--muted);
+  stroke-width: 0.8;
+  stroke-dasharray: 2 2;
+}
+
+.nmr-svg.mono .nmr-inset-source,
+.app.dark .nmr-svg.mono .nmr-inset-source {
+  fill: rgba(0, 0, 0, 0.08);
+  stroke: #404040;
+}
+
+.nmr-inset-title {
+  font-size: 8.5px;
+  font-weight: 700;
+  fill: var(--muted);
+}
+
+.nmr-inset-curve {
+  stroke-width: 1.25;
+}
+
+.nmr-inset-tick-label {
+  font-size: 8px;
+  fill: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.nmr-peak-band {
+  fill: rgba(93, 110, 229, 0.14);
+}
+
+.app.dark .nmr-peak-band {
+  fill: rgba(122, 162, 255, 0.18);
+}
+
+.nmr-solvent-line {
+  stroke: var(--muted);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  opacity: 0.42;
+}
+
+.nmr-solvent-label {
+  font-size: 8.5px;
+  font-weight: 600;
+  fill: var(--muted);
+  opacity: 0.68;
+}
+
+.nmr-peak-label text {
+  font-size: 10px;
+  font-weight: 600;
+  fill: var(--muted);
+  cursor: pointer;
+}
+
+.nmr-peak-label.active text {
+  fill: var(--indigo);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.app.dark .nmr-peak-label.active text {
+  fill: #9eb6ff;
+}
+
+.nmr-int-label {
+  font-size: 9px;
+  font-weight: 700;
+  fill: #e11d48;
+}
+
+.app.dark .nmr-int-label {
+  fill: #fb7185;
+}
+
+.nmr-int-label.active {
+  font-size: 10px;
+  text-decoration: underline;
+}
+
+.nmr-tick {
+  stroke: var(--ink);
+  stroke-width: 1;
+  opacity: 0.65;
+}
+
+.nmr-tick.minor {
+  opacity: 0.4;
+}
+
+.nmr-tick-label {
+  font-size: 10.5px;
+  fill: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.nmr-axis-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  fill: var(--ink);
+  opacity: 0.7;
+}
+
+.nmr-drag-rect {
+  fill: rgba(93, 110, 229, 0.18);
+  stroke: var(--indigo);
+  stroke-width: 1;
+  stroke-dasharray: 4 2;
+}
+
+.nmr-empty-text {
+  font-size: 13px;
+  fill: var(--muted);
+}
+
+.nmr-bottom-grid {
+  display: grid;
+  grid-template-columns: minmax(250px, 0.9fr) minmax(360px, 1.35fr);
+  gap: 12px;
+  min-height: 220px;
+}
+
+.nmr-struct-card,
+.nmr-table-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.nmr-card-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.nmr-card-title small {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.nmr-struct-svg {
+  width: 100%;
+  height: 210px;
+  color: var(--ink);
+  background: var(--soft);
+  border-radius: 7px;
+  border: 1px solid var(--line);
+}
+
+.nmr-atom-node {
+  cursor: pointer;
+}
+
+.nmr-atom-halo {
+  fill: transparent;
+  transition: fill .12s, stroke .12s;
+}
+
+.nmr-atom-node.has-signal:hover .nmr-atom-halo {
+  fill: rgba(93, 110, 229, 0.16);
+}
+
+.nmr-atom-node.active .nmr-atom-halo {
+  fill: rgba(93, 110, 229, 0.28);
+  stroke: var(--indigo);
+  stroke-width: 1.8;
+}
+
+.nmr-atom-bg {
+  fill: var(--soft);
+}
+
+.nmr-atom-dot {
+  fill: var(--indigo);
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+.nmr-table-wrap {
+  flex: 1;
+  max-height: 185px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+
+.nmr-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+
+.nmr-table th {
+  position: sticky;
+  top: 0;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  text-align: left;
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--line);
+}
+
+.nmr-table td {
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  vertical-align: middle;
+}
+
+.nmr-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.nmr-table tr {
+  cursor: pointer;
+  transition: background .1s;
+}
+
+.nmr-table tr.nmr-dept-suppressed {
+  opacity: 0.42;
+}
+
+.nmr-table tr:hover,
+.nmr-table tr.active {
+  background: var(--indigo-soft);
+}
+
+.app.dark .nmr-table tr:hover,
+.app.dark .nmr-table tr.active {
+  background: rgba(93, 110, 229, 0.24);
+}
+
+.nmr-table td.num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.nmr-table td.atoms {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.nmr-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+.nmr-table-empty {
+  text-align: center;
+  color: var(--muted);
+  padding: 18px 8px;
+}
+
+.nmr-acs-box {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font: 11px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.nmr-empty-box {
+  height: 210px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.nmr-total-pill {
+  color: var(--indigo);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.app.dark .nmr-total-pill {
+  color: #a9b6ff;
+}
+
+.nmr-card-title-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.nmr-total-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: var(--indigo-soft);
+  border: 1px solid color-mix(in srgb, var(--indigo) 35%, var(--line));
+  color: var(--indigo);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.app.dark .nmr-total-badge {
+  background: #2f334d;
+  border-color: #464c72;
+  color: #b4beff;
+}
+
+.nmr-table-exports {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.nmr-export-group {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--soft);
+}
+
+.nmr-export-group > span {
+  padding: 0 7px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  color: var(--muted);
+}
+
+.nmr-export-group button {
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-left: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.nmr-export-group button:hover:not(:disabled) {
+  background: var(--indigo-soft);
+  color: var(--indigo);
+}
+
+.nmr-export-group button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.nmr-export-backdrop {
+  z-index: 32;
+}
+
+.dialog.nmr-export-dialog {
+  width: min(1160px, 96vw);
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 20px;
+}
+
+.nmr-exp-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--soft);
+}
+
+.nmr-exp-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.nmr-exp-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.nmr-exp-preset-row button {
+  height: 28px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+  transition: border-color 0.14s, background 0.14s, color 0.14s;
+}
+
+.nmr-exp-preset-row button:hover {
+  border-color: #9ba7f5;
+  background: var(--indigo-soft);
+}
+
+.nmr-exp-preset-row button.active {
+  border-color: var(--indigo);
+  background: var(--indigo);
+  color: #fff;
+}
+
+.nmr-exp-swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  flex: none;
+}
+
+.nmr-exp-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 268px;
+  gap: 12px;
+  min-height: 0;
+  flex: 1;
+}
+
+.nmr-exp-stage {
+  min-height: 360px;
+  max-height: 62vh;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background-color: #eef1f5;
+  background-image:
+    linear-gradient(45deg, #e2e6ec 25%, transparent 25%),
+    linear-gradient(-45deg, #e2e6ec 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #e2e6ec 75%),
+    linear-gradient(-45deg, transparent 75%, #e2e6ec 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+
+.dark .nmr-exp-stage {
+  background-color: #181a22;
+  background-image:
+    linear-gradient(45deg, #212430 25%, transparent 25%),
+    linear-gradient(-45deg, #212430 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #212430 75%),
+    linear-gradient(-45deg, transparent 75%, #212430 75%);
+}
+
+.nmr-exp-stage img {
+  display: block;
+  width: 100%;
+  max-width: 920px;
+  height: auto;
+  border-radius: 4px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.16);
+  pointer-events: none;
+  user-select: none;
+}
+
+.nmr-exp-stage-inner {
+  width: 100%;
+  max-width: 920px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nmr-exp-canvas-wrap {
+  position: relative;
+  width: 100%;
+  line-height: 0;
+}
+
+.nmr-exp-drag-box {
+  position: absolute;
+  border-radius: 4px;
+  border: 1.5px dashed transparent;
+  cursor: grab;
+  touch-action: none;
+  transition: border-color 0.12s, background-color 0.12s;
+}
+
+.nmr-exp-drag-box:hover,
+.nmr-exp-drag-box.dragging {
+  border-color: var(--indigo);
+  background: rgba(93, 110, 229, 0.08);
+}
+
+.nmr-exp-drag-box.dragging {
+  cursor: grabbing;
+}
+
+.nmr-exp-drag-tag {
+  position: absolute;
+  top: -19px;
+  left: 0;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--indigo);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
+}
+
+.nmr-exp-drag-box:hover .nmr-exp-drag-tag,
+.nmr-exp-drag-box.dragging .nmr-exp-drag-tag {
+  opacity: 1;
+}
+
+.nmr-exp-hint-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 2px;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.nmr-exp-drag-hint {
+  color: var(--indigo);
+  font-weight: 600;
+}
+
+.nmr-exp-reset-pos {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--indigo);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.nmr-exp-reset-pos:hover {
+  border-color: var(--indigo);
+  background: var(--indigo-soft);
+}
+
+.nmr-exp-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.nmr-exp-chip {
+  height: 23px;
+  padding: 0 7px;
+  border: 1px dashed var(--line);
+  border-radius: 5px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.nmr-exp-chip:hover {
+  border-style: solid;
+  border-color: var(--indigo);
+  background: var(--indigo-soft);
+  color: var(--indigo);
+}
+
+.nmr-exp-inset-card {
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+}
+
+.nmr-exp-inset-card input[type="range"] {
+  width: 100%;
+  accent-color: var(--indigo);
+}
+
+.nmr-exp-inset-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.nmr-exp-inset-row input[type="number"] {
+  width: 58px;
+  height: 24px;
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.nmr-exp-unit {
+  font-size: 9.5px;
+  color: var(--muted);
+  margin-right: auto;
+}
+
+.nmr-exp-del {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1;
+}
+
+.nmr-exp-del:hover {
+  background: rgba(225, 29, 72, 0.12);
+  color: #e11d48;
+}
+
+.nmr-exp-note {
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.nmr-exp-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  max-height: 62vh;
+  padding-right: 2px;
+}
+
+.nmr-exp-group {
+  display: grid;
+  gap: 7px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--soft);
+}
+
+.nmr-exp-subhead {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.65px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.nmr-exp-field {
+  display: grid;
+  gap: 4px;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.nmr-exp-field b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.nmr-exp-field input[type="text"],
+.nmr-exp-field select {
+  width: 100%;
+  height: 29px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 11px;
+}
+
+.nmr-exp-field input[type="range"] {
+  width: 100%;
+  accent-color: var(--indigo);
+}
+
+.nmr-exp-row2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+
+.nmr-exp-seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 100%;
+}
+
+.nmr-exp-seg button {
+  height: 29px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+.nmr-exp-colors {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.nmr-exp-colors label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  font-size: 10.5px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.nmr-exp-colors input[type="color"] {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+  flex: none;
+}
+
+.nmr-exp-checks {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 5px;
+}
+
+.nmr-exp-checks .nmr-check {
+  font-size: 11px;
+  color: var(--ink);
+}
+
+.nmr-exp-footer {
+  padding-top: 2px;
+}
+
+.nmr-exp-drop {
+  position: relative;
+}
+
+.nmr-exp-drop-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.nmr-exp-caret {
+  font-size: 10px;
+  line-height: 1;
+  opacity: 0.8;
+  transition: transform 0.14s ease;
+}
+
+.nmr-exp-caret.open {
+  transform: rotate(180deg);
+}
+
+.nmr-exp-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  min-width: 248px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--side);
+  box-shadow: 0 12px 32px rgba(23, 30, 48, 0.22);
+  display: grid;
+  gap: 2px;
+  z-index: 40;
+}
+
+.nmr-exp-menu-label {
+  padding: 5px 8px 3px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.55px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.nmr-exp-menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--line);
+}
+
+.export-preview-actions button.nmr-exp-menu-item {
+  width: 100%;
+  height: auto;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  display: grid;
+  gap: 1px;
+  font-weight: 400;
+}
+
+.export-preview-actions button.nmr-exp-menu-item:hover:not(:disabled) {
+  background: var(--soft);
+}
+
+.export-preview-actions button.nmr-exp-menu-item:disabled {
+  opacity: 0.5;
+}
+
+.nmr-exp-menu-item strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.nmr-exp-menu-item small {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.nmr-exp-menu-tag {
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+  color: var(--indigo);
+  background: var(--indigo-soft);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.nmr-exp-preset-drop {
+  margin-left: 2px;
+}
+
+.nmr-exp-menu.down {
+  bottom: auto;
+  top: calc(100% + 6px);
+  left: auto;
+  right: 0;
+  min-width: 260px;
+}
+
+.nmr-exp-save-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 4px 4px;
+}
+
+.nmr-exp-save-row input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  height: 27px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 11px;
+}
+
+.nmr-exp-preset-row .nmr-exp-save-row button.primary-btn {
+  height: 27px;
+  padding: 0 10px;
+  font-size: 11px;
+  border-color: var(--indigo);
+  background: var(--indigo);
+  color: #fff;
+  flex: none;
+}
+
+.nmr-exp-preset-row .nmr-exp-save-row button.primary-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.nmr-exp-custom-empty {
+  padding: 4px 8px 6px;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.nmr-exp-custom-list {
+  display: grid;
+  gap: 2px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.nmr-exp-custom-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 6px;
+  padding-right: 2px;
+}
+
+.nmr-exp-custom-row:hover {
+  background: var(--soft);
+}
+
+.nmr-exp-custom-row.active {
+  background: var(--indigo-soft);
+}
+
+.nmr-exp-preset-row .nmr-exp-custom-apply {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.nmr-exp-preset-row .nmr-exp-custom-apply:hover {
+  background: transparent;
+  border-color: transparent;
+}
+
+.nmr-exp-custom-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nmr-exp-preset-row .nmr-exp-custom-row .nmr-exp-del {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  flex: none;
+}
+
+.nmr-exp-preset-row .nmr-exp-custom-row .nmr-exp-del:hover {
+  background: rgba(225, 29, 72, 0.12);
+  color: #e11d48;
+}
+
+.nmr-exp-jdx-btn {
+  width: 100%;
+  height: 28px;
+  justify-content: center;
+}
+
+.nmr-exp-jdx-box {
+  display: grid;
+  gap: 6px;
+}
+
+.nmr-exp-jdx-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+}
+
+.nmr-exp-jdx-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nmr-exp-jdx-err {
+  font-size: 10px;
+  color: #e11d48;
+  line-height: 1.3;
+}
+
+@media (max-width: 820px) {
+  .nmr-exp-body {
+    grid-template-columns: 1fr;
+  }
+  .nmr-exp-stage {
+    min-height: 240px;
+    max-height: 40vh;
+  }
+  .nmr-exp-side {
+    max-height: 36vh;
+  }
+}
+
+@media (max-width: 780px) {
+  .nmr-bottom-grid {
+    grid-template-columns: 1fr;
+  }
+  .nmr-actions {
+    margin-left: 0;
+  }
+}
+
+
+
