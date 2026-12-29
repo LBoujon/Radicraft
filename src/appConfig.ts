@@ -175,18 +175,40 @@ export const getArcInOutGeometry = (len: number, flip: boolean) => {
   return { r, x1, y1, x2, y2, arcD, headD };
 };
 
+/** Exact canvas-pixels-per-point ratio: 14.4 pt ACS bond = 54 px => 3.75 px/pt. */
+export const PX_PER_PT = 3.75;
+export const BOND_LENGTH = 54;
+export const STYLE_VERSION = 2;
+
+export const pxToPt = (px: number) => px / PX_PER_PT;
+
+export function getStyleMetrics(style: DocumentStyle) {
+  const bondLength = style.bondLength ?? BOND_LENGTH;
+  const bondWidth = style.bondWidth;
+  const boldWidth = style.boldWidth ?? Math.max(bondWidth * 3.0, bondLength * (2.0 / 14.4));
+  const hashSpacing = style.hashSpacing ?? bondLength * (2.5 / 14.4);
+  const marginWidth = style.marginWidth ?? bondLength * (1.6 / 14.4);
+  const fontWeight = style.fontWeight ?? (style.id === 'presentation' || style.id === 'dark' || style.id === 'compact' ? 700 : 400);
+  return { bondLength, bondWidth, boldWidth, hashSpacing, marginWidth, fontWeight };
+}
+
 export const documentPresets: DocumentStyle[] = [
-  { id: 'acs', name: 'ACS Document 1996', font: 'Arial, Helvetica, sans-serif', labelSize: 18, bondWidth: 1.6, bondLength: 54, doubleGap: 18, cpk: true, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: false },
-  { id: 'rsc', name: 'RSC / CrystEngComm', font: 'Arial, Helvetica, sans-serif', labelSize: 16, bondWidth: 1.4, bondLength: 54, doubleGap: 16, cpk: false, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: false },
-  { id: 'wiley', name: 'Wiley / Angewandte', font: 'Helvetica, Arial, sans-serif', labelSize: 19, bondWidth: 1.8, bondLength: 54, doubleGap: 20, cpk: false, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: false },
-  { id: 'presentation', name: 'Presentación / Diapositivas', font: 'Arial, Helvetica, sans-serif', labelSize: 22, bondWidth: 2.6, bondLength: 54, doubleGap: 20, cpk: true, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: true },
-  { id: 'dark', name: 'Presentación Oscura', font: 'Arial, Helvetica, sans-serif', labelSize: 22, bondWidth: 2.4, bondLength: 54, doubleGap: 20, cpk: true, darkCanvas: true, transparent: false, pngResolution: 600, showMethyl: true },
-  { id: 'compact', name: 'Compacto', font: '"Arial Rounded MT Bold", "DM Sans", Arial, sans-serif', labelSize: 21, bondWidth: 3.6, bondLength: 40, doubleGap: 50, cpk: true, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: false, circledCharges: true },
-  { id: 'textbook', name: 'Libro de texto clásico', font: 'Times New Roman, Georgia, serif', labelSize: 20, bondWidth: 1.7, bondLength: 54, doubleGap: 18, cpk: false, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: true },
+  // Official ChemDraw ACS Document 1996: 14.4 pt bond, 0.60 pt line, 2.00 pt bold/wedge, 18% spacing, 2.50 pt hash, 1.60 pt margin, Arial 10 pt regular, B/W
+  { id: 'acs', name: 'ACS Document 1996', font: 'Arial, Helvetica, sans-serif', labelSize: 37.5, bondWidth: 2.25, bondLength: 54, boldWidth: 7.5, hashSpacing: 9.375, marginWidth: 6.0, fontWeight: 400, doubleGap: 18, cpk: false, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: false, styleVersion: STYLE_VERSION },
+  // Official RSC stylesheet: 12.2 pt (0.43 cm) bond, 0.50 pt line, 1.60 pt bold/wedge, 20% spacing, 2.20 pt hash, 1.25 pt margin, Arial/Helvetica 7 pt regular, B/W
+  { id: 'rsc', name: 'RSC / CrystEngComm', font: 'Arial, Helvetica, sans-serif', labelSize: 26.25, bondWidth: 1.875, bondLength: 45.75, boldWidth: 6.0, hashSpacing: 8.25, marginWidth: 4.69, fontWeight: 400, doubleGap: 20, cpk: false, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: false, styleVersion: STYLE_VERSION },
+  // Official Wiley-VCH stylesheet (Adv. Mater. / Small / Angewandte): 17.0 pt bond, 0.75 pt line, 2.60 pt bold/wedge, 18% spacing, 2.60 pt hash, 2.00 pt margin, Arial 12 pt regular, B/W
+  { id: 'wiley', name: 'Wiley / Angewandte', font: 'Arial, Helvetica, sans-serif', labelSize: 45, bondWidth: 2.8125, bondLength: 63.75, boldWidth: 9.75, hashSpacing: 9.75, marginWidth: 7.5, fontWeight: 400, doubleGap: 18, cpk: false, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: false, styleVersion: STYLE_VERSION },
+  // Nature Portfolio: 12.0 pt bond, 0.50 pt line, 1.60 pt bold/wedge, 18% spacing, 2.00 pt hash, 1.20 pt margin, Helvetica/Arial 7 pt regular, B/W
+  { id: 'nature', name: 'Nature Portfolio', font: 'Helvetica, Arial, sans-serif', labelSize: 26.25, bondWidth: 1.875, bondLength: 45, boldWidth: 6.0, hashSpacing: 7.5, marginWidth: 4.5, fontWeight: 400, doubleGap: 18, cpk: false, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: false, styleVersion: STYLE_VERSION },
+  // Presentation & Slides (bold, CPK, high legibility)
+  { id: 'presentation', name: 'Presentación / Diapositivas', font: 'Arial, Helvetica, sans-serif', labelSize: 41.25, bondWidth: 3.2, bondLength: 54, boldWidth: 9.4, hashSpacing: 9.375, marginWidth: 6.75, fontWeight: 700, doubleGap: 18, cpk: true, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: true, styleVersion: STYLE_VERSION },
+  { id: 'dark', name: 'Presentación Oscura', font: 'Arial, Helvetica, sans-serif', labelSize: 41.25, bondWidth: 3.2, bondLength: 54, boldWidth: 9.4, hashSpacing: 9.375, marginWidth: 6.75, fontWeight: 700, doubleGap: 18, cpk: true, darkCanvas: true, transparent: false, pngResolution: 600, showMethyl: true, styleVersion: STYLE_VERSION },
+  { id: 'compact', name: 'Compacto', font: '"Arial Rounded MT Bold", "DM Sans", Arial, sans-serif', labelSize: 30, bondWidth: 3.6, bondLength: 40, boldWidth: 8.2, hashSpacing: 8.2, marginWidth: 4.5, fontWeight: 700, doubleGap: 22, cpk: true, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: false, circledCharges: true, styleVersion: STYLE_VERSION },
+  { id: 'textbook', name: 'Libro de texto clásico', font: 'Times New Roman, Georgia, serif', labelSize: 37.5, bondWidth: 2.4, bondLength: 54, boldWidth: 7.5, hashSpacing: 9.375, marginWidth: 6.0, fontWeight: 400, doubleGap: 18, cpk: false, darkCanvas: false, transparent: true, pngResolution: 600, showMethyl: true, styleVersion: STYLE_VERSION },
 ];
 
 export const snapAngle = (angle: number) => Math.round(angle / (Math.PI / 6)) * (Math.PI / 6);
-export const BOND_LENGTH = 54;
 
 export function download(name: string, data: BlobPart, type: string) {
   const link = document.createElement('a');
@@ -286,7 +308,22 @@ export function loadUserPrefs(): StoredUserPrefs {
       panelOpen: typeof p.panelOpen === 'boolean' ? p.panelOpen : defaults.panelOpen,
       leftPanelOpen: typeof p.leftPanelOpen === 'boolean' ? p.leftPanelOpen : defaults.leftPanelOpen,
       cipEnabled: typeof p.cipEnabled === 'boolean' ? p.cipEnabled : defaults.cipEnabled,
-      documentStyle: p.documentStyle && typeof p.documentStyle === 'object' ? { ...defaults.documentStyle, ...p.documentStyle } : defaults.documentStyle,
+      documentStyle: (() => {
+        if (!p.documentStyle || typeof p.documentStyle !== 'object') return defaults.documentStyle;
+        const saved = p.documentStyle as DocumentStyle;
+        if ((saved.styleVersion ?? 0) < STYLE_VERSION) {
+          const matched = documentPresets.find((pr) => pr.id === saved.id) ?? defaults.documentStyle;
+          return {
+            ...matched,
+            transparent: saved.transparent ?? matched.transparent,
+            pngResolution: saved.pngResolution ?? matched.pngResolution,
+            exportScale: saved.exportScale ?? matched.exportScale,
+            canvasBg: saved.canvasBg ?? matched.canvasBg,
+            styleVersion: STYLE_VERSION,
+          };
+        }
+        return { ...defaults.documentStyle, ...saved };
+      })(),
       openSections: p.openSections && typeof p.openSections === 'object' ? { ...DEFAULT_OPEN_SECTIONS, ...p.openSections } : DEFAULT_OPEN_SECTIONS,
       gridMode: p.gridMode === 'dots' || p.gridMode === 'hex' || p.gridMode === 'none' ? p.gridMode : defaults.gridMode,
       gridSnap: typeof p.gridSnap === 'boolean' ? p.gridSnap : defaults.gridSnap,

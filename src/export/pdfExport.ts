@@ -1,4 +1,5 @@
 import type { Atom, DocumentStyle, Drawing } from '../types';
+import { PX_PER_PT, getStyleMetrics } from '../appConfig';
 import { CPK_COLORS } from '../chemistry/elements';
 import { findBondRingCentroid, getAtomDisplayInfo, getDecoratorOffset, getDoubleBondLines } from '../chemistry/displayHelpers';
 
@@ -28,8 +29,9 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
   const maxX = (xs.length ? Math.max(...xs) : 200) + pad;
   const minY = (ys.length ? Math.min(...ys) : 0) - pad;
   const maxY = (ys.length ? Math.max(...ys) : 120) + pad;
-  // ACS 1996 standard scaled cleanly for 54 px canvas bond length
-  const scale = 0.42 * (style.exportScale ?? 1);
+  // Exact physical pt scale: 1 pt = 3.75 canvas px (ACS 1996: 54 px = 14.4 pt)
+  const metrics = getStyleMetrics(style);
+  const scale = (1 / PX_PER_PT) * (style.exportScale ?? 1);
   const W = Math.max(60, (maxX - minX) * scale);
   const H = Math.max(60, (maxY - minY) * scale);
   const tx = (x: number) => ((x - minX) * scale).toFixed(2);
@@ -51,15 +53,16 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
   }
   const strokeHex = style.darkCanvas ? '#e8edf5' : '#000000';
   const defaultWidth = (style.bondWidth * scale).toFixed(2);
+  const boldWidthPt = (metrics.boldWidth * scale).toFixed(2);
   ops.push(`1 J 1 j ${defaultWidth} w ${hexToRgbPdf(strokeHex)} RG ${hexToRgbPdf(strokeHex)} rg`);
 
   const displayCache = new Map(
     drawing.atoms.map((a) => [a.id, getAtomDisplayInfo(a, drawing.bonds, atomMap, style.showMethyl)]),
   );
-  const labelPad = (atom: Atom) => {
+  const labelPad = (atom: Atom, bondLen: number) => {
     const info = displayCache.get(atom.id);
     if (!info || info.hidden) return 0;
-    return Math.max(9, style.labelSize * 0.62);
+    return Math.min(bondLen * 0.37, Math.max(8, style.labelSize * 0.36 + metrics.marginWidth));
   };
 
   // 1. Highlight halos behind atoms
@@ -86,28 +89,32 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
     const bHex = bond.color ?? strokeHex;
     const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
     const ux = dx / len, uy = dy / len;
-    const ax = a.x + ux * labelPad(a), ay = a.y + uy * labelPad(a);
-    const bx = b.x - ux * labelPad(b), by = b.y - uy * labelPad(b);
-    const gap = Math.max(2.6, len * style.doubleGap * 0.0042);
-    const ox = -uy * gap, oy = ux * gap;
+    const nx = -uy, ny = ux;
+    const ax = a.x + ux * labelPad(a, len), ay = a.y + uy * labelPad(a, len);
+    const bx = b.x - ux * labelPad(b, len), by = b.y - uy * labelPad(b, len);
+    const gap = Math.max(2.6, len * (style.doubleGap / 100));
+    const ox = nx * gap, oy = ny * gap;
+    const halfBold = metrics.boldWidth / 2;
+    const wnx = nx * halfBold, wny = ny * halfBold;
     ops.push(`${hexToRgbPdf(bHex)} RG ${hexToRgbPdf(bHex)} rg ${defaultWidth} w`);
 
     if (bond.kind === 'wedge') {
-      ops.push(`${tx(ax)} ${ty(ay)} m ${tx(bx + ox * 1.45)} ${ty(by + oy * 1.45)} l ${tx(bx - ox * 1.45)} ${ty(by - oy * 1.45)} l h f`);
+      ops.push(`${tx(ax)} ${ty(ay)} m ${tx(bx + wnx)} ${ty(by + wny)} l ${tx(bx - wnx)} ${ty(by - wny)} l h f`);
     } else if (bond.kind === 'hollow_wedge') {
-      ops.push(`${tx(ax)} ${ty(ay)} m ${tx(bx + ox * 1.45)} ${ty(by + oy * 1.45)} l ${tx(bx - ox * 1.45)} ${ty(by - oy * 1.45)} l h S`);
+      ops.push(`${tx(ax)} ${ty(ay)} m ${tx(bx + wnx)} ${ty(by + wny)} l ${tx(bx - wnx)} ${ty(by - wny)} l h S`);
     } else if (bond.kind === 'hash') {
-      const steps = 6;
+      const visLen = Math.hypot(bx - ax, by - ay);
+      const steps = Math.max(3, Math.round(visLen / Math.max(2, metrics.hashSpacing)));
       for (let k = 1; k <= steps; k += 1) {
         const f = k / steps;
         const mx = ax + (bx - ax) * f, my = ay + (by - ay) * f;
-        ops.push(`${tx(mx + ox * 1.4 * f)} ${ty(my + oy * 1.4 * f)} m ${tx(mx - ox * 1.4 * f)} ${ty(my - oy * 1.4 * f)} l S`);
+        ops.push(`${tx(mx + wnx * f)} ${ty(my + wny * f)} m ${tx(mx - wnx * f)} ${ty(my - wny * f)} l S`);
       }
     } else if (bond.kind === 'bold') {
-      ops.push(`q ${(Number(defaultWidth) * 2.6).toFixed(2)} w ${tx(ax)} ${ty(ay)} m ${tx(bx)} ${ty(by)} l S Q`);
+      ops.push(`q ${boldWidthPt} w ${tx(ax)} ${ty(ay)} m ${tx(bx)} ${ty(by)} l S Q`);
     } else if (bond.kind === 'crossed_double') {
-      ops.push(`${tx(ax + ox * 0.65)} ${ty(ay + oy * 0.65)} m ${tx(bx - ox * 0.65)} ${ty(by - oy * 0.65)} l S`);
-      ops.push(`${tx(ax - ox * 0.65)} ${ty(ay - oy * 0.65)} m ${tx(bx + ox * 0.65)} ${ty(by + oy * 0.65)} l S`);
+      ops.push(`${tx(ax + ox * 0.5)} ${ty(ay + oy * 0.5)} m ${tx(bx - ox * 0.5)} ${ty(by - oy * 0.5)} l S`);
+      ops.push(`${tx(ax - ox * 0.5)} ${ty(ay - oy * 0.5)} m ${tx(bx + ox * 0.5)} ${ty(by + oy * 0.5)} l S`);
     } else if (bond.kind === 'double' || bond.kind === 'partial_1_5') {
       const isPartial = bond.kind === 'partial_1_5';
       const ringCenter = findBondRingCentroid(bond, drawing.atoms, drawing.bonds);
@@ -130,7 +137,7 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
       ops.push(`${tx(ax - ox)} ${ty(ay - oy)} m ${tx(bx - ox)} ${ty(by - oy)} l S`);
       ops.push(`q [3.5 2.5] 0 d ${tx(ax + ox)} ${ty(ay + oy)} m ${tx(bx + ox)} ${ty(by + oy)} l S Q`);
     } else if (bond.kind === 'quadruple') {
-      const qx = ox * 0.72, qy = oy * 0.72;
+      const qx = ox * 0.62, qy = oy * 0.62;
       for (const m of [-1.5, -0.5, 0.5, 1.5]) {
         ops.push(`${tx(ax + qx * m)} ${ty(ay + qy * m)} m ${tx(bx + qx * m)} ${ty(by + qy * m)} l S`);
       }
@@ -150,7 +157,7 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
   }
 
   // Helper to render text with real subscripts in PDF
-  const fontSize = Math.max(7, style.labelSize * scale);
+  const fontSize = Math.max(5, style.labelSize * scale);
   const subFontSize = fontSize * 0.72;
   const pdfEscape = (s: string) => s
     .replace(/[–—−]/g, '-')
@@ -481,7 +488,10 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
   }
 
   const stream = ops.join('\n');
-  const fontName = style.font.includes('Times') ? 'Times-Bold' : 'Helvetica-Bold';
+  const isBoldFont = metrics.fontWeight >= 600;
+  const fontName = style.font.includes('Times')
+    ? (isBoldFont ? 'Times-Bold' : 'Times-Roman')
+    : (isBoldFont ? 'Helvetica-Bold' : 'Helvetica');
   const gsObjects = alphaStates.map((st, idx) => `${6 + idx} 0 obj\n<< /Type /ExtGState /ca ${st.ca.toFixed(2)} >>\nendobj\n`);
   const gsResDict = alphaStates.length > 0
     ? ` /ExtGState << ${alphaStates.map((st, idx) => `/${st.name} ${6 + idx} 0 R`).join(' ')} >>`

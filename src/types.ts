@@ -132,7 +132,11 @@ export type DocumentStyle = {
   labelSize: number;
   bondWidth: number;
   bondLength?: number;
-  doubleGap: number;
+  boldWidth?: number;    // Canvas px: full width of bold bonds & wedge base (e.g. 7.5 px = 2.0 pt in ACS 1996)
+  hashSpacing?: number;  // Canvas px: center-to-center spacing of hashed wedge bars (e.g. 9.375 px = 2.5 pt in ACS 1996)
+  marginWidth?: number;  // Canvas px: clearance margin around atom labels (e.g. 6.0 px = 1.6 pt in ACS 1996)
+  fontWeight?: number;   // 400 for publication standards (ACS/RSC/Wiley/Nature), 700 for slides/compact
+  doubleGap: number;     // Percentage of bond length (e.g. 18 = 18% in ACS 1996, 20 = 20% in RSC)
   cpk: boolean;
   darkCanvas: boolean;
   canvasBg?: string;
@@ -140,7 +144,8 @@ export type DocumentStyle = {
   pngResolution: 1 | 300 | 600;
   showMethyl: boolean;
   circledCharges?: boolean;
-  exportScale?: number; // 1 = ACS 100% (14.4pt bond), 1.5 = slide, 2 = poster
+  exportScale?: number; // 1 = 100% editorial (e.g. 14.4 pt ACS bond), 1.5 = slide, 2 = poster
+  styleVersion?: number;
 };
 
 export type Atom3D = {

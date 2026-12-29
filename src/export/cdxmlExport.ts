@@ -1,12 +1,33 @@
-import type { Drawing } from '../types';
+import type { DocumentStyle, Drawing } from '../types';
 import { ATOMIC_NUMBERS } from '../chemistry/elements';
+import { PX_PER_PT, documentPresets, getStyleMetrics, pxToPt } from '../appConfig';
 
-// ChemDraw CDXML export
-export function exportCdxml(drawing: Drawing): string {
+function resolveCdxmlFontName(fontCss: string): string {
+  const lower = fontCss.toLowerCase();
+  if (lower.includes('times')) return 'Times New Roman';
+  if (lower.includes('helvetica') && !lower.startsWith('arial')) return 'Helvetica';
+  if (lower.includes('inter')) return 'Arial';
+  return 'Arial';
+}
+
+// ChemDraw CDXML export with exact editorial stylesheet metrics
+export function exportCdxml(drawing: Drawing, style: DocumentStyle = documentPresets[0]): string {
   const idMap = new Map<string, number>();
   let nextId = 10;
   drawing.atoms.forEach((a) => { idMap.set(a.id, nextId); nextId += 1; });
-  const scale = 14.4 / 54; // ACS 1996 14.4 pt bond length
+
+  const metrics = getStyleMetrics(style);
+  const scale = 1 / PX_PER_PT; // Exact canvas px -> physical pt (54 px = 14.4 pt)
+  const bondLenPt = pxToPt(metrics.bondLength).toFixed(2);
+  const lineWidthPt = pxToPt(metrics.bondWidth).toFixed(2);
+  const boldWidthPt = pxToPt(metrics.boldWidth).toFixed(2);
+  const hashSpacingPt = pxToPt(metrics.hashSpacing).toFixed(2);
+  const marginWidthPt = pxToPt(metrics.marginWidth).toFixed(2);
+  const labelSizePt = pxToPt(style.labelSize).toFixed(1).replace(/\.0$/, '');
+  const bondSpacingPct = String(Math.round(style.doubleGap));
+  const fontName = resolveCdxmlFontName(style.font);
+  const labelFace = metrics.fontWeight >= 600 ? '97' : '96'; // 96 = formula, 97 = formula + bold
+
   const nodesXml = drawing.atoms.map((a) => {
     const cid = idMap.get(a.id)!;
     const x = (a.x * scale).toFixed(2), y = (a.y * scale).toFixed(2);
@@ -14,7 +35,7 @@ export function exportCdxml(drawing: Drawing): string {
     const elAttr = a.element !== 'C' && z ? ` Element="${z}"` : '';
     const chargeAttr = a.charge ? ` Charge="${a.charge}"` : '';
     const labelXml = a.element !== 'C'
-      ? `<t p="${x} ${y}" Justification="Center"><s font="3" size="10" face="96">${a.element.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</s></t>`
+      ? `<t p="${x} ${y}" Justification="Center"><s font="3" size="${labelSizePt}" face="${labelFace}">${a.element.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</s></t>`
       : '';
     return `      <n id="${cid}" p="${x} ${y}"${elAttr}${chargeAttr}>${labelXml}</n>`;
   }).join('\n');
@@ -49,12 +70,20 @@ export function exportCdxml(drawing: Drawing): string {
       const tid = nextId; nextId += 1;
       const x = (n.x * scale).toFixed(2), y = (n.y * scale).toFixed(2);
       const safe = (n.text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
-      return `    <t id="${tid}" p="${x} ${y}"><s font="3" size="10">${safe}</s></t>`;
+      const noteSize = n.fontSize ? pxToPt(n.fontSize).toFixed(1).replace(/\.0$/, '') : labelSizePt;
+      return `    <t id="${tid}" p="${x} ${y}"><s font="3" size="${noteSize}">${safe}</s></t>`;
     }).join('\n');
 
   return `<?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE CDXML SYSTEM "http://www.cambridgesoft.com/xml/cdxml.dtd" >
-<CDXML CreationProgram="Radicraft" BondLength="14.40" LineWidth="0.60">
+<CDXML CreationProgram="Radicraft" BondLength="${bondLenPt}" LineWidth="${lineWidthPt}" BoldWidth="${boldWidthPt}" BondSpacing="${bondSpacingPct}" HashSpacing="${hashSpacingPt}" MarginWidth="${marginWidthPt}" ChainAngle="120" LabelFont="3" LabelSize="${labelSizePt}" LabelFace="${labelFace}" CaptionFont="3" CaptionSize="${labelSizePt}">
+  <colortable>
+    <color r="1" g="1" b="1"/>
+    <color r="0" g="0" b="0"/>
+  </colortable>
+  <fonttable>
+    <font id="3" charset="iso-8859-1" name="${fontName}"/>
+  </fonttable>
   <page id="1" BoundingBox="0 0 540 720">
     <fragment id="2">
 ${nodesXml}

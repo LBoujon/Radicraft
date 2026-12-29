@@ -18,6 +18,7 @@ import {
 } from './parsers';
 import { exportCdxml } from './export/cdxmlExport';
 import { generateVectorPdf } from './export/pdfExport';
+import { injectPngDpi } from './export/pngDpi';
 import { getCachedLatexSvg, renderLatexToSvgAsync } from './export/latexSvg';
 import { ORBITAL_KIND_SET, ORBITAL_TOOLS, getDefaultSymbolSize, renderOrbitalSvg, renderOrbitalToolIcon } from './renderer/orbitalRenderer';
 import { Viewer3DModal } from './components/Viewer3DModal';
@@ -59,6 +60,7 @@ import {
   CHARGE_ATOM_TOOL_SET,
   CUSTOM_TEMPLATES_KEY,
   DEFAULT_OPEN_SECTIONS,
+  PX_PER_PT,
   SHAPE_TOOLS,
   SHAPE_TOOL_SET,
   STORAGE_KEY,
@@ -72,11 +74,13 @@ import {
   getArcInOutGeometry,
   getElectronArrowGeometry,
   getNoteDefaultBox,
+  getStyleMetrics,
   initialDrawing,
   isBoxLikeKind,
   isHexDark,
   loadInitialTabs,
   loadUserPrefs,
+  pxToPt,
   photochemChips,
   ringTemplates,
   snapAngle,
@@ -3819,7 +3823,7 @@ export default function App() {
   const exportCdxmlFile = () => {
     try {
       const target = getExportDrawing();
-      download(`${activeTab.name.toLowerCase().replace(/\s+/g, '_')}.cdxml`, exportCdxml(target), 'chemical/x-cdxml');
+      download(`${activeTab.name.toLowerCase().replace(/\s+/g, '_')}.cdxml`, exportCdxml(target, documentStyle), 'chemical/x-cdxml');
       setNotice(target === drawing ? L('Archivo CDXML exportado', 'CDXML file exported') : L('CDXML de la selección exportado', 'Selection CDXML exported'));
     } catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo exportar CDXML.'); }
   };
@@ -3871,14 +3875,17 @@ export default function App() {
     const maxY = ys.length ? Math.max(...ys) + pad : 200;
     const width = Math.max(60, Math.ceil(maxX - minX));
     const height = Math.max(60, Math.ceil(maxY - minY));
+    const expScale = documentStyle.exportScale ?? 1;
+    const widthPt = (width / PX_PER_PT) * expScale;
+    const heightPt = (height / PX_PER_PT) * expScale;
     const clone = source.cloneNode(true) as SVGSVGElement;
     clone.removeAttribute('class');
     clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-    clone.setAttribute('width', String(width));
-    clone.setAttribute('height', String(height));
+    clone.setAttribute('width', `${widthPt.toFixed(2)}pt`);
+    clone.setAttribute('height', `${heightPt.toFixed(2)}pt`);
     clone.setAttribute('viewBox', `${minX.toFixed(1)} ${minY.toFixed(1)} ${width} ${height}`);
-    clone.style.width = `${width}px`;
-    clone.style.height = `${height}px`;
+    clone.style.width = `${widthPt.toFixed(2)}pt`;
+    clone.style.height = `${heightPt.toFixed(2)}pt`;
 
     const styleProperties = [
       'color', 'fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-dasharray',
@@ -3968,7 +3975,7 @@ export default function App() {
       background.setAttribute('fill', documentStyle.canvasBg || (documentStyle.darkCanvas ? '#20222c' : '#ffffff'));
       clone.insertBefore(background, clone.firstChild);
     }
-    return { svg: clone, width, height };
+    return { svg: clone, width, height, widthPt, heightPt };
   };
   useEffect(() => {
     if (!exportPreviewOpen) {
@@ -3991,8 +3998,26 @@ export default function App() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exportPreviewOpen, exportScope, documentStyle, selected, drawing, cpkMode, dark, cipEnabled]);
+  const getPngExportMetrics = (width: number, height: number) => {
+    const expScale = documentStyle.exportScale ?? 1;
+    const dpi = documentStyle.pngResolution === 1 ? 96 : documentStyle.pngResolution;
+    const scale = documentStyle.pngResolution === 1
+      ? expScale
+      : (dpi / (72 * PX_PER_PT)) * expScale;
+    return {
+      dpi,
+      pxWidth: Math.max(1, Math.round(width * scale)),
+      pxHeight: Math.max(1, Math.round(height * scale)),
+    };
+  };
   const rasterizeCanvas = async () => {
     const { svg, width, height } = makeExportSvg();
+    const { pxWidth, pxHeight } = getPngExportMetrics(width, height);
+    // Set explicit pixel dimensions on the temporary SVG clone so browsers rasterize at full DPI crispness
+    svg.setAttribute('width', String(pxWidth));
+    svg.setAttribute('height', String(pxHeight));
+    svg.style.width = `${pxWidth}px`;
+    svg.style.height = `${pxHeight}px`;
     const imageUrl = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml;charset=utf-8' }));
     try {
       const image = new Image();
@@ -4001,11 +4026,9 @@ export default function App() {
         image.onload = () => resolve();
         image.onerror = () => reject(new Error('No se pudo rasterizar el lienzo SVG.'));
       });
-      const baseScale = documentStyle.pngResolution === 1 ? 1 : documentStyle.pngResolution === 600 ? 4 : 2;
-      const scale = Math.round(baseScale * (documentStyle.exportScale ?? 1));
       const canvas = document.createElement('canvas');
-      canvas.width = width * scale;
-      canvas.height = height * scale;
+      canvas.width = pxWidth;
+      canvas.height = pxHeight;
       const context = canvas.getContext('2d');
       if (!context) throw new Error('No se pudo crear el lienzo PNG.');
       if (!documentStyle.transparent) {
@@ -4018,9 +4041,13 @@ export default function App() {
       URL.revokeObjectURL(imageUrl);
     }
   };
-  const canvasToPngBlob = (canvas: HTMLCanvasElement) => new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('No se pudo crear el archivo PNG.')), 'image/png');
-  });
+  const canvasToPngBlob = async (canvas: HTMLCanvasElement) => {
+    const raw = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('No se pudo crear el archivo PNG.')), 'image/png');
+    });
+    const dpi = documentStyle.pngResolution === 1 ? 96 : documentStyle.pngResolution;
+    return injectPngDpi(raw, dpi);
+  };
   const safeTabSlug = () => activeTab.name.trim().toLowerCase().replace(/[^a-z0-9_\-]+/gi, '_') || 'radicraft';
   const exportSvg = () => {
     try {
@@ -4040,7 +4067,7 @@ export default function App() {
   };
   const copyCdxmlToClipboard = async () => {
     try {
-      const cdxml = exportCdxml(drawing);
+      const cdxml = exportCdxml(drawing, documentStyle);
       await navigator.clipboard.writeText(cdxml);
       setNotice(L('CDXML copiado al portapapeles (compatible con ChemDraw)', 'CDXML copied to clipboard (ChemDraw compatible)'));
     } catch {
@@ -4676,18 +4703,22 @@ export default function App() {
     : (dark ? '#818cf8' : '#5d6ee5');
   const previewColor = activeDrawColor || accentColor;
 
+  const styleMetrics = getStyleMetrics(documentStyle);
   const renderBond = (bond: Bond) => {
     const a = atomMap.get(bond.a), b = atomMap.get(bond.b); if (!a || !b) return null;
     const dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy) || 1;
-    const gapOffset = Math.max(2.6, length * documentStyle.doubleGap * 0.0042);
-    const ox = -dy / length * gapOffset, oy = dx / length * gapOffset;
+    const gapOffset = Math.max(2.6, length * (documentStyle.doubleGap / 100));
+    const nux = -dy / length, nuy = dx / length;
+    const ox = nux * gapOffset, oy = nuy * gapOffset;
+    const halfBold = styleMetrics.boldWidth / 2;
+    const wnx = nux * halfBold, wny = nuy * halfBold;
     const active = hovered === bond.id || selected.includes(bond.id) || (selected.includes(a.id) && selected.includes(b.id));
     const baseColor = bond.color ?? (cpkMode ? (documentStyle.darkCanvas ? '#e8edf5' : '#273142') : (documentStyle.darkCanvas ? '#e8edf5' : '#000000'));
     const color = active ? accentColor : baseColor;
     const labelPad = (atom: Atom) => {
       const info = atomDisplayMap.get(atom.id);
       if (!info || info.hidden) return 0;
-      return Math.min(length * 0.34, Math.max(8, documentStyle.labelSize * 0.56));
+      return Math.min(length * 0.37, Math.max(8, documentStyle.labelSize * 0.36 + styleMetrics.marginWidth));
     };
     const tux = dx / length, tuy = dy / length;
     const ax = a.x + tux * labelPad(a), ay = a.y + tuy * labelPad(a);
@@ -4718,34 +4749,35 @@ export default function App() {
     };
     const canvasBgFill = documentStyle.canvasBg ?? (documentStyle.darkCanvas ? '#20222c' : '#ffffff');
     const baseStrokeWidth =
-      bond.kind === 'hash' ? Math.max(1, documentStyle.bondWidth * 0.9)
-      : bond.kind === 'bold' ? documentStyle.bondWidth * 2.6
+      bond.kind === 'hash' ? documentStyle.bondWidth
+      : bond.kind === 'bold' ? styleMetrics.boldWidth
       : bond.kind === 'quadruple' ? Math.max(1, documentStyle.bondWidth * 0.85)
       : documentStyle.bondWidth;
     const exportAttrs = active ? { 'data-export-selected': '1', 'data-export-color': baseColor, 'data-export-sw': bond.kind === 'wedge' ? undefined : String(baseStrokeWidth) } : {};
     if (bond.kind === 'wedge') {
       return (
         <g key={bond.id} data-export-id={bond.id} {...exportAttrs} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)}>
-          <path d={`M${ax} ${ay} L${bx + ox * 1.45} ${by + oy * 1.45} L${bx - ox * 1.45} ${by - oy * 1.45} Z`} fill={color} stroke={color} strokeWidth="0.6" strokeLinejoin="round"/>
+          <path d={`M${ax} ${ay} L${bx + wnx} ${by + wny} L${bx - wnx} ${by - wny} Z`} fill={color} stroke={color} strokeWidth="0.4" strokeLinejoin="round"/>
         </g>
       );
     }
     if (bond.kind === 'hollow_wedge') {
       return (
         <g key={bond.id} data-export-id={bond.id} {...exportAttrs} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)}>
-          <path d={`M${ax} ${ay} L${bx + ox * 1.45} ${by + oy * 1.45} L${bx - ox * 1.45} ${by - oy * 1.45} Z`} fill={canvasBgFill} stroke={color} strokeWidth={Math.max(1.2, documentStyle.bondWidth * 0.95)} strokeLinejoin="round"/>
+          <path d={`M${ax} ${ay} L${bx + wnx} ${by + wny} L${bx - wnx} ${by - wny} Z`} fill={canvasBgFill} stroke={color} strokeWidth={documentStyle.bondWidth} strokeLinejoin="round"/>
         </g>
       );
     }
     if (bond.kind === 'hash') {
-      const steps = 6;
+      const visLen = Math.hypot(bx - ax, by - ay);
+      const steps = Math.max(3, Math.round(visLen / Math.max(2, styleMetrics.hashSpacing)));
       return (
-        <g key={bond.id} data-export-id={bond.id} {...exportAttrs} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)} stroke={color} strokeWidth={Math.max(1, documentStyle.bondWidth * 0.9)} strokeLinecap="round">
+        <g key={bond.id} data-export-id={bond.id} {...exportAttrs} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)} stroke={color} strokeWidth={documentStyle.bondWidth} strokeLinecap="round">
           <line x1={ax} y1={ay} x2={bx} y2={by} stroke="transparent" strokeWidth="10"/>
           {Array.from({ length: steps }, (_, idx) => {
             const f = (idx + 1) / steps;
             const mx = ax + (bx - ax) * f, my = ay + (by - ay) * f;
-            return <line key={idx} x1={mx + ox * 1.45 * f} y1={my + oy * 1.45 * f} x2={mx - ox * 1.45 * f} y2={my - oy * 1.45 * f}/>;
+            return <line key={idx} x1={mx + wnx * f} y1={my + wny * f} x2={mx - wnx * f} y2={my - wny * f}/>;
           })}
         </g>
       );
@@ -4789,13 +4821,13 @@ export default function App() {
       return (
         <g key={bond.id} data-export-id={bond.id} {...exportAttrs} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)} stroke={color} strokeWidth={active ? documentStyle.bondWidth + 0.6 : documentStyle.bondWidth} strokeLinecap="round">
           <line x1={ax} y1={ay} x2={bx} y2={by} stroke="transparent" strokeWidth="10"/>
-          <line x1={ax + ox * 0.65} y1={ay + oy * 0.65} x2={bx - ox * 0.65} y2={by - oy * 0.65}/>
-          <line x1={ax - ox * 0.65} y1={ay - oy * 0.65} x2={bx + ox * 0.65} y2={by + oy * 0.65}/>
+          <line x1={ax + ox * 0.5} y1={ay + oy * 0.5} x2={bx - ox * 0.5} y2={by - oy * 0.5}/>
+          <line x1={ax - ox * 0.5} y1={ay - oy * 0.5} x2={bx + ox * 0.5} y2={by + oy * 0.5}/>
         </g>
       );
     }
     if (bond.kind === 'quadruple') {
-      const qx = ox * 0.72, qy = oy * 0.72;
+      const qx = ox * 0.62, qy = oy * 0.62;
       return (
         <g key={bond.id} data-export-id={bond.id} {...exportAttrs} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)} stroke={color} strokeWidth={active ? baseStrokeWidth + 0.5 : baseStrokeWidth} strokeLinecap="round">
           <line x1={ax} y1={ay} x2={bx} y2={by} stroke="transparent" strokeWidth="14"/>
@@ -4836,7 +4868,7 @@ export default function App() {
         {bond.kind === 'triple' && <><line x1={ax + ox} y1={ay + oy} x2={bx + ox} y2={by + oy}/><line x1={ax - ox} y1={ay - oy} x2={bx - ox} y2={by - oy}/></>}
         {bond.kind === 'partial_2_5' && <><line x1={ax - ox} y1={ay - oy} x2={bx - ox} y2={by - oy}/><line x1={ax + ox} y1={ay + oy} x2={bx + ox} y2={by + oy} strokeDasharray="4.5 3.2"/></>}
         {bond.kind === 'aromatic' && <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} strokeDasharray="2 3"/>}
-        {bond.kind === 'wavy' && <path d={`M${ax} ${ay} Q${ax + (bx - ax) * .25 + ox * 1.8} ${ay + (by - ay) * .25 + oy * 1.8} ${ax + (bx - ax) * .5} ${ay + (by - ay) * .5} T${bx} ${by}`} fill="none"/>}
+        {bond.kind === 'wavy' && <path d={`M${ax} ${ay} Q${ax + (bx - ax) * .25 + wnx * 1.3} ${ay + (by - ay) * .25 + wny * 1.3} ${ax + (bx - ax) * .5} ${ay + (by - ay) * .5} T${bx} ${by}`} fill="none"/>}
       </g>
     );
   };
@@ -5557,7 +5589,7 @@ export default function App() {
       </aside>
       <section className="center-column">
         <div className="canvas-toolbar"><div className="doc-tabs-wrap">{(tabScrollState.left || tabScrollState.right) && <button type="button" className="doc-tab-nav" disabled={!tabScrollState.left} title={L('Desplazar pestañas a la izquierda', 'Scroll tabs left')} onClick={() => { docTabsRef.current?.scrollBy({ left: -170, behavior: 'smooth' }); setTimeout(updateTabScrollState, 220); }}>‹</button>}<div className="doc-tabs" ref={docTabsRef} onScroll={updateTabScrollState}>{tabs.map((tab) => <button key={tab.id} className={`doc-tab ${tab.id === activeTab.id ? 'active' : ''}`} onClick={() => { setActiveTabId(tab.id); setSelected([]); }} onDoubleClick={() => setRenamingTab({ id: tab.id, value: tab.name })}>{renamingTab?.id === tab.id ? <input className="tab-rename-input" value={renamingTab.value} autoFocus onClick={(e) => e.stopPropagation()} onChange={(e) => setRenamingTab({ id: tab.id, value: e.target.value })} onBlur={() => { const v = renamingTab.value.trim(); if (v) setTabs((prev) => prev.map((t) => t.id === tab.id ? { ...t, name: v } : t)); setRenamingTab(null); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur(); }}/> : <span>{tab.name}</span>}{tabs.length > 1 && <span className="tab-x" onClick={(e) => { e.stopPropagation(); closeTab(tab.id); }}>×</span>}</button>)}</div>{(tabScrollState.left || tabScrollState.right) && <button type="button" className="doc-tab-nav" disabled={!tabScrollState.right} title={L('Desplazar pestañas a la derecha', 'Scroll tabs right')} onClick={() => { docTabsRef.current?.scrollBy({ left: 170, behavior: 'smooth' }); setTimeout(updateTabScrollState, 220); }}>›</button>}<button className="doc-tab-add" title={L('Nueva pestaña de molécula', 'New molecule tab')} onClick={addTab}>+</button></div><div className="canvas-actions"><button className="subtle-btn cpk-toggle" onClick={() => setCpkMode((mode) => !mode)} title={L('Alternar color CPK / blanco y negro', 'Toggle CPK color / black & white')}><span>{cpkMode ? t('colorCpk') : t('bwAcs')}</span></button><button className="subtle-btn" onClick={clean} title={L('Optimizar estructura 2D (Ctrl+Shift+K)', 'Clean 2D structure (Ctrl+Shift+K)')}><Icon name="clean"/> {t('optimize2d')}</button><span className="vsep"/><button className="subtle-btn" onClick={rotate} title={L('Girar 90° (Tab para ángulo exacto)', 'Rotate 90° (Tab for exact angle)')}><Icon name="rotate"/></button><button className="subtle-btn" title={L('Escalar selección (porcentaje personalizado)', 'Scale selection (custom percentage)')} disabled={!selected.length} onClick={() => { setScaleInput('125'); setScaleDialogOpen(true); }}>⤢</button><button className="subtle-btn" title={L('Voltear horizontalmente', 'Flip horizontally')} onClick={() => rotateSelection(true, false)}><Icon name="flip"/></button><button className="subtle-btn" title={L('Alinear horizontalmente', 'Align horizontally')} onClick={() => alignSelection('h')}>⬌</button><button className="subtle-btn" title={L('Alinear verticalmente', 'Align vertically')} onClick={() => alignSelection('v')}>⬍</button><button className="subtle-btn" title={L('Duplicar selección (Ctrl+D)', 'Duplicate selection (Ctrl+D)')} onClick={duplicateSelection}><span className="duplicate-icon">▢</span></button><div className="color-toolbar-wrap" ref={colorPopoverRef}><button type="button" className={`subtle-btn color-toolbar-btn ${colorPopoverOpen ? 'open' : ''}`} title={selected.length ? L('Color de la selección', 'Selection color') : L('Color activo para dibujar', 'Active drawing color')} onClick={() => setColorPopoverOpen((o) => !o)}><span className="color-toolbar-dot" style={{ background: (selected.length ? selectedColorValue : activeDrawColor) || (dark ? '#e8edf5' : '#252d3b') }}/></button>{colorPopoverOpen && <div className="color-popover" onClick={(e) => e.stopPropagation()}><div className="color-popover-head"><span>{selected.length ? L('COLOR DE SELECCIÓN', 'SELECTION COLOR') : L('COLOR PARA DIBUJAR', 'DRAWING COLOR')}</span><button type="button" onClick={() => setColorPopoverOpen(false)}>×</button></div><ColorPickerRow lang={lang} label={L('Tono', 'Color')} swatches={locColorSwatches} value={selected.length ? selectedColorValue : activeDrawColor} onChange={(hex) => { if (selected.length) applySelectionColor(hex); else setActiveDrawColor(hex); }} /><button type="button" className="color-popover-reset" onClick={() => { if (selected.length) applySelectionColor(''); else setActiveDrawColor(''); setColorPopoverOpen(false); }}>{L('Restablecer (Auto)', 'Reset (Auto)')}</button></div>}</div><button className="subtle-btn" title={L('Numerar automáticamente todos los compuestos del lienzo (1, 2, 3…)', 'Auto-number all compounds on canvas (1, 2, 3…)')} onClick={autoNumberCompounds} disabled={!drawing.atoms.length}>#1</button><label className="subtle-btn file-command" title={L('Cargar imagen de fondo para calcar (oculta al exportar)', 'Load background tracing image (hidden on export)')}>{t('trace')}<input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) { setTracingImage({ url: URL.createObjectURL(f), opacity: 0.35, x: 450, y: 280, width: 580, height: 380, scale: 100, angle: 0, locked: false }); setNotice(L('Imagen de calco cargada (arrastra para mover/escalar/rotar y pulsa 🔒 para fijarla)', 'Tracing image loaded (drag to move/resize/rotate, click 🔒 to lock)')); } }}/></label>{tracingImage && <span className="tracing-controls"><button type="button" className={`subtle-btn ${!tracingImage.locked ? 'active' : ''}`} style={!tracingImage.locked ? { color: '#5d6ee5', fontWeight: 700 } : undefined} onClick={() => setTracingImage({ ...tracingImage, locked: !tracingImage.locked })} title={tracingImage.locked ? L('Desbloquear calco para mover, escalar y rotar', 'Unlock tracing image to move, resize & rotate') : L('Fijar calco para dibujar encima sin moverlo', 'Lock tracing image to draw over it')}>{tracingImage.locked ? '🔒' : '🔓'}</button><EditableNumber lang={lang} value={Math.round(tracingImage.opacity * 100)} min={5} max={100} suffix="%" onChange={(pct) => setTracingImage({ ...tracingImage, opacity: pct / 100 })} /><input type="range" min="0.1" max="0.85" step="0.05" value={tracingImage.opacity} onChange={(e) => setTracingImage({ ...tracingImage, opacity: Number(e.target.value) })} title={L('Opacidad del calco', 'Tracing opacity')}/>{!tracingImage.locked && <><span style={{ fontSize: 10, color: 'var(--muted)' }}>⤢</span><EditableNumber lang={lang} value={tracingImage.scale} min={15} max={400} suffix="%" onChange={(sc) => setTracingImage({ ...tracingImage, scale: sc })} /><span style={{ fontSize: 10, color: 'var(--muted)' }}>↻</span><EditableNumber lang={lang} value={tracingImage.angle} min={0} max={359} suffix="°" onChange={(ang) => setTracingImage({ ...tracingImage, angle: ((ang % 360) + 360) % 360 })} /></>}<button className="subtle-btn" onClick={() => setTracingImage(null)} title={L('Quitar imagen de calco', 'Remove tracing image')}>×</button></span>}</div></div>
-        <div className="canvas-stage" style={documentStyle.canvasBg ? ({ background: documentStyle.canvasBg, '--canvas': documentStyle.canvasBg } as React.CSSProperties) : undefined} onDragOver={(e) => { e.preventDefault(); setDraggingFile(true); }} onDragLeave={() => setDraggingFile(false)} onDrop={handleDropFile}>{draggingFile && <div className="drop-overlay">{L('Suelta aquí un archivo químico (.mol, .sdf, .cdxml, .xyz, .cif, .pdb, .com/.inp) o una imagen para calcar', 'Drop a chemistry file (.mol, .sdf, .cdxml, .xyz, .cif, .pdb, .com/.inp) or tracing image here')}</div>}<div className={`paper-label ${canvasHeaderOpen ? '' : 'collapsed'}`}>{!canvasHeaderOpen ? <button type="button" className="paper-expand-btn" title={L('Mostrar opciones del lienzo', 'Show canvas options')} onClick={() => setCanvasHeaderOpen(true)}><span className="paper-icon">◈</span><span>{t('styleBtnShort')}</span><span className="paper-chev">▸</span></button> : <><span className="paper-icon">◈</span> {t('canvasTitle')} <span className="paper-dot"/><div className="style-selector" ref={styleSelectorRef}><button onClick={() => setStyleMenuOpen((open) => !open)}>{trPresetName(lang, documentStyle.name)} <span>⌄</span></button>{styleMenuOpen && <div className="style-menu">{documentPresets.map((preset) => <button key={preset.id} className={documentStyle.id === preset.id ? 'active' : ''} onClick={() => { applyDocumentStyle(preset); setStyleMenuOpen(false); styleSnapshotRef.current = { ...preset }; setStylePanelOpen(true); }}><strong>{trPresetName(lang, preset.name)}</strong><small>{preset.bondLength ?? BOND_LENGTH} px · {preset.bondWidth.toFixed(1)} px · {L('doble', 'double')} {preset.doubleGap}%</small></button>)}</div>}<button className="style-customize" onClick={() => (stylePanelOpen ? applyStylePanel() : openStylePanel())}>{t('customizeStyle')}</button>{stylePanelOpen && <div className="style-panel"><div className="sp-head"><span>{L('ESTILO DEL LIENZO', 'CANVAS STYLE')}</span><button type="button" title={L('Cancelar (Esc)', 'Cancel (Esc)')} onClick={cancelStylePanel}>×</button></div><label><span className="sp-label-row">{L('Longitud de enlace', 'Bond length')} <EditableNumber lang={lang} value={activeBondLen} min={18} max={76} step={1} suffix=" px" onChange={(v) => applyDocumentStyle({ ...documentStyle, bondLength: v })} /></span><input type="range" min="18" max="72" step="1" value={Math.min(72, Math.max(18, activeBondLen))} onChange={(e) => applyDocumentStyle({ ...documentStyle, bondLength: Number(e.target.value) })}/></label><label><span className="sp-label-row">{L('Grosor de enlace', 'Bond width')} <EditableNumber lang={lang} value={documentStyle.bondWidth} min={0.5} max={5} step={0.1} decimals={1} suffix=" px" onChange={(v) => setDocumentStyle({ ...documentStyle, bondWidth: v })} /></span><input type="range" min="0.7" max="3.6" step="0.1" value={Math.min(3.6, Math.max(0.7, documentStyle.bondWidth))} onChange={(e) => setDocumentStyle({ ...documentStyle, bondWidth: Number(e.target.value) })}/></label><label><span className="sp-label-row">{L('Separación doble/triple', 'Double/triple gap')} <EditableNumber lang={lang} value={documentStyle.doubleGap} min={8} max={50} suffix="%" onChange={(v) => setDocumentStyle({ ...documentStyle, doubleGap: v })} /></span><input type="range" min="10" max="50" step="1" value={Math.min(50, Math.max(10, documentStyle.doubleGap))} onChange={(e) => setDocumentStyle({ ...documentStyle, doubleGap: Number(e.target.value) })}/></label><label>{L('Tipografía', 'Font')} <select value={documentStyle.font} onChange={(e) => setDocumentStyle({ ...documentStyle, font: e.target.value })}><option value="Arial, Helvetica, sans-serif">Arial / Helvetica</option><option value="Inter, Arial, sans-serif">Inter</option><option value="Times New Roman, Georgia, serif">Times / Serif</option></select></label><label><span className="sp-label-row">{L('Tamaño de etiqueta', 'Label size')} <EditableNumber lang={lang} value={documentStyle.labelSize} min={8} max={40} suffix=" px" onChange={(v) => setDocumentStyle({ ...documentStyle, labelSize: v })} /></span><input type="range" min="12" max="24" step="1" value={Math.min(24, Math.max(12, documentStyle.labelSize))} onChange={(e) => setDocumentStyle({ ...documentStyle, labelSize: Number(e.target.value) })}/></label><label><span>{L('Heteroátomos', 'Heteroatoms')}</span><select value={documentStyle.cpk ? 'cpk' : 'bw'} onChange={(e) => { const cpk = e.target.value === 'cpk'; setDocumentStyle({ ...documentStyle, cpk }); setCpkMode(cpk); }}><option value="bw">{L('Blanco y negro', 'Black & white')}</option><option value="cpk">{L('Colores CPK', 'CPK colors')}</option></select></label><div className="sp-section"><ColorPickerRow lang={lang} label={L('Fondo del lienzo', 'Canvas background')} swatches={locCanvasBgSwatches} value={documentStyle.canvasBg || (documentStyle.darkCanvas ? '#20222c' : '#fafbfc')} onChange={(hex) => setDocumentStyle({ ...documentStyle, canvasBg: hex, darkCanvas: isHexDark(hex) })} /></div><label className="check-row"><input type="checkbox" checked={documentStyle.showMethyl} onChange={(e) => setDocumentStyle({ ...documentStyle, showMethyl: e.target.checked })}/> {L('Mostrar CH₃ explícitos', 'Show explicit CH₃')}</label><label className="check-row"><input type="checkbox" checked={documentStyle.transparent} onChange={(e) => setDocumentStyle({ ...documentStyle, transparent: e.target.checked })}/> {L('Fondo transparente al exportar', 'Transparent background on export')}</label><label>{L('Resolución PNG', 'PNG Resolution')} <select value={documentStyle.pngResolution} onChange={(e) => setDocumentStyle({ ...documentStyle, pngResolution: Number(e.target.value) as 1 | 300 | 600 })}><option value="1">{L('1× / pantalla', '1× / screen')}</option><option value="300">300 DPI</option><option value="600">600 DPI</option></select></label><label>{L('Escala de publicación', 'Publication scale')} <select value={documentStyle.exportScale ?? 1} onChange={(e) => setDocumentStyle({ ...documentStyle, exportScale: Number(e.target.value) })}><option value="1">100% (ACS 1996)</option><option value="1.5">{L('150% (Diapositiva)', '150% (Slide)')}</option><option value="2">{L('200% (Póster)', '200% (Poster)')}</option></select></label><div className="sp-actions"><button type="button" className="outline-btn" onClick={cancelStylePanel}>{L('Cancelar (Esc)', 'Cancel (Esc)')}</button><button type="button" className="primary-btn" onClick={applyStylePanel}>{L('Aplicar (Enter)', 'Apply (Enter)')}</button></div></div>}</div><button type="button" className="paper-collapse-btn" title={L('Minimizar opciones del lienzo', 'Collapse canvas options')} onClick={() => { setStyleMenuOpen(false); applyStylePanel(); setCanvasHeaderOpen(false); }}>◂</button></>}</div><svg ref={svgRef} className={`canvas ${tool !== 'select' && tool !== 'pan' ? 'drawing' : ''} ${spacePanning || tool === 'pan' ? 'panning' : ''}`} onClick={onCanvasClick} onPointerDown={(e) => { if (drag?.sticky || e.target === e.currentTarget || tool === 'erase' || tool === 'lasso' || tool === 'ring' || tool === 'pan' || tool === 'chain') handlePointerDown(e); }} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onPointerLeave={() => { setRingCursor(null); setEraseCursor(null); setMirrorCursor(null); setOrbitalCursor(null); setArrowCursor(null); setCycleCursor(null); setProjCursor(null); setChipCursor(null); setLevelJumpCursor(null); setEnergyLevelCursor(null); setHighlightBoxCursor(null); setShapeCursor(null); }} onWheel={(e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom((z) => Math.max(40, Math.min(200, z + (e.deltaY < 0 ? 10 : -10)))); } else setPan((p) => ({ x: p.x - e.deltaX, y: p.y - e.deltaY })); }} onTouchStart={(e) => { if (e.touches.length === 2) { const [t1, t2] = [e.touches[0], e.touches[1]]; pinchRef.current = { dist: Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1, cx: (t1.clientX + t2.clientX) / 2, cy: (t1.clientY + t2.clientY) / 2, startZoom: zoom, startPan: { ...pan } }; } }} onTouchMove={(e) => { if (e.touches.length === 2 && pinchRef.current) { e.preventDefault(); const [t1, t2] = [e.touches[0], e.touches[1]]; const d = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1; const cx = (t1.clientX + t2.clientX) / 2, cy = (t1.clientY + t2.clientY) / 2; const nextZoom = Math.round(Math.max(30, Math.min(250, pinchRef.current.startZoom * (d / pinchRef.current.dist)))); setZoom(nextZoom); setPan({ x: pinchRef.current.startPan.x + (cx - pinchRef.current.cx), y: pinchRef.current.startPan.y + (cy - pinchRef.current.cy) }); } }} onTouchEnd={(e) => { if (e.touches.length < 2) pinchRef.current = null; }} onContextMenu={handleCanvasContextMenu}>
+        <div className="canvas-stage" style={documentStyle.canvasBg ? ({ background: documentStyle.canvasBg, '--canvas': documentStyle.canvasBg } as React.CSSProperties) : undefined} onDragOver={(e) => { e.preventDefault(); setDraggingFile(true); }} onDragLeave={() => setDraggingFile(false)} onDrop={handleDropFile}>{draggingFile && <div className="drop-overlay">{L('Suelta aquí un archivo químico (.mol, .sdf, .cdxml, .xyz, .cif, .pdb, .com/.inp) o una imagen para calcar', 'Drop a chemistry file (.mol, .sdf, .cdxml, .xyz, .cif, .pdb, .com/.inp) or tracing image here')}</div>}<div className={`paper-label ${canvasHeaderOpen ? '' : 'collapsed'}`}>{!canvasHeaderOpen ? <button type="button" className="paper-expand-btn" title={L('Mostrar opciones del lienzo', 'Show canvas options')} onClick={() => setCanvasHeaderOpen(true)}><span className="paper-icon">◈</span><span>{t('styleBtnShort')}</span><span className="paper-chev">▸</span></button> : <><span className="paper-icon">◈</span> {t('canvasTitle')} <span className="paper-dot"/><div className="style-selector" ref={styleSelectorRef}><button onClick={() => setStyleMenuOpen((open) => !open)}>{trPresetName(lang, documentStyle.name)} <span>⌄</span></button>{styleMenuOpen && <div className="style-menu">{documentPresets.map((preset) => <button key={preset.id} className={documentStyle.id === preset.id ? 'active' : ''} onClick={() => { applyDocumentStyle(preset); setStyleMenuOpen(false); styleSnapshotRef.current = { ...preset }; setStylePanelOpen(true); }}><strong>{trPresetName(lang, preset.name)}</strong><small>{pxToPt(preset.bondLength ?? BOND_LENGTH).toFixed(1)} pt · {pxToPt(preset.bondWidth).toFixed(2)} pt · {pxToPt(preset.labelSize).toFixed(0)} pt · {preset.doubleGap}%</small></button>)}</div>}<button className="style-customize" onClick={() => (stylePanelOpen ? applyStylePanel() : openStylePanel())}>{t('customizeStyle')}</button>{stylePanelOpen && <div className="style-panel"><div className="sp-head"><span>{L('ESTILO DEL LIENZO', 'CANVAS STYLE')}</span><button type="button" title={L('Cancelar (Esc)', 'Cancel (Esc)')} onClick={cancelStylePanel}>×</button></div><label><span className="sp-label-row">{L('Longitud de enlace', 'Bond length')} <EditableNumber lang={lang} value={Number(pxToPt(activeBondLen).toFixed(1))} min={6} max={24} step={0.2} decimals={1} suffix=" pt" onChange={(v) => applyDocumentStyle({ ...documentStyle, bondLength: Number((v * PX_PER_PT).toFixed(2)) })} /></span><input type="range" min="24" max="80" step="0.75" value={Math.min(80, Math.max(24, activeBondLen))} onChange={(e) => applyDocumentStyle({ ...documentStyle, bondLength: Number(e.target.value) })}/></label><label><span className="sp-label-row">{L('Grosor de enlace', 'Line width')} <EditableNumber lang={lang} value={Number(pxToPt(documentStyle.bondWidth).toFixed(2))} min={0.2} max={1.5} step={0.05} decimals={2} suffix=" pt" onChange={(v) => setDocumentStyle({ ...documentStyle, bondWidth: Number((v * PX_PER_PT).toFixed(3)) })} /></span><input type="range" min="0.75" max="4.5" step="0.1" value={Math.min(4.5, Math.max(0.75, documentStyle.bondWidth))} onChange={(e) => setDocumentStyle({ ...documentStyle, bondWidth: Number(e.target.value) })}/></label><label><span className="sp-label-row">{L('Grosor bold / cuña', 'Bold / wedge width')} <EditableNumber lang={lang} value={Number(pxToPt(styleMetrics.boldWidth).toFixed(2))} min={0.8} max={4.0} step={0.1} decimals={2} suffix=" pt" onChange={(v) => setDocumentStyle({ ...documentStyle, boldWidth: Number((v * PX_PER_PT).toFixed(3)) })} /></span><input type="range" min="3" max="14" step="0.25" value={Math.min(14, Math.max(3, styleMetrics.boldWidth))} onChange={(e) => setDocumentStyle({ ...documentStyle, boldWidth: Number(e.target.value) })}/></label><label><span className="sp-label-row">{L('Separación doble/triple', 'Double/triple spacing')} <EditableNumber lang={lang} value={documentStyle.doubleGap} min={8} max={35} suffix="%" onChange={(v) => setDocumentStyle({ ...documentStyle, doubleGap: v })} /></span><input type="range" min="10" max="35" step="1" value={Math.min(35, Math.max(10, documentStyle.doubleGap))} onChange={(e) => setDocumentStyle({ ...documentStyle, doubleGap: Number(e.target.value) })}/></label><label>{L('Tipografía', 'Font')} <select value={documentStyle.font} onChange={(e) => setDocumentStyle({ ...documentStyle, font: e.target.value })}><option value="Arial, Helvetica, sans-serif">Arial / Helvetica</option><option value="Helvetica, Arial, sans-serif">Helvetica / Arial</option><option value="Inter, Arial, sans-serif">Inter</option><option value="Times New Roman, Georgia, serif">Times / Serif</option></select></label><label><span className="sp-label-row">{L('Tamaño de etiqueta', 'Label size')} <EditableNumber lang={lang} value={Number(pxToPt(documentStyle.labelSize).toFixed(1))} min={5} max={18} step={0.5} decimals={1} suffix=" pt" onChange={(v) => setDocumentStyle({ ...documentStyle, labelSize: Number((v * PX_PER_PT).toFixed(2)) })} /></span><input type="range" min="18" max="56" step="0.75" value={Math.min(56, Math.max(18, documentStyle.labelSize))} onChange={(e) => setDocumentStyle({ ...documentStyle, labelSize: Number(e.target.value) })}/></label><label><span>{L('Heteroátomos', 'Heteroatoms')}</span><select value={documentStyle.cpk ? 'cpk' : 'bw'} onChange={(e) => { const cpk = e.target.value === 'cpk'; setDocumentStyle({ ...documentStyle, cpk }); setCpkMode(cpk); }}><option value="bw">{L('Blanco y negro', 'Black & white')}</option><option value="cpk">{L('Colores CPK', 'CPK colors')}</option></select></label><div className="sp-section"><ColorPickerRow lang={lang} label={L('Fondo del lienzo', 'Canvas background')} swatches={locCanvasBgSwatches} value={documentStyle.canvasBg || (documentStyle.darkCanvas ? '#20222c' : '#fafbfc')} onChange={(hex) => setDocumentStyle({ ...documentStyle, canvasBg: hex, darkCanvas: isHexDark(hex) })} /></div><label className="check-row"><input type="checkbox" checked={documentStyle.showMethyl} onChange={(e) => setDocumentStyle({ ...documentStyle, showMethyl: e.target.checked })}/> {L('Mostrar CH₃ explícitos', 'Show explicit CH₃')}</label><label className="check-row"><input type="checkbox" checked={documentStyle.transparent} onChange={(e) => setDocumentStyle({ ...documentStyle, transparent: e.target.checked })}/> {L('Fondo transparente al exportar', 'Transparent background on export')}</label><label>{L('Resolución PNG', 'PNG Resolution')} <select value={documentStyle.pngResolution} onChange={(e) => setDocumentStyle({ ...documentStyle, pngResolution: Number(e.target.value) as 1 | 300 | 600 })}><option value="1">{L('1× / pantalla', '1× / screen')}</option><option value="300">300 DPI</option><option value="600">600 DPI</option></select></label><label>{L('Escala de publicación', 'Publication scale')} <select value={documentStyle.exportScale ?? 1} onChange={(e) => setDocumentStyle({ ...documentStyle, exportScale: Number(e.target.value) })}><option value="1">100% (ACS 1996)</option><option value="1.5">{L('150% (Diapositiva)', '150% (Slide)')}</option><option value="2">{L('200% (Póster)', '200% (Poster)')}</option></select></label><div className="sp-actions"><button type="button" className="outline-btn" onClick={cancelStylePanel}>{L('Cancelar (Esc)', 'Cancel (Esc)')}</button><button type="button" className="primary-btn" onClick={applyStylePanel}>{L('Aplicar (Enter)', 'Apply (Enter)')}</button></div></div>}</div><button type="button" className="paper-collapse-btn" title={L('Minimizar opciones del lienzo', 'Collapse canvas options')} onClick={() => { setStyleMenuOpen(false); applyStylePanel(); setCanvasHeaderOpen(false); }}>◂</button></>}</div><svg ref={svgRef} className={`canvas ${tool !== 'select' && tool !== 'pan' ? 'drawing' : ''} ${spacePanning || tool === 'pan' ? 'panning' : ''}`} onClick={onCanvasClick} onPointerDown={(e) => { if (drag?.sticky || e.target === e.currentTarget || tool === 'erase' || tool === 'lasso' || tool === 'ring' || tool === 'pan' || tool === 'chain') handlePointerDown(e); }} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onPointerLeave={() => { setRingCursor(null); setEraseCursor(null); setMirrorCursor(null); setOrbitalCursor(null); setArrowCursor(null); setCycleCursor(null); setProjCursor(null); setChipCursor(null); setLevelJumpCursor(null); setEnergyLevelCursor(null); setHighlightBoxCursor(null); setShapeCursor(null); }} onWheel={(e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom((z) => Math.max(40, Math.min(200, z + (e.deltaY < 0 ? 10 : -10)))); } else setPan((p) => ({ x: p.x - e.deltaX, y: p.y - e.deltaY })); }} onTouchStart={(e) => { if (e.touches.length === 2) { const [t1, t2] = [e.touches[0], e.touches[1]]; pinchRef.current = { dist: Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1, cx: (t1.clientX + t2.clientX) / 2, cy: (t1.clientY + t2.clientY) / 2, startZoom: zoom, startPan: { ...pan } }; } }} onTouchMove={(e) => { if (e.touches.length === 2 && pinchRef.current) { e.preventDefault(); const [t1, t2] = [e.touches[0], e.touches[1]]; const d = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1; const cx = (t1.clientX + t2.clientX) / 2, cy = (t1.clientY + t2.clientY) / 2; const nextZoom = Math.round(Math.max(30, Math.min(250, pinchRef.current.startZoom * (d / pinchRef.current.dist)))); setZoom(nextZoom); setPan({ x: pinchRef.current.startPan.x + (cx - pinchRef.current.cx), y: pinchRef.current.startPan.y + (cy - pinchRef.current.cy) }); } }} onTouchEnd={(e) => { if (e.touches.length < 2) pinchRef.current = null; }} onContextMenu={handleCanvasContextMenu}>
           {gridMode === 'dots' && <><defs><pattern id="dots" width={40 * (gridScale / 100)} height={40 * (gridScale / 100)} patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r="1.2" fill={documentStyle.darkCanvas ? '#94a3b8' : '#64748b'} fillOpacity={gridContrast / 100}/></pattern></defs><rect width="100%" height="100%" fill="url(#dots)" pointerEvents="none"/></>}
           {gridMode === 'hex' && <><defs><pattern id="hexgrid" width={HEX_W.toFixed(3)} height={HEX_H} patternUnits="userSpaceOnUse" patternTransform={`translate(${pan.x} ${pan.y}) scale(${(zoom / 100) * (gridScale / 100)}) rotate(${gridAngle})`}><path d={`M${(HEX_W / 2).toFixed(3)} 0 V${activeBondLen * 0.5} L${HEX_W.toFixed(3)} ${activeBondLen} V${activeBondLen * 2} L${(HEX_W / 2).toFixed(3)} ${activeBondLen * 2.5} V${HEX_H} M${(HEX_W / 2).toFixed(3)} ${activeBondLen * 0.5} L0 ${activeBondLen} V${activeBondLen * 2} L${(HEX_W / 2).toFixed(3)} ${activeBondLen * 2.5}`} fill="none" stroke={documentStyle.darkCanvas ? '#94a3b8' : '#64748b'} strokeOpacity={gridContrast / 100} strokeWidth="1"/></pattern></defs><rect width="100%" height="100%" fill="url(#hexgrid)" pointerEvents="none"/></>}
           <g transform={`translate(${pan.x} ${pan.y}) scale(${zoom / 100})`}>
@@ -5792,7 +5824,7 @@ export default function App() {
               {atom.highlight && <circle r="17" fill={atom.highlight} fillOpacity="0.26" pointerEvents="none"/>}
               {invalid && <rect x="-11" y="-11" width="22" height="22" rx="4" fill="none" stroke="#dc5a5a" strokeWidth="1.3"/>}
               <circle className="atom-hit" r="13" fill="transparent"/><circle className="atom-focus" r="14" fill="none" stroke={selected.includes(atom.id) ? accentColor : hovered === atom.id ? `${accentColor}77` : 'transparent'} strokeWidth="1.5"/>
-              {disp && !disp.hidden && <text x={labelShiftX} className="element-label" style={{ fill: defaultAtomFill, fontFamily: documentStyle.font, fontSize: documentStyle.labelSize, fontWeight: documentStyle.id === 'presentation' || documentStyle.id === 'dark' || documentStyle.id === 'compact' || documentStyle.id === 'cute' ? 700 : 600 }} textAnchor={labelAnchor} dominantBaseline="central">{renderColoredChemicalLabel(disp.text, cpkMode && !atom.color, defaultAtomFill)}</text>}
+              {disp && !disp.hidden && <text x={labelShiftX} className="element-label" style={{ fill: defaultAtomFill, fontFamily: documentStyle.font, fontSize: documentStyle.labelSize, fontWeight: styleMetrics.fontWeight }} textAnchor={labelAnchor} dominantBaseline="central">{renderColoredChemicalLabel(disp.text, cpkMode && !atom.color, defaultAtomFill)}</text>}
               {cipEnabled && atom.cip && <text x="12" y="12" className="cip-label">({atom.cip})</text>}
               {atom.charge && (() => {
                 const isCircled = atom.chargeCircled !== undefined ? atom.chargeCircled : Boolean(documentStyle.circledCharges);
@@ -6804,11 +6836,13 @@ export default function App() {
               <span>{L('Fondo transparente', 'Transparent background')}</span>
             </label>
             {exportPreview && (() => {
-              const baseScale = documentStyle.pngResolution === 1 ? 1 : documentStyle.pngResolution === 600 ? 4 : 2;
-              const scale = Math.round(baseScale * (documentStyle.exportScale ?? 1));
+              const expScale = documentStyle.exportScale ?? 1;
+              const wCm = ((exportPreview.width / PX_PER_PT) * expScale * 2.54) / 72;
+              const hCm = ((exportPreview.height / PX_PER_PT) * expScale * 2.54) / 72;
+              const { dpi, pxWidth, pxHeight } = getPngExportMetrics(exportPreview.width, exportPreview.height);
               return (
                 <span className="export-preview-dims">
-                  {exportPreview.width} × {exportPreview.height} px · PNG {exportPreview.width * scale} × {exportPreview.height * scale} px ({documentStyle.pngResolution === 1 ? '72' : documentStyle.pngResolution} DPI ×{documentStyle.exportScale ?? 1})
+                  {wCm.toFixed(2)} × {hCm.toFixed(2)} cm · PNG {pxWidth} × {pxHeight} px ({dpi} DPI ×{expScale})
                 </span>
               );
             })()}
