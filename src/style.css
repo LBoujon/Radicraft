@@ -2398,7 +2398,86 @@
 }
 
 .isotope-dialog {
-  width: min(520px, 94vw);
+  width: min(580px, 95vw);
+}
+
+.isotope-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.isotope-adducts,
+.isotope-mode-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+}
+
+.isotope-adducts button,
+.isotope-mode-seg button {
+  padding: 4px 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.isotope-adducts button:hover,
+.isotope-mode-seg button:hover {
+  color: var(--ink);
+}
+
+.isotope-adducts button.active,
+.isotope-mode-seg button.active {
+  background: var(--indigo);
+  color: #fff;
+}
+
+.isotope-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.isotope-stat {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.isotope-stat span {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.isotope-stat strong {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.isotope-hover-bar {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 4px;
+  min-height: 16px;
 }
 
 .isotope-svg {
@@ -2439,10 +2518,15 @@
 .isotope-table th:first-child,
 .isotope-table td:first-child {
   text-align: left;
+  font-weight: 600;
+}
+
+.isotope-table tbody tr.active {
+  background: rgba(93, 110, 229, 0.14);
 }
 
 .stoich-dialog {
-  width: min(860px, 96vw);
+  width: min(940px, 96vw);
 }
 
 .stoich-toolbar {
@@ -2504,30 +2588,51 @@
 }
 
 .stoich-table tr.limiting {
-  background: rgba(93, 110, 229, 0.1);
+  background: rgba(93, 110, 229, 0.14);
 }
 
 .stoich-table tr.ignored {
   opacity: 0.45;
 }
 
+.stoich-name-cell {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.stoich-lim-badge {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--indigo);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
 .stoich-text,
 .stoich-num,
 .stoich-table select {
   padding: 3px 5px;
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent);
   border-radius: 4px;
   background: var(--bg);
   color: var(--ink);
   font-size: 11.5px;
 }
 
+.stoich-scale-label input {
+  border-color: color-mix(in srgb, var(--ink) 18%, transparent);
+}
+
 .stoich-text {
-  width: 110px;
+  width: 104px;
 }
 
 .stoich-num {
-  width: 58px;
+  width: 56px;
   text-align: right;
 }
 
@@ -2541,12 +2646,53 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 
 .nmr2d-meta {
   font-size: 11px;
   color: var(--muted);
+}
+
+.nmr2d-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  margin-bottom: 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.nmr2d-desc {
+  line-height: 1.35;
+}
+
+.nmr2d-keys {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+}
+
+.nmr2d-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.nmr2d-key i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
 }
 
 .nmr2d-svg {

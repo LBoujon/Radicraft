@@ -1,29 +1,75 @@
-import { useMemo } from 'react';
-import { calcIsotopePattern, parseFormulaCounts } from '../chemistry/isotopePattern';
+import { useMemo, useState } from 'react';
+import {
+  ISOTOPE_ADDUCTS,
+  buildIsotopeProfile,
+  calcAdductIsotopePattern,
+  isotopePatternToCsv,
+  parseFormulaCounts,
+  type IsotopeAdductKey,
+  type IsotopePeak,
+} from '../chemistry/isotopePattern';
 import { bi, type AppLang } from '../i18n';
 
 interface Props {
   lang: AppLang;
   formula: string;
   onClose: () => void;
+  onCopy?: (text: string, label: string) => void;
 }
 
-export function IsotopePatternModal({ lang, formula, onClose }: Props) {
-  const peaks = useMemo(() => calcIsotopePattern(parseFormulaCounts(formula), { minRelPct: 0.3 }), [formula]);
-  const svgW = 460;
-  const svgH = 190;
-  const padL = 38;
+export function IsotopePatternModal({ lang, formula, onClose, onCopy }: Props) {
+  const [adduct, setAdduct] = useState<IsotopeAdductKey>('MH+');
+  const [plotMode, setPlotMode] = useState<'stick' | 'profile'>('stick');
+  const [hovered, setHovered] = useState<IsotopePeak | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const counts = useMemo(() => parseFormulaCounts(formula), [formula]);
+  const result = useMemo(
+    () => calcAdductIsotopePattern(counts, adduct, { minRelPct: 0.25 }),
+    [counts, adduct],
+  );
+  const peaks = result.peaks;
+
+  const svgW = 500;
+  const svgH = 200;
+  const padL = 40;
   const padR = 16;
-  const padT = 18;
+  const padT = 22;
   const padB = 34;
   const plotW = svgW - padL - padR;
   const plotH = svgH - padT - padB;
 
-  const minMz = peaks.length ? Math.floor(peaks[0].mz) - 1 : 0;
-  const maxMz = peaks.length ? Math.ceil(peaks[peaks.length - 1].mz) + 1 : 10;
+  const minMz = peaks.length ? Math.floor(peaks[0].mz) - 0.8 : 0;
+  const maxMz = peaks.length ? Math.ceil(peaks[peaks.length - 1].mz) + 0.8 : 10;
   const span = Math.max(2, maxMz - minMz);
   const xOf = (mz: number) => padL + ((mz - minMz) / span) * plotW;
   const yOf = (rel: number) => padT + plotH - (rel / 100) * plotH;
+
+  const profilePath = useMemo(() => {
+    if (plotMode !== 'profile' || !peaks.length) return '';
+    const fwhm = result.adduct.charge > 1 ? 0.08 : 0.14;
+    const pts = buildIsotopeProfile(peaks, minMz, maxMz, fwhm, 340);
+    return pts
+      .map((pt, i) => `${i === 0 ? 'M' : 'L'}${xOf(pt.mz).toFixed(1)},${yOf(pt.rel).toFixed(1)}`)
+      .join(' ');
+  }, [plotMode, peaks, minMz, maxMz, result.adduct.charge]);
+
+  const firstMz = peaks[0]?.mz ?? 0;
+  const peakTag = (mz: number) => {
+    const shift = Math.round((mz - firstMz) * result.adduct.charge);
+    return shift <= 0 ? 'M' : `M+${shift}`;
+  };
+
+  const handleCopyCsv = () => {
+    const csv = isotopePatternToCsv(peaks, firstMz, result.adduct.charge);
+    if (onCopy) {
+      onCopy(csv, bi(lang, 'Tabla isotópica copiada (CSV)', 'Isotopic table copied (CSV)'));
+    } else {
+      void navigator.clipboard?.writeText(csv);
+    }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1600);
+  };
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -36,17 +82,75 @@ export function IsotopePatternModal({ lang, formula, onClose }: Props) {
           <button type="button" onClick={onClose}>×</button>
         </div>
 
-        {peaks.length === 0 ? (
+        <div className="isotope-toolbar">
+          <div className="isotope-adducts" role="group" aria-label={bi(lang, 'Aducto / Ion', 'Adduct / Ion')}>
+            {ISOTOPE_ADDUCTS.map((opt) => (
+              <button
+                key={opt.key}
+                type="button"
+                className={adduct === opt.key ? 'active' : ''}
+                onClick={() => { setAdduct(opt.key); setHovered(null); }}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <div className="isotope-mode-seg" role="group">
+            <button
+              type="button"
+              className={plotMode === 'stick' ? 'active' : ''}
+              onClick={() => setPlotMode('stick')}
+              title={bi(lang, 'Espectro de barras (centroides)', 'Stick / centroid spectrum')}
+            >
+              {bi(lang, 'Barras', 'Stick')}
+            </button>
+            <button
+              type="button"
+              className={plotMode === 'profile' ? 'active' : ''}
+              onClick={() => setPlotMode('profile')}
+              title={bi(lang, 'Perfil gaussiano simulado', 'Simulated Gaussian profile')}
+            >
+              {bi(lang, 'Perfil', 'Profile')}
+            </button>
+          </div>
+        </div>
+
+        {!result.valid || peaks.length === 0 ? (
           <p className="isotope-empty">
             {bi(
               lang,
-              'No se pudo calcular el patrón isotópico para alguno de los elementos de esta fórmula.',
-              'Could not compute isotopic pattern for one or more elements in this formula.',
+              'No se pudo calcular el patrón isotópico para esta fórmula/aducto (comprueba si contiene H para [M−H]⁻ o elementos soportados).',
+              'Could not compute isotopic pattern for this formula/adduct (check H availability for [M−H]⁻ or supported elements).',
             )}
           </p>
         ) : (
           <>
-            <svg className="isotope-svg" viewBox={`0 0 ${svgW} ${svgH}`} role="img" aria-label={`MS isotope pattern for ${formula}`}>
+            <div className="isotope-summary">
+              <div className="isotope-stat">
+                <span>{bi(lang, 'Monoisotópica', 'Monoisotopic')}</span>
+                <strong>{result.monoisotopicMz.toFixed(4)}</strong>
+              </div>
+              <div className="isotope-stat">
+                <span>{bi(lang, 'Masa media (MW)', 'Average mass')}</span>
+                <strong>{result.averageMz.toFixed(4)}</strong>
+              </div>
+              <div className="isotope-stat">
+                <span>{bi(lang, 'Pico base (100%)', 'Base peak (100%)')}</span>
+                <strong>{result.basePeakMz.toFixed(4)}</strong>
+              </div>
+            </div>
+
+            <div className="isotope-hover-bar">
+              {hovered
+                ? `${peakTag(hovered.mz)} · m/z ${hovered.mz.toFixed(4)} · ${bi(lang, 'Rel.', 'Rel.')} ${hovered.rel.toFixed(2)}% · ${bi(lang, 'Abund.', 'Abund.')} ${(hovered.prob * 100).toFixed(2)}%`
+                : bi(
+                    lang,
+                    `${result.adduct.label} (z = ${result.adduct.charge}) · pasa el cursor por un pico para ver detalles`,
+                    `${result.adduct.label} (z = ${result.adduct.charge}) · hover a peak for details`,
+                  )}
+            </div>
+
+            <svg className="isotope-svg" viewBox={`0 0 ${svgW} ${svgH}`} role="img" aria-label={`MS isotope pattern for ${formula} ${result.adduct.label}`}>
               <line x1={padL} y1={padT + plotH} x2={svgW - padR} y2={padT + plotH} stroke="currentColor" strokeOpacity={0.35} />
               <line x1={padL} y1={padT} x2={padL} y2={padT + plotH} stroke="currentColor" strokeOpacity={0.25} />
               {[0, 50, 100].map((tick) => (
@@ -55,22 +159,58 @@ export function IsotopePatternModal({ lang, formula, onClose }: Props) {
                   <text x={padL - 7} y={yOf(tick) + 3.5} textAnchor="end" fontSize="9.5" fill="currentColor" opacity={0.65}>{tick}</text>
                 </g>
               ))}
+
+              {plotMode === 'profile' && profilePath && (
+                <path
+                  d={profilePath}
+                  fill="none"
+                  stroke="var(--indigo)"
+                  strokeWidth={1.8}
+                  strokeLinejoin="round"
+                />
+              )}
+
               {peaks.map((p) => {
                 const x = xOf(p.mz);
                 const y = yOf(p.rel);
+                const isActive = hovered?.mz === p.mz;
                 return (
-                  <g key={p.mz}>
-                    <line x1={x} y1={padT + plotH} x2={x} y2={y} stroke="var(--indigo)" strokeWidth={2.2} strokeLinecap="round" />
-                    {p.rel >= 5 && (
-                      <text x={x} y={y - 5} textAnchor="middle" fontSize="9" fill="currentColor" opacity={0.85}>
+                  <g
+                    key={p.mz}
+                    onPointerEnter={() => setHovered(p)}
+                    onPointerLeave={() => setHovered(null)}
+                    style={{ cursor: 'pointer' }}
+                  >
+                    <rect x={x - 6} y={padT} width={12} height={plotH} fill="transparent" />
+                    <line
+                      x1={x}
+                      y1={padT + plotH}
+                      x2={x}
+                      y2={y}
+                      stroke="var(--indigo)"
+                      strokeOpacity={plotMode === 'profile' ? (isActive ? 0.8 : 0.25) : 1}
+                      strokeWidth={isActive ? 3.2 : 2.2}
+                      strokeLinecap="round"
+                    />
+                    {(p.rel >= 5 || isActive) && (
+                      <text
+                        x={x}
+                        y={y - 5}
+                        textAnchor="middle"
+                        fontSize={isActive ? '9.5' : '8.8'}
+                        fontWeight={isActive ? 700 : 500}
+                        fill="currentColor"
+                        opacity={isActive ? 1 : 0.82}
+                      >
                         {p.mz.toFixed(2)}
                       </text>
                     )}
                   </g>
                 );
               })}
+
               <text x={(padL + svgW - padR) / 2} y={svgH - 8} textAnchor="middle" fontSize="10" fill="currentColor" opacity={0.75}>
-                m/z
+                m/z ({result.adduct.label})
               </text>
             </svg>
 
@@ -78,15 +218,24 @@ export function IsotopePatternModal({ lang, formula, onClose }: Props) {
               <table className="isotope-table">
                 <thead>
                   <tr>
+                    <th>{bi(lang, 'Pico', 'Peak')}</th>
                     <th>m/z</th>
-                    <th>{bi(lang, 'Intensidad rel. (%)', 'Rel. intensity (%)')}</th>
+                    <th>{bi(lang, 'Rel. (%)', 'Rel. (%)')}</th>
+                    <th>{bi(lang, 'Abund. (%)', 'Abund. (%)')}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {peaks.slice(0, 12).map((p) => (
-                    <tr key={p.mz}>
+                  {peaks.slice(0, 14).map((p) => (
+                    <tr
+                      key={p.mz}
+                      className={hovered?.mz === p.mz ? 'active' : ''}
+                      onPointerEnter={() => setHovered(p)}
+                      onPointerLeave={() => setHovered(null)}
+                    >
+                      <td>{peakTag(p.mz)}</td>
                       <td>{p.mz.toFixed(4)}</td>
                       <td>{p.rel.toFixed(2)}</td>
+                      <td>{(p.prob * 100).toFixed(2)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -96,7 +245,12 @@ export function IsotopePatternModal({ lang, formula, onClose }: Props) {
         )}
 
         <div className="dialog-actions">
-          <button type="button" className="outline-btn" onClick={onClose}>
+          {result.valid && peaks.length > 0 && (
+            <button type="button" className="outline-btn" onClick={handleCopyCsv}>
+              {copied ? bi(lang, '✓ Copiado', '✓ Copied') : bi(lang, 'Copiar CSV', 'Copy CSV')}
+            </button>
+          )}
+          <button type="button" className="primary-btn" onClick={onClose}>
             {bi(lang, 'Cerrar', 'Close')}
           </button>
         </div>

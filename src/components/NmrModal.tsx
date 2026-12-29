@@ -178,6 +178,7 @@ export function NmrModal({
   // Bidirectional highlight state
   const [hoveredSignalId, setHoveredSignalId] = useState<string | null>(null);
   const [hoveredAtomIdx, setHoveredAtomIdx] = useState<number | null>(null);
+  const [hovered2dAtoms, setHovered2dAtoms] = useState<number[]>([]);
   const [copiedKey, setCopiedKey] = useState<'acs' | 'csv' | 'tex' | null>(null);
 
   const effectiveEngine: NmrEngine = offlineMode ? 'offline' : engine;
@@ -359,8 +360,9 @@ export function NmrModal({
       const sig = signals.find((s) => s.id === hoveredSignalId);
       sig?.heavyAtomIndices.forEach((i) => idxs.add(i));
     }
+    for (const i of hovered2dAtoms) idxs.add(i);
     return idxs;
-  }, [hoveredAtomIdx, hoveredSignalId, signals]);
+  }, [hoveredAtomIdx, hoveredSignalId, hovered2dAtoms, signals]);
 
   // Peak picking labels with 2D collision-free placement
   const peakLabels = useMemo(() => {
@@ -745,8 +747,12 @@ export function NmrModal({
             <button
               type="button"
               className={view2dMode !== '1d' ? 'active' : ''}
-              title={bi(lang, 'Mapas 2D esquemáticos (COSY, HSQC, HMBC)', 'Schematic 2D maps (COSY, HSQC, HMBC)')}
-              onClick={() => setView2dMode((m) => (m === '1d' ? 'hsqc' : '1d'))}
+              title={bi(
+                lang,
+                'Mapas 2D esquemáticos — COSY: ¹H–¹H vecinos; HSQC: ¹H–¹³C directo (¹J); HMBC: ¹H–¹³C larga distancia (²J/³J)',
+                'Schematic 2D maps — COSY: neighbor ¹H–¹H; HSQC: direct ¹H–¹³C (¹J); HMBC: long-range ¹H–¹³C (²J/³J)',
+              )}
+              onClick={() => { setHovered2dAtoms([]); setView2dMode((m) => (m === '1d' ? 'hsqc' : '1d')); }}
             >
               2D
             </button>
@@ -951,7 +957,8 @@ export function NmrModal({
                 molfile={molfile}
                 solvent={solvent}
                 mode={view2dMode}
-                onChangeMode={setView2dMode}
+                onChangeMode={(next) => { setHovered2dAtoms([]); setView2dMode(next); }}
+                onHoverAtoms={setHovered2dAtoms}
                 hSignalsHint={nucleus === '1H' ? signals : undefined}
                 cSignalsHint={nucleus === '13C' ? signals : undefined}
               />

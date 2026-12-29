@@ -6658,6 +6658,24 @@ export default function App() {
                   <Icon name="nmr" size={13}/> <span>{t('nmr13C')}</span>
                 </button>
               </div>
+              {(() => {
+                const arrowKinds = new Set(['arrow', 'dashed_arrow', 'hv_arrow', 'equilibrium', 'equilibrium_fwd', 'retro', 'no_reaction']);
+                const targetArrow =
+                  drawing.notes.find((n) => arrowKinds.has(n.kind) && selected.includes(n.id))
+                  ?? drawing.notes.find((n) => arrowKinds.has(n.kind));
+                if (!targetArrow) return null;
+                return (
+                  <button
+                    type="button"
+                    className="summary-copy-btn"
+                    style={{ marginTop: 6, width: '100%' }}
+                    onClick={() => openStoichiometryForArrow(targetArrow)}
+                    title={L('Calcular tabla de estequiometría alrededor de la flecha de reacción', 'Calculate stoichiometry table around the reaction arrow')}
+                  >
+                    ⚖ {L('Tabla de estequiometría…', 'Stoichiometry table…')}
+                  </button>
+                );
+              })()}
             </>}
           </div>
           <div className="right-section">
@@ -6825,7 +6843,17 @@ export default function App() {
     })()}
     {quickImportOpen && <QuickImportModal lang={lang} offlineMode={offlineMode} hasExistingContent={drawing.atoms.length > 0 || drawing.notes.length > 0} onClose={() => setQuickImportOpen(false)} onDisableOffline={() => { setOfflineMode(false); setNotice(L('Modo avión desactivado: búsquedas online disponibles', 'Airplane mode disabled: online lookups available')); }} onImportQuery={handleSmartImportQuery} onImportFile={(f, mode) => openMolFile(f, mode)} />}
     <Suspense fallback={null}>
-    {isotopeOpen && <IsotopePatternModal lang={lang} formula={activeFormula} onClose={() => setIsotopeOpen(false)} />}
+    {isotopeOpen && (
+      <IsotopePatternModal
+        lang={lang}
+        formula={activeFormula}
+        onClose={() => setIsotopeOpen(false)}
+        onCopy={(text, label) => {
+          void navigator.clipboard?.writeText(text);
+          setNotice(label);
+        }}
+      />
+    )}
     {stoichEntries && (
       <StoichiometryModal
         lang={lang}

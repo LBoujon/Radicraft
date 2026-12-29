@@ -49,25 +49,27 @@ Radicraft trae estilos calibrados con las métricas oficiales de las revistas: *
 
 No hace falta dibujarlo todo desde cero. Hay 182 plantillas integradas, desde los 20 L-aminoácidos hasta organometálicos y ligandos, fullerenos y otros nanocarbonos, o macromoléculas. También puedes guardar tus propios esqueletos.
 
-Cuando la figura esté lista, revísala en la vista previa y expórtala a SVG (con dimensiones exactas en `pt`), PDF vectorial, PNG a 300/600 DPI, CDXML o SMILES. Los PNG incluyen metadatos `pHYs` de resolución, de modo que Word, PowerPoint y LaTeX los colocan a la escala correcta de la revista.
+Cuando la figura esté lista, revísala en la vista previa y expórtala a SVG (con dimensiones exactas en `pt`), PDF vectorial, PNG a 300/600 DPI, CDXML (con flechas de reacción, equilibrio, corchetes de polímero y enlaces extendidos) o SMILES. Los PNG incluyen metadatos `pHYs` de resolución para que Word, PowerPoint y LaTeX los coloquen a la escala correcta de la revista, y tanto PNG como SVG pueden incrustar el dibujo fuente de Radicraft para reabrirlo y editarlo más tarde con solo arrastrarlo al lienzo.
 
 ### Importación y calco
 
-Pulsa `Ctrl+K` para buscar un compuesto por nombre, número CAS, SMILES o InChI, con autocompletado de PubChem mientras escribes. También puedes arrastrar archivos MOL, SDF, PDB, CIF, XYZ o CDXML a tu espacio de trabajo.
+Pulsa `Ctrl+K` para buscar un compuesto por nombre, número CAS, SMILES o InChI (con autocompletado de PubChem mientras escribes), o genera péptidos directamente por secuencia (`pep:AGV` o `H-Tyr-Gly-Gly-Phe-Leu-OH`). También puedes arrastrar archivos MOL, SDF, PDB, CIF, XYZ, CDXML o PNG/SVG editables de Radicraft a tu espacio de trabajo.
 
 ¿Tienes que redibujar un esquema borroso de un artículo antiguo o la foto de una pizarra? Usa `Calcar` para poner la imagen debajo como guía semitransparente y dibuja encima. No aparecerá al exportar.
 
-### Propiedades y estereoquímica
+### Propiedades, MS, estequiometría y estereoquímica
 
-Mientras dibujas, Radicraft actualiza en local la fórmula, la masa exacta, los aductos ESI-MS y las etiquetas CIP (*R*/*S*, *E*/*Z*). Si lo necesitas, puedes consultar el nombre IUPAC y el InChIKey en PubChem, bajo demanda o activando la búsqueda automática en Ajustes.
+Mientras dibujas, Radicraft actualiza en local la fórmula, la masa exacta, los aductos ESI-MS y las etiquetas CIP (*R*/*S*, *E*/*Z*). También puedes abrir el **simulador de patrón isotópico de MS** (con selección de aductos `[M+H]⁺`, `[M+Na]⁺`, `[M+K]⁺`, `[M−H]⁻`, `[M+Cl]⁻` y `[M+2H]²⁺`, vista de barras o perfil gaussiano y copia en CSV) o consultar el nombre IUPAC y el InChIKey en PubChem bajo demanda.
+
+Para esquemas de reacción, la **tabla de estequiometría** clasifica automáticamente reactivos y productos alrededor de una flecha, identifica el reactivo limitante, calcula `mmol`, `mg` y `mL` teniendo en cuenta pureza (`%`), densidad y rendimiento esperado, y exporta a Markdown o CSV.
 
 Refleja una molécula para obtener su enantiómero, o selecciona dos estructuras para saber si son idénticas, enantiómeros, diastereómeros o isómeros constitucionales.
 
-### Simulador de RMN de ¹H y ¹³C (con DEPT-135 / DEPT-90)
+### Simulador de RMN de ¹H, ¹³C (DEPT) y mapas 2D
 
 Simula espectros de ¹H y ¹³C directamente a partir de tu dibujo o de una selección. Por defecto todo se calcula en local: sin peticiones de red y sin esperas.
 
-Las predicciones salen de fuentes documentadas, no de una caja negra. El motor busca primero una coincidencia en tablas curadas de códigos HOSE y de heterociclos, recurre después a las reglas aditivas clásicas (Grant–Paul, Pretsch, Pascual–Meier–Simon) y, por último, corrige según el disolvente (CDCl₃, DMSO-*d*₆, D₂O, CD₃OD, acetona-*d*₆). También tiene en cuenta los `CH₂` diastereotópicos (AB/ABX, con efecto *roofing*), la atenuación aproximada NOE/*T*₁ en ¹³C y la edición **DEPT-135 / DEPT-90**. Si quieres una segunda opinión sobre una molécula compleja, cambia a **Online (`nmrdb.org`)** con un clic.
+Las predicciones salen de fuentes documentadas, no de una caja negra. El motor busca primero una coincidencia en tablas curadas de códigos HOSE y de heterociclos, recurre después a las reglas aditivas clásicas (Grant–Paul, Pretsch, Pascual–Meier–Simon) y, por último, corrige según el disolvente (CDCl₃, DMSO-*d*₆, D₂O, CD₃OD, acetona-*d*₆, con intercambio H/D automático de protones lábiles en disolventes próticos). También tiene en cuenta los `CH₂` diastereotópicos (AB/ABX, con efecto *roofing*), la atenuación aproximada NOE/*T*₁ en ¹³C, la edición **DEPT-135 / DEPT-90** y **mapas 2D esquemáticos (COSY, HSQC y HMBC)** con resaltado interactivo sobre la estructura. Si quieres una segunda opinión sobre una molécula compleja, cambia a **Online (`nmrdb.org`)** con un clic.
 
 El **estudio de exportación de figuras de RMN** convierte el resultado en una figura para publicar: 6 estilos (ACS B/N, MestReNova, TopSpin, Nature/RSC, Editorial y Diapositiva oscura), paneles apilados de ¹³C + DEPT, ampliaciones (*insets*) y la estructura 2D con las asignaciones. Puedes superponer un espectro experimental en **JCAMP-DX (`.jdx`)** y exportar a SVG, PNG de alta resolución, PDF, TIFF, JCAMP-DX, texto con formato ACS, CSV o tablas LaTeX (`booktabs`).
 

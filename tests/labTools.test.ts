@@ -6,7 +6,7 @@ import {
   injectPngDrawingBytes,
   injectSvgDrawing,
 } from '../src/export/radicraftMeta.ts';
-import { calcIsotopePattern, parseFormulaCounts } from '../src/chemistry/isotopePattern.ts';
+import { calcAdductIsotopePattern, calcIsotopePattern, parseFormulaCounts } from '../src/chemistry/isotopePattern.ts';
 import {
   classifyFragmentsByArrow,
   computeStoichiometry,
@@ -79,6 +79,22 @@ describe('MS Isotopic Pattern Calculator', () => {
     assert.ok(m2);
     assert.ok(m2.rel > 28 && m2.rel < 38, `Expected ~32% M+2, got ${m2.rel}`);
   });
+
+  it('computes ESI adducts ([M+H]+, [M+Cl]-, [M+2H]2+) with monoisotopic and average m/z', () => {
+    const mh = calcAdductIsotopePattern(parseFormulaCounts('C6H6'), 'MH+');
+    assert.equal(mh.valid, true);
+    assert.ok(Math.abs(mh.monoisotopicMz - 79.0542) < 0.002);
+    assert.ok(mh.averageMz > mh.monoisotopicMz);
+
+    const mcl = calcAdductIsotopePattern(parseFormulaCounts('C6H6'), 'MCl-');
+    assert.equal(mcl.valid, true);
+    const m2 = mcl.peaks.find((p) => Math.abs(p.mz - (mcl.peaks[0].mz + 2)) < 0.15);
+    assert.ok(m2 && m2.rel > 28 && m2.rel < 38);
+
+    const m2h = calcAdductIsotopePattern(parseFormulaCounts('C6H6'), 'M2H2+');
+    assert.equal(m2h.valid, true);
+    assert.ok(Math.abs(m2h.monoisotopicMz - 40.0308) < 0.005);
+  });
 });
 
 describe('Reaction Stoichiometry Helper', () => {
@@ -108,6 +124,13 @@ describe('Reaction Stoichiometry Helper', () => {
     assert.ok(rows[1].volumeMl !== null && rows[1].volumeMl > 0.3 && rows[1].volumeMl < 0.32);
     assert.ok(stoichiometryToCsv(rows).includes('Substrate'));
     assert.ok(stoichiometryToMarkdown(rows).includes('(lim.)'));
+
+    const withPurityAndYield = computeStoichiometry([
+      { id: 'a', name: 'HBr 48%', formula: 'HBr', mw: 80.91, role: 'reactant', coeff: 1, equiv: 1.0, purityPct: 48 },
+      { id: 'b', name: 'Product', formula: 'C2H5Br', mw: 108.97, role: 'product', coeff: 1, equiv: 1.0 },
+    ], 1.0, 80);
+    assert.ok(Math.abs(withPurityAndYield[0].massMg - 80.91 / 0.48) < 0.1);
+    assert.ok(Math.abs(withPurityAndYield[1].expectedMassMg - 108.97 * 0.8) < 0.1);
   });
 });
 

@@ -19,12 +19,15 @@ interface Props {
 export function StoichiometryModal({ lang, initialEntries, onClose, onCopy, onDownloadCsv }: Props) {
   const [entries, setEntries] = useState<StoichEntry[]>(initialEntries);
   const [baseMmol, setBaseMmol] = useState<number>(1.0);
+  const [yieldPct, setYieldPct] = useState<number>(100);
 
-  const rows = useMemo(() => computeStoichiometry(entries, baseMmol), [entries, baseMmol]);
+  const rows = useMemo(() => computeStoichiometry(entries, baseMmol, yieldPct), [entries, baseMmol, yieldPct]);
 
   const update = (id: string, patch: Partial<StoichEntry>) => {
     setEntries((prev) => prev.map((e) => (e.id === id ? { ...e, ...patch } : e)));
   };
+
+  const hasCustomYield = yieldPct < 100;
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -48,11 +51,22 @@ export function StoichiometryModal({ lang, initialEntries, onClose, onCopy, onDo
               onChange={(e) => setBaseMmol(Math.max(0.001, Number(e.target.value) || 0.001))}
             />
           </label>
+          <label className="stoich-scale-label" title={bi(lang, 'Rendimiento esperado para calcular la masa estimada de producto', 'Expected yield to compute estimated product mass')}>
+            <span>{bi(lang, 'Rendimiento (%)', 'Yield (%)')}</span>
+            <input
+              type="number"
+              min={1}
+              max={100}
+              step={5}
+              value={yieldPct}
+              onChange={(e) => setYieldPct(Math.max(1, Math.min(100, Number(e.target.value) || 100)))}
+            />
+          </label>
           <span className="stoich-hint">
             {bi(
               lang,
-              'El reactivo limitante se resalta según el menor cociente equiv/coeficiente.',
-              'The limiting reagent is highlighted by the lowest equiv/coeff ratio.',
+              'El reactivo limitante se marca según el menor cociente equiv./coef.',
+              'The limiting reagent is marked by the lowest equiv./coeff. ratio.',
             )}
           </span>
         </div>
@@ -76,8 +90,11 @@ export function StoichiometryModal({ lang, initialEntries, onClose, onCopy, onDo
                   <th>MW</th>
                   <th>{bi(lang, 'Coef.', 'Coeff')}</th>
                   <th>{bi(lang, 'Equiv.', 'Equiv')}</th>
+                  <th title={bi(lang, 'Pureza o concentración (% p/p) para ajustar la masa real a pesar', 'Purity or wt% concentration to adjust required weighing mass')}>
+                    {bi(lang, 'Pureza %', 'Purity %')}
+                  </th>
                   <th>mmol</th>
-                  <th>mg</th>
+                  <th>{hasCustomYield ? bi(lang, 'mg (esp.)', 'mg (exp.)') : 'mg'}</th>
                   <th>d (g/mL)</th>
                   <th>mL</th>
                 </tr>
@@ -86,12 +103,22 @@ export function StoichiometryModal({ lang, initialEntries, onClose, onCopy, onDo
                 {rows.map((r) => (
                   <tr key={r.id} className={r.isLimiting ? 'limiting' : r.role === 'ignored' ? 'ignored' : ''}>
                     <td>
-                      <input
-                        type="text"
-                        className="stoich-text"
-                        value={r.name}
-                        onChange={(e) => update(r.id, { name: e.target.value })}
-                      />
+                      <div className="stoich-name-cell">
+                        <input
+                          type="text"
+                          className="stoich-text"
+                          value={r.name}
+                          onChange={(e) => update(r.id, { name: e.target.value })}
+                        />
+                        {r.isLimiting && (
+                          <span
+                            className="stoich-lim-badge"
+                            title={bi(lang, 'Reactivo limitante', 'Limiting reagent')}
+                          >
+                            {bi(lang, 'Lim.', 'Lim.')}
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td>{r.formula}</td>
                     <td>
@@ -127,8 +154,34 @@ export function StoichiometryModal({ lang, initialEntries, onClose, onCopy, onDo
                         />
                       ) : '—'}
                     </td>
+                    <td>
+                      {r.role === 'reactant' ? (
+                        <input
+                          type="number"
+                          className="stoich-num"
+                          min={1}
+                          max={100}
+                          step={1}
+                          value={r.purityPct ?? 100}
+                          onChange={(e) => {
+                            const v = Math.max(1, Math.min(100, Number(e.target.value) || 100));
+                            update(r.id, { purityPct: v === 100 ? undefined : v });
+                          }}
+                        />
+                      ) : '—'}
+                    </td>
                     <td>{r.role === 'ignored' ? '—' : r.molesMmol.toFixed(3)}</td>
-                    <td>{r.role === 'ignored' ? '—' : r.massMg.toFixed(1)}</td>
+                    <td>
+                      {r.role === 'ignored'
+                        ? '—'
+                        : r.role === 'product' && hasCustomYield
+                          ? (
+                            <span title={bi(lang, `Teórico 100%: ${r.massMg.toFixed(1)} mg`, `Theoretical 100%: ${r.massMg.toFixed(1)} mg`)}>
+                              {r.expectedMassMg.toFixed(1)}
+                            </span>
+                          )
+                          : r.massMg.toFixed(1)}
+                    </td>
                     <td>
                       <input
                         type="number"

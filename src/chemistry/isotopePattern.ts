@@ -12,6 +12,38 @@ export interface IsotopePeak {
   prob: number;
 }
 
+export type IsotopeAdductKey = 'M' | 'MH+' | 'MNa+' | 'MK+' | 'M-H-' | 'MCl-' | 'M2H2+';
+
+export interface IsotopeAdductOption {
+  key: IsotopeAdductKey;
+  label: string;
+  charge: number;
+  deltaCounts: Record<string, number>;
+  /** Signed electron count adjustment (+1 removes 1e-, -1 adds 1e-). */
+  electronShift: number;
+}
+
+export const ISOTOPE_ADDUCTS: IsotopeAdductOption[] = [
+  { key: 'M', label: 'M', charge: 1, deltaCounts: {}, electronShift: 0 },
+  { key: 'MH+', label: '[M+H]⁺', charge: 1, deltaCounts: { H: 1 }, electronShift: 1 },
+  { key: 'MNa+', label: '[M+Na]⁺', charge: 1, deltaCounts: { Na: 1 }, electronShift: 1 },
+  { key: 'MK+', label: '[M+K]⁺', charge: 1, deltaCounts: { K: 1 }, electronShift: 1 },
+  { key: 'M-H-', label: '[M−H]⁻', charge: 1, deltaCounts: { H: -1 }, electronShift: -1 },
+  { key: 'MCl-', label: '[M+Cl]⁻', charge: 1, deltaCounts: { Cl: 1 }, electronShift: -1 },
+  { key: 'M2H2+', label: '[M+2H]²⁺', charge: 2, deltaCounts: { H: 2 }, electronShift: 2 },
+];
+
+export interface AdductIsotopeResult {
+  adduct: IsotopeAdductOption;
+  peaks: IsotopePeak[];
+  monoisotopicMz: number;
+  averageMz: number;
+  basePeakMz: number;
+  valid: boolean;
+}
+
+const ELECTRON_MASS = 0.0005485799;
+
 const ISOTOPES: Record<string, Array<{ mass: number; abund: number }>> = {
   H: [{ mass: 1.007825032, abund: 0.999885 }, { mass: 2.014101778, abund: 0.000115 }],
   B: [{ mass: 10.01293695, abund: 0.199 }, { mass: 11.00930536, abund: 0.801 }],
@@ -170,4 +202,105 @@ export function parseFormulaCounts(formula: string): Record<string, number> {
     counts[el] = (counts[el] ?? 0) + (Number.isFinite(n) ? n : 1);
   }
   return counts;
+}
+
+/**
+ * Compute the full MS isotopic envelope for a given neutral formula and ESI adduct/ion.
+ * Includes monoisotopic m/z, average m/z, base peak m/z, and charge scaling (z).
+ */
+export function calcAdductIsotopePattern(
+  neutralCounts: Record<string, number>,
+  adductKey: IsotopeAdductKey = 'M',
+  options: { maxPeaks?: number; minRelPct?: number } = {},
+): AdductIsotopeResult {
+  const adduct = ISOTOPE_ADDUCTS.find((a) => a.key === adductKey) ?? ISOTOPE_ADDUCTS[0];
+  const ionCounts: Record<string, number> = { ...neutralCounts };
+  for (const [el, delta] of Object.entries(adduct.deltaCounts)) {
+    const next = (ionCounts[el] ?? 0) + delta;
+    if (next < 0) {
+      return { adduct, peaks: [], monoisotopicMz: 0, averageMz: 0, basePeakMz: 0, valid: false };
+    }
+    if (next === 0) delete ionCounts[el];
+    else ionCounts[el] = next;
+  }
+
+  const rawPeaks = calcIsotopePattern(ionCounts, {
+    maxPeaks: options.maxPeaks ?? 80,
+    minRelPct: options.minRelPct ?? 0.2,
+    chargeOffset: -adduct.electronShift * ELECTRON_MASS,
+  });
+  if (rawPeaks.length === 0) {
+    return { adduct, peaks: [], monoisotopicMz: 0, averageMz: 0, basePeakMz: 0, valid: false };
+  }
+
+  const z = Math.max(1, adduct.charge);
+  const peaks = z === 1
+    ? rawPeaks
+    : rawPeaks.map((p) => ({ ...p, mz: Number((p.mz / z).toFixed(4)) }));
+
+  // Compute exact monoisotopic & average m/z from the isotope table
+  let monoMass = -adduct.electronShift * ELECTRON_MASS;
+  let avgMass = -adduct.electronShift * ELECTRON_MASS;
+  for (const [el, rawCount] of Object.entries(ionCounts)) {
+    const count = Math.floor(rawCount);
+    if (count <= 0) continue;
+    const iso = ISOTOPES[el];
+    if (!iso) continue;
+    const mostAbund = iso.reduce((best, cur) => (cur.abund > best.abund ? cur : best), iso[0]);
+    const elAvg = iso.reduce((sum, cur) => sum + cur.mass * cur.abund, 0);
+    monoMass += mostAbund.mass * count;
+    avgMass += elAvg * count;
+  }
+  const basePeak = peaks.reduce((best, cur) => (cur.rel > best.rel ? cur : best), peaks[0]);
+
+  return {
+    adduct,
+    peaks,
+    monoisotopicMz: Number((monoMass / z).toFixed(4)),
+    averageMz: Number((avgMass / z).toFixed(4)),
+    basePeakMz: basePeak.mz,
+    valid: true,
+  };
+}
+
+/** Generate a smooth Gaussian-broadened MS profile curve from stick peaks. */
+export function buildIsotopeProfile(
+  peaks: IsotopePeak[],
+  minMz: number,
+  maxMz: number,
+  fwhm = 0.14,
+  samples = 320,
+): Array<{ mz: number; rel: number }> {
+  if (!peaks.length || maxMz <= minMz) return [];
+  const sigma = Math.max(0.01, fwhm / 2.35482);
+  const inv2s2 = 1 / (2 * sigma * sigma);
+  const step = (maxMz - minMz) / Math.max(20, samples);
+  const pts: Array<{ mz: number; rel: number }> = [];
+  let maxVal = 0;
+  for (let i = 0; i <= samples; i += 1) {
+    const mz = minMz + i * step;
+    let y = 0;
+    for (let k = 0; k < peaks.length; k += 1) {
+      const dm = mz - peaks[k].mz;
+      if (Math.abs(dm) > sigma * 4.5) continue;
+      y += peaks[k].rel * Math.exp(-dm * dm * inv2s2);
+    }
+    if (y > maxVal) maxVal = y;
+    pts.push({ mz, rel: y });
+  }
+  if (maxVal > 0) {
+    const scale = 100 / maxVal;
+    for (const p of pts) p.rel *= scale;
+  }
+  return pts;
+}
+
+export function isotopePatternToCsv(peaks: IsotopePeak[], baseMz: number, charge = 1): string {
+  const lines = ['Peak,m/z,Rel. Intensity (%),Abundance (%)'];
+  for (const p of peaks) {
+    const shift = Math.round((p.mz - baseMz) * charge);
+    const tag = shift <= 0 ? 'M' : `M+${shift}`;
+    lines.push(`${tag},${p.mz.toFixed(4)},${p.rel.toFixed(2)},${(p.prob * 100).toFixed(2)}`);
+  }
+  return lines.join('\n');
 }

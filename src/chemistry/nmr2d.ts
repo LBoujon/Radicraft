@@ -18,6 +18,8 @@ export interface Nmr2dPeak {
   label: string;
   hLabel: string;
   xLabel: string;
+  /** Heavy atom indices in the drawing involved in this correlation (for structure highlight). */
+  atomIndices: number[];
 }
 
 export interface Nmr2dSpectrum {
@@ -106,6 +108,7 @@ export function build2dCorrelations(
         label: `diag ${h.delta.toFixed(2)}`,
         hLabel: hLbl,
         xLabel: hLbl,
+        atomIndices: [...h.heavyAtomIndices],
       });
     }
     for (let i = 0; i < hSignals.length; i += 1) {
@@ -118,6 +121,7 @@ export function build2dCorrelations(
         if (d === 1 || (d === 0 && Math.abs(a.delta - b.delta) > 0.04)) {
           const aLbl = a.label ?? `${a.delta.toFixed(2)} ppm`;
           const bLbl = b.label ?? `${b.delta.toFixed(2)} ppm`;
+          const pairAtoms = Array.from(new Set([...a.heavyAtomIndices, ...b.heavyAtomIndices]));
           pushUnique({
             id: `c_${a.id}_${b.id}`,
             f2: a.delta,
@@ -126,6 +130,7 @@ export function build2dCorrelations(
             label: `${aLbl} ↔ ${bLbl}`,
             hLabel: aLbl,
             xLabel: bLbl,
+            atomIndices: pairAtoms,
           });
           pushUnique({
             id: `c_${b.id}_${a.id}`,
@@ -135,6 +140,7 @@ export function build2dCorrelations(
             label: `${bLbl} ↔ ${aLbl}`,
             hLabel: bLbl,
             xLabel: aLbl,
+            atomIndices: pairAtoms,
           });
         }
       }
@@ -152,6 +158,7 @@ export function build2dCorrelations(
         if (!shares) continue;
         const hLbl = h.label ?? `${h.delta.toFixed(2)} ppm`;
         const cLbl = c.label ?? `${c.delta.toFixed(1)} ppm`;
+        const sharedAtoms = Array.from(new Set([...h.heavyAtomIndices, ...c.heavyAtomIndices]));
         pushUnique({
           id: `hq_${h.id}_${c.id}`,
           f2: h.delta,
@@ -160,6 +167,7 @@ export function build2dCorrelations(
           label: `¹J: ${hLbl} ↔ ${cLbl}`,
           hLabel: hLbl,
           xLabel: cLbl,
+          atomIndices: sharedAtoms,
         });
       }
     }
@@ -177,6 +185,7 @@ export function build2dCorrelations(
         const isTwo = d === 1;
         const hLbl = h.label ?? `${h.delta.toFixed(2)} ppm`;
         const cLbl = c.label ?? `${c.delta.toFixed(1)} ppm`;
+        const pairAtoms = Array.from(new Set([...h.heavyAtomIndices, ...c.heavyAtomIndices]));
         pushUnique({
           id: `hm_${h.id}_${c.id}`,
           f2: h.delta,
@@ -185,6 +194,7 @@ export function build2dCorrelations(
           label: `${isTwo ? '²J' : '³J'}: ${hLbl} → ${cLbl}`,
           hLabel: hLbl,
           xLabel: cLbl,
+          atomIndices: pairAtoms,
         });
       }
     }

@@ -27,13 +27,18 @@ export interface StoichEntry {
   coeff: number;
   /** User-entered equivalents (for reactants, 1.0 = reference/limiting). */
   equiv: number;
+  /** Optional purity / wt% for reactants (default 100%). */
+  purityPct?: number;
   /** Optional density (g/mL) for liquid reagents. */
   density?: number;
 }
 
 export interface StoichComputedRow extends StoichEntry {
   molesMmol: number;
+  /** Required mass to weigh (for reactants, adjusted by purity) or theoretical mass (for products). */
   massMg: number;
+  /** Expected product mass after applying yieldPct (for products; equals massMg for reactants). */
+  expectedMassMg: number;
   volumeMl: number | null;
   isLimiting: boolean;
 }
@@ -111,8 +116,9 @@ export function classifyFragmentsByArrow(drawing: Drawing, arrow: Note): Reactio
 }
 
 /** Compute mmol, mg, and mL for every reactant/product relative to the reference scale (baseMmol). */
-export function computeStoichiometry(entries: StoichEntry[], baseMmol: number): StoichComputedRow[] {
+export function computeStoichiometry(entries: StoichEntry[], baseMmol: number, yieldPct = 100): StoichComputedRow[] {
   const scale = Number.isFinite(baseMmol) && baseMmol > 0 ? baseMmol : 1;
+  const yieldFrac = Number.isFinite(yieldPct) && yieldPct > 0 ? Math.min(100, yieldPct) / 100 : 1;
   const reactants = entries.filter((e) => e.role === 'reactant' && e.mw > 0 && e.coeff > 0);
   // Limiting reagent has the smallest effective moles / coeff ratio
   let minRatio = Infinity;
@@ -127,17 +133,21 @@ export function computeStoichiometry(entries: StoichEntry[], baseMmol: number): 
 
   return entries.map((e) => {
     if (e.role === 'ignored' || e.mw <= 0) {
-      return { ...e, molesMmol: 0, massMg: 0, volumeMl: null, isLimiting: false };
+      return { ...e, molesMmol: 0, massMg: 0, expectedMassMg: 0, volumeMl: null, isLimiting: false };
     }
     const molesMmol = e.role === 'reactant'
       ? scale * (e.equiv > 0 ? e.equiv : e.coeff)
       : scale * (Number.isFinite(minRatio) ? minRatio : 1) * e.coeff;
-    const massMg = molesMmol * e.mw; // mmol * (g/mol) === mg
+    const pureMassMg = molesMmol * e.mw; // mmol * (g/mol) === mg
+    const purity = e.role === 'reactant' && e.purityPct && e.purityPct > 0 && e.purityPct <= 100 ? e.purityPct / 100 : 1;
+    const massMg = e.role === 'reactant' ? pureMassMg / purity : pureMassMg;
+    const expectedMassMg = e.role === 'product' ? pureMassMg * yieldFrac : massMg;
     const volumeMl = e.density && e.density > 0 ? massMg / 1000 / e.density : null;
     return {
       ...e,
       molesMmol,
       massMg,
+      expectedMassMg,
       volumeMl,
       isLimiting: e.id === limitingId,
     };

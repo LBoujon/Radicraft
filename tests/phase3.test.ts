@@ -67,5 +67,7 @@ describe('Schematic 2D NMR Correlations (COSY, HSQC, HMBC)', () => {
     const hmbc = build2dCorrelations(ethanol, h, c, 'hmbc');
     assert.equal(hsqc.peaks.filter((p) => p.kind === 'hsqc').length, 2);
     assert.ok(hmbc.peaks.some((p) => p.kind === 'hmbc-2j'));
+    assert.ok(hsqc.peaks.every((p) => p.atomIndices.length > 0));
+    assert.ok(hmbc.peaks.every((p) => p.atomIndices.length > 0));
   });
 });

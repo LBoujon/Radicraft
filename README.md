@@ -49,25 +49,27 @@ Radicraft ships with presets calibrated to official journal metrics: **ACS Docum
 
 You don't have to draw everything from scratch. There are 182 built-in templates, from the 20 L-amino acids to organometallics and ligands, fullerenes and other nanocarbons, and macromolecules. You can save your own scaffolds too.
 
-When the figure is ready, preview it and export it to SVG (in exact `pt` dimensions), vector PDF, 300/600 DPI PNG, CDXML or SMILES. PNG files carry `pHYs` DPI metadata, so Word, PowerPoint and LaTeX place them at the right journal scale.
+When the figure is ready, preview it and export it to SVG (in exact `pt` dimensions), vector PDF, 300/600 DPI PNG, CDXML (with reaction/equilibrium arrows, polymer brackets, and extended bonds) or SMILES. PNG files carry `pHYs` DPI metadata so Word, PowerPoint and LaTeX place them at the right journal scale, and both PNG and SVG exports can embed the editable Radicraft drawing so you can drop them back onto the canvas later.
 
 ### Importing and tracing
 
-Press `Ctrl+K` to find a compound by name, CAS number, SMILES or InChI, with PubChem autocomplete as you type. You can also drop MOL, SDF, PDB, CIF, XYZ or CDXML files into your workspace.
+Press `Ctrl+K` to find a compound by name, CAS number, SMILES or InChI (with PubChem autocomplete as you type), or build peptides directly from sequence (`pep:AGV` or `H-Tyr-Gly-Gly-Phe-Leu-OH`). You can also drop MOL, SDF, PDB, CIF, XYZ, CDXML, or editable Radicraft PNG/SVG files into your workspace.
 
 Need to redraw a blurry scheme from an old paper, or a photo of a whiteboard? Use `Trace` to place the image underneath as a semi-transparent guide and draw over it. It won't appear in your export.
 
-### Properties and stereochemistry
+### Properties, MS, stoichiometry and stereochemistry
 
-As you draw, Radicraft updates the formula, exact mass, ESI-MS adducts, and CIP labels (*R*/*S*, *E*/*Z*) locally. You can also look up the IUPAC name and InChIKey via PubChem, either on demand or by turning on automatic lookup in Settings.
+As you draw, Radicraft updates the formula, exact mass, ESI-MS adducts, and CIP labels (*R*/*S*, *E*/*Z*) locally. You can also open the **MS isotopic pattern simulator** (supporting `[M+H]⁺`, `[M+Na]⁺`, `[M+K]⁺`, `[M−H]⁻`, `[M+Cl]⁻` and `[M+2H]²⁺` adducts, stick or Gaussian profile views, and CSV export) or look up the IUPAC name and InChIKey via PubChem on demand.
+
+For reaction schemes, the **stoichiometry table** automatically classifies reactants and products around an arrow, highlights the limiting reagent, computes `mmol`, `mg` and `mL` accounting for purity (`%`), density and expected yield, and exports to Markdown or CSV.
 
 Mirror a molecule to get its enantiomer, or select two structures to check whether they are identical, enantiomers, diastereomers or constitutional isomers.
 
-### ¹H & ¹³C NMR simulator (with DEPT-135 / DEPT-90)
+### ¹H, ¹³C (DEPT) & 2D NMR simulator
 
 Simulate ¹H and ¹³C spectra straight from your drawing or from a selection. By default everything runs locally: no network requests, no waiting.
 
-Predictions come from documented sources, not a black box. The engine first looks for a match in curated HOSE-code and heterocycle tables, falls back on classic additive rules (Grant–Paul, Pretsch, Pascual–Meier–Simon), and then corrects for the solvent (CDCl₃, DMSO-*d*₆, D₂O, CD₃OD, acetone-*d*₆). It also handles diastereotopic `CH₂` groups (AB/ABX, with roofing), approximate NOE/*T*₁ attenuation in ¹³C, and **DEPT-135 / DEPT-90** editing. For a second opinion on a complex scaffold, switch to **Online (`nmrdb.org`)** with one click.
+Predictions come from documented sources, not a black box. The engine first looks for a match in curated HOSE-code and heterocycle tables, falls back on classic additive rules (Grant–Paul, Pretsch, Pascual–Meier–Simon), and then corrects for the solvent (CDCl₃, DMSO-*d*₆, D₂O, CD₃OD, acetone-*d*₆, including automatic H/D exchange of labile protons in protic solvents). It also handles diastereotopic `CH₂` groups (AB/ABX, with roofing), approximate NOE/*T*₁ attenuation in ¹³C, **DEPT-135 / DEPT-90** editing, and **schematic 2D maps (COSY, HSQC, HMBC)** with interactive structure highlighting. For a second opinion on a complex scaffold, switch to **Online (`nmrdb.org`)** with one click.
 
 The **NMR Figure Export Studio** turns the result into a publication figure: 6 presets (ACS B/W, MestReNova, TopSpin, Nature/RSC, Editorial, Slide Dark), stacked ¹³C + DEPT panels, zoom insets, and the 2D structure with atom assignments. You can overlay an experimental **JCAMP-DX (`.jdx`)** spectrum, then export to SVG, high-DPI PNG, PDF, TIFF, JCAMP-DX, ACS-formatted text, CSV or LaTeX `booktabs` tables.
 
