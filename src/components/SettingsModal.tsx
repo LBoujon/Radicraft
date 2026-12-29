@@ -5,54 +5,28 @@ import { EditableNumber } from './EditableNumber';
 import { type AppLang, tr, bi, trPresetName } from '../i18n';
 import { DEFAULT_SHORTCUTS, SHORTCUT_CATALOG, SHORTCUT_CATEGORIES, eventToShortcutCombo, formatShortcutCombo } from '../shortcuts';
 
+import {
+  DARK_DEFAULTS,
+  LIGHT_DEFAULTS,
+  SHARED_DARK_THEME_PRESETS,
+  SHARED_LIGHT_THEME_PRESETS,
+  type CustomThemes,
+  type ThemePalette,
+} from 'chem-core/themes';
+
 export type ThemeMode = 'dark' | 'light' | 'system';
 
-export type ThemePalette = {
-  accent?: string;
-  side?: string;
-  soft?: string;
-  ink?: string;
-  line?: string;
-};
-
-export type CustomThemes = {
-  dark: ThemePalette;
-  light: ThemePalette;
-};
+export type { CustomThemes, ThemePalette };
 
 const DARK_THEME_PRESETS: Array<{ nameEs: string; nameEn: string; palette: ThemePalette }> = [
   { nameEs: 'Radicraft Índigo', nameEn: 'Radicraft Indigo', palette: {} },
-  { nameEs: 'Obsidian OLED', nameEn: 'Obsidian OLED', palette: { side: '#0b0d12', soft: '#141720', ink: '#f1f5f9', line: '#232836', accent: '#7c3aed' } },
-  { nameEs: 'Nord Ártico', nameEn: 'Arctic Nord', palette: { side: '#2e3440', soft: '#3b4252', ink: '#eceff4', line: '#4c566a', accent: '#88c0d0' } },
-  { nameEs: 'Esmeralda Lab', nameEn: 'Emerald Lab', palette: { side: '#111917', soft: '#1a2623', ink: '#ecfdf5', line: '#293c36', accent: '#34d399' } },
-  { nameEs: 'Ámbar Radical', nameEn: 'Radical Amber', palette: { side: '#1a1512', soft: '#261f1a', ink: '#fef3c7', line: '#3b3028', accent: '#f59e0b' } },
-  { nameEs: 'Coral Abisal', nameEn: 'Abyssal Coral', palette: { side: '#161215', soft: '#211b20', ink: '#fdf2f8', line: '#382c34', accent: '#fb7185' } },
+  ...SHARED_DARK_THEME_PRESETS,
 ];
 
 const LIGHT_THEME_PRESETS: Array<{ nameEs: string; nameEn: string; palette: ThemePalette }> = [
   { nameEs: 'Radicraft Claro', nameEn: 'Radicraft Light', palette: {} },
-  { nameEs: 'Obsidian Claro', nameEn: 'Obsidian Light', palette: { side: '#f6f6f9', soft: '#ededf4', ink: '#222226', line: '#e0e0e8', accent: '#7c3aed' } },
-  { nameEs: 'Grafito Editorial', nameEn: 'Editorial Graphite', palette: { side: '#fafafa', soft: '#f1f1f4', ink: '#18181b', line: '#e4e4e7', accent: '#52525b' } },
-  { nameEs: 'Menta Lab', nameEn: 'Mint Lab', palette: { side: '#ffffff', soft: '#f0f7f4', ink: '#162c25', line: '#d4e6de', accent: '#0d9488' } },
-  { nameEs: 'Papel Cálido', nameEn: 'Warm Paper', palette: { side: '#fbf9f5', soft: '#f3efe6', ink: '#292524', line: '#e4ddd0', accent: '#c2410c' } },
-  { nameEs: 'Fresa Pastel', nameEn: 'Strawberry Pastel', palette: { side: '#fff7f9', soft: '#fdecef', ink: '#3a1c26', line: '#f3cfd9', accent: '#e14d7b' } },
+  ...SHARED_LIGHT_THEME_PRESETS,
 ];
-
-const DARK_DEFAULTS: Required<ThemePalette> = {
-  accent: '#818cf8',
-  side: '#171b24',
-  soft: '#212735',
-  ink: '#e7e9f1',
-  line: '#343746',
-};
-
-const LIGHT_DEFAULTS: Required<ThemePalette> = {
-  accent: '#5d6ee5',
-  side: '#ffffff',
-  soft: '#f7f8fa',
-  ink: '#252d3b',
-  line: '#e7e9ee',
-};
 
 type DesktopWindowState = {
   width: number;
@@ -107,6 +81,8 @@ type Props = {
   onChangeGridAngle: (angle: number) => void;
   smartGuidesEnabled: boolean;
   onChangeSmartGuides: (enabled: boolean) => void;
+  showCanvasHints?: boolean;
+  onChangeShowCanvasHints?: (enabled: boolean) => void;
   cipEnabled: boolean;
   onChangeCipEnabled: (enabled: boolean) => void;
   restoreSession: boolean;
@@ -145,6 +121,7 @@ export function SettingsModal(props: Props) {
     gridScale, onChangeGridScale,
     gridAngle, onChangeGridAngle,
     smartGuidesEnabled, onChangeSmartGuides,
+    showCanvasHints = true, onChangeShowCanvasHints,
     cipEnabled, onChangeCipEnabled,
     restoreSession, onChangeRestoreSession,
     autoLookupIupac, onChangeAutoLookupIupac,
@@ -463,6 +440,9 @@ export function SettingsModal(props: Props) {
                 <div className="settings-two-col" style={{ marginTop: 8 }}>
                   <label className="check-row"><input type="checkbox" checked={gridSnap} onChange={(e) => onChangeGridSnap(e.target.checked)} /> {bi(lang, '🧲 Ajustar al grid hexagonal', '🧲 Snap to hexagonal grid')}</label>
                   <label className="check-row"><input type="checkbox" checked={smartGuidesEnabled} onChange={(e) => onChangeSmartGuides(e.target.checked)} /> {bi(lang, '⫯ Guías magnéticas de alineación', '⫯ Smart alignment guides')}</label>
+                  {onChangeShowCanvasHints && (
+                    <label className="check-row"><input type="checkbox" checked={showCanvasHints} onChange={(e) => onChangeShowCanvasHints(e.target.checked)} /> {bi(lang, '💡 Mostrar barra de sugerencias (atajos en lienzo)', '💡 Show contextual shortcut hints on canvas')}</label>
+                  )}
                 </div>
               </div>
             </div>

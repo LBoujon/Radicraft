@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import * as OCL from 'openchemlib';
 import type { Atom, Atom3D, Bond, DocumentStyle, Drawing, Note, NoteKind } from './types';
 import { ATOMIC_NUMBERS, STANDARD_ATOMIC_WEIGHT } from './chemistry/elements';
@@ -165,6 +165,12 @@ export default function App() {
   const [exportPreviewOpen, setExportPreviewOpen] = useState(false);
   const [embedMetadata, setEmbedMetadata] = useState(true);
   const [isotopeOpen, setIsotopeOpen] = useState(false);
+  const [hideCanvasHints, setHideCanvasHints] = useState<boolean>(() => {
+    try { return localStorage.getItem('radicraft-hide-canvas-hints') === '1'; } catch { return false; }
+  });
+  const canvasStageRef = useRef<HTMLDivElement>(null);
+  const hintPillRef = useRef<HTMLDivElement>(null);
+  const [hintDockPos, setHintDockPos] = useState<number | null>(null);
   const [stoichEntries, setStoichEntries] = useState<StoichEntry[] | null>(null);
   const [exportPreview, setExportPreview] = useState<{ url: string; width: number; height: number; empty: boolean } | null>(null);
   const [ringMenuOpen, setRingMenuOpen] = useState(false);
@@ -334,6 +340,7 @@ export default function App() {
   const [arrowFlip, setArrowFlip] = useState<boolean>(false);
   const [arrowCursor, setArrowCursor] = useState<{ x: number; y: number; alt?: boolean } | null>(null);
   const [curvedDrag, setCurvedDrag] = useState<{ kind: 'curved' | 'fishhook'; x1: number; y1: number; x2: number; y2: number; s1: boolean; s2: boolean } | null>(null);
+  const [curveEditDrag, setCurveEditDrag] = useState<{ noteId: string; handle: 'start' | 'end' | 'apex'; anchorX: number; anchorY: number } | null>(null);
   const [cycleConfig, setCycleConfig] = useState<{ steps: 3 | 4 | 5 | 6; radius: number; preset?: 'suzuki' | 'heck'; angle: number }>({ steps: 3, radius: 115, angle: 0 });
   const [cycleCursor, setCycleCursor] = useState<{ x: number; y: number } | null>(null);
   const [stereoProjKind, setStereoProjKind] = useState<'chair_ax_eq' | 'newman_stag' | 'newman_eclip'>('chair_ax_eq');
@@ -533,6 +540,45 @@ export default function App() {
     window.addEventListener('resize', updateTabScrollState);
     return () => window.removeEventListener('resize', updateTabScrollState);
   }, [tabs, updateTabScrollState]);
+  useLayoutEffect(() => {
+    const stageEl = canvasStageRef.current;
+    if (!stageEl) return;
+    const measure = () => {
+      const pillEl = hintPillRef.current;
+      const qbEl = stageEl.querySelector('.canvas-quickbar') as HTMLElement | null;
+      const zmEl = stageEl.querySelector('.zoom-controls') as HTMLElement | null;
+      if (!pillEl || !qbEl || !zmEl) {
+        setHintDockPos((prev) => (prev === null ? prev : null));
+        return;
+      }
+      const stageRect = stageEl.getBoundingClientRect();
+      const qbRect = qbEl.getBoundingClientRect();
+      const zmRect = zmEl.getBoundingClientRect();
+      const itemsEl = pillEl.querySelector('.canvas-hint-items');
+      const dismissEl = pillEl.querySelector('.canvas-hint-dismiss') as HTMLElement | null;
+      const itemsNaturalW = itemsEl
+        ? Array.from(itemsEl.children).reduce((sum, el, i) => sum + (el as HTMLElement).offsetWidth + (i > 0 ? 10 : 0), 0)
+        : 0;
+      const naturalW = itemsNaturalW + (dismissEl ? dismissEl.offsetWidth + 12 : 0) + 30;
+      const availLeft = qbRect.right - stageRect.left + 12;
+      const availRight = zmRect.left - stageRect.left - 12;
+      const avail = availRight - availLeft;
+      if (avail >= naturalW) {
+        const center = Math.round((availLeft + availRight) / 2);
+        setHintDockPos((prev) => (prev === center ? prev : center));
+      } else {
+        setHintDockPos((prev) => (prev === null ? prev : null));
+      }
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(stageEl);
+    window.addEventListener('resize', measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [hideCanvasHints, tool, selected, leftPanelOpen, panelOpen, chainStart, chainEnd, ringAngle, mirrorAngle, orbitalAngle, arrowAngle, lang]);
   const [tracingImage, setTracingImage] = useState<{ url: string; opacity: number; x: number; y: number; width: number; height: number; scale: number; angle: number; locked: boolean } | null>(null);
   const tracingUrl = tracingImage?.url;
   useEffect(() => {
@@ -1655,8 +1701,18 @@ export default function App() {
         ...(kind === 'arc_arrow' ? { radius: catSnap?.radius ?? Math.max(40, arrowLength), sweepDeg: 72, flip: catSnap?.snapped ? Boolean(catSnap.flip) : arrowFlip } : {}),
         ...(kind === 'arc_converge' || kind === 'arc_inout' || kind === 'equilibrium_fwd' ? { flip: arrowFlip } : {}),
         angle: placeAngle,
-        ...(kind === 'polymer' ? { subscript: 'n', width: 64, height: 60, strokeWidth: 1.8, fontSize: 13 } : {}),
-        ...(kind === 'bracket' ? { width: 52, height: 52, strokeWidth: 1.8 } : {}),
+        ...(kind === 'polymer' ? (() => {
+          const s = activeBondLen / BOND_LENGTH;
+          const sw = Math.max(1.2, Math.round(documentStyle.bondWidth * 0.85 * 10) / 10);
+          const fs = Math.max(9, Math.round(documentStyle.labelSize * 0.36));
+          return { subscript: 'n', width: Math.round(64 * s), height: Math.round(60 * s), strokeWidth: sw, fontSize: fs };
+        })() : {}),
+        ...(kind === 'bracket' ? (() => {
+          const s = activeBondLen / BOND_LENGTH;
+          const sw = Math.max(1.2, Math.round(documentStyle.bondWidth * 0.85 * 10) / 10);
+          const fs = Math.max(9, Math.round(documentStyle.labelSize * 0.36));
+          return { width: Math.round(52 * s), height: Math.round(52 * s), strokeWidth: sw, fontSize: fs };
+        })() : {}),
         ...(tool === 'hv_arrow' ? { topText: 'hν' } : {}),
         ...(tool === 'emission_arrow' ? { topText: 'hν′' } : {}),
         ...(kind === 'nonrad_arrow' ? { topText: 'ISC / IC', angle: arrowAngle || 90, length: arrowLength } : {}),
@@ -1979,6 +2035,90 @@ export default function App() {
       setOrbitalCursor({ x: p.x, y: p.y, alt: event.altKey });
       return;
     }
+    if (curveEditDrag) {
+      const target = drawing.notes.find((n) => n.id === curveEditDrag.noteId);
+      if (target) {
+        if (target.kind === 'curved' || target.kind === 'fishhook') {
+          if (curveEditDrag.handle === 'apex') {
+            const rad = ((target.angle ?? 0) * Math.PI) / 180;
+            const nx = -Math.sin(rad);
+            const ny = Math.cos(rad);
+            const signedPerp = (p.x - target.x) * nx + (p.y - target.y) * ny;
+            const nextFlip = signedPerp > 0;
+            const nextCy = Math.max(8, Math.min(220, Math.round(Math.abs(signedPerp) * 2)));
+            setDrawing((prev) => ({
+              ...prev,
+              notes: prev.notes.map((n) => (n.id === curveEditDrag.noteId ? { ...n, cy: nextCy, flip: nextFlip } : n)),
+            }));
+          } else {
+            const snapped = snapElectronEndpoint(p, event.altKey);
+            const x1 = curveEditDrag.handle === 'start' ? snapped.x : curveEditDrag.anchorX;
+            const y1 = curveEditDrag.handle === 'start' ? snapped.y : curveEditDrag.anchorY;
+            const x2 = curveEditDrag.handle === 'end' ? snapped.x : curveEditDrag.anchorX;
+            const y2 = curveEditDrag.handle === 'end' ? snapped.y : curveEditDrag.anchorY;
+            const dist = Math.max(16, Math.hypot(x2 - x1, y2 - y1));
+            const ang = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
+            setDrawing((prev) => ({
+              ...prev,
+              notes: prev.notes.map((n) => (n.id === curveEditDrag.noteId
+                ? { ...n, x: (x1 + x2) / 2, y: (y1 + y2) / 2, length: Math.round(dist), angle: Math.round(ang) }
+                : n)),
+            }));
+          }
+        } else if (target.kind === 'arc_arrow') {
+          const R = target.radius ?? 115;
+          const S = Math.max(12, Math.min(320, target.sweepDeg ?? 75));
+          const rad = ((target.angle ?? 0) * Math.PI) / 180;
+          const c = Math.cos(rad);
+          const s = Math.sin(rad);
+          const lx = (p.x - target.x) * c + (p.y - target.y) * s;
+          const ly = -(p.x - target.x) * s + (p.y - target.y) * c;
+          if (curveEditDrag.handle === 'apex') {
+            const h = ((S / 2) * Math.PI) / 180;
+            const chordY = R * (1 - Math.cos(h)) * (target.flip ? -1 : 1);
+            const nextFlip = ly > chordY ? true : ly < chordY ? false : Boolean(target.flip);
+            const distFromChord = Math.abs(ly - chordY);
+            const nextR = Math.max(32, Math.min(380, Math.round(distFromChord / Math.max(0.08, 1 - Math.cos(h)))));
+            setDrawing((prev) => ({
+              ...prev,
+              notes: prev.notes.map((n) => (n.id === curveEditDrag.noteId ? { ...n, radius: nextR, flip: nextFlip } : n)),
+            }));
+          } else {
+            const halfSpan = Math.max(8, Math.min(R * 0.99, Math.abs(lx)));
+            const nextSweep = Math.max(12, Math.min(320, Math.round((Math.asin(halfSpan / R) * 360) / Math.PI)));
+            setDrawing((prev) => ({
+              ...prev,
+              notes: prev.notes.map((n) => (n.id === curveEditDrag.noteId ? { ...n, sweepDeg: nextSweep } : n)),
+            }));
+          }
+        } else if (target.kind === 'arc_inout' || target.kind === 'arc_converge') {
+          const rad = ((target.angle ?? 0) * Math.PI) / 180;
+          const nx = -Math.sin(rad);
+          const ny = Math.cos(rad);
+          if (curveEditDrag.handle === 'apex') {
+            const signedPerp = (p.x - target.x) * nx + (p.y - target.y) * ny;
+            const nextFlip = target.kind === 'arc_inout' ? signedPerp > 0 : signedPerp < 0;
+            setDrawing((prev) => ({
+              ...prev,
+              notes: prev.notes.map((n) => (n.id === curveEditDrag.noteId ? { ...n, flip: nextFlip } : n)),
+            }));
+          } else {
+            const dist = Math.max(24, Math.min(360, Math.hypot(p.x - curveEditDrag.anchorX, p.y - curveEditDrag.anchorY)));
+            const ang = (Math.atan2(
+              curveEditDrag.handle === 'end' ? p.y - curveEditDrag.anchorY : curveEditDrag.anchorY - p.y,
+              curveEditDrag.handle === 'end' ? p.x - curveEditDrag.anchorX : curveEditDrag.anchorX - p.x,
+            ) * 180) / Math.PI;
+            setDrawing((prev) => ({
+              ...prev,
+              notes: prev.notes.map((n) => (n.id === curveEditDrag.noteId
+                ? { ...n, length: Math.round(dist), angle: Math.round(ang) }
+                : n)),
+            }));
+          }
+        }
+      }
+      return;
+    }
     if (curvedDrag) {
       const end = snapElectronEndpoint(p, event.altKey);
       setCurvedDrag((prev) => prev ? { ...prev, x2: end.x, y2: end.y, s2: end.snapped } : null);
@@ -2272,6 +2412,12 @@ export default function App() {
       erasingRef.current = false;
       erasedAnyRef.current = false;
       dragSnapshot.current = null;
+      return;
+    }
+    if (curveEditDrag) {
+      setCurveEditDrag(null);
+      dragSnapshot.current = null;
+      movedPointer.current = true;
       return;
     }
     if (curvedDrag) {
@@ -4189,7 +4335,14 @@ export default function App() {
     });
   };
   const newProject = () => {
-    pushHistory(drawing); setDrawing({ atoms: [], bonds: [], notes: [] }); setSelected([]); setTool('select');
+    if (drawing.atoms.length === 0 && drawing.notes.length === 0) {
+      setSelected([]);
+      setTool('select');
+      return;
+    }
+    addTab();
+    setTool('select');
+    setNotice(L('Nueva pestaña creada (tu dibujo anterior sigue abierto)', 'New tab created (your previous drawing is still open)'));
   };
   const saveProject = () => download(`${safeTabSlug()}.radicraft.json`, JSON.stringify({ version: 1, name: activeTab.name, drawing, documentStyle }, null, 2), 'application/json');
   const openProject = async (file?: File) => {
@@ -4533,7 +4686,7 @@ export default function App() {
     }
     if (event.key === 'Escape' && drag?.sticky) { event.preventDefault(); finishStickyDrag(true); return; }
     if (event.key === 'Enter' && drag?.sticky) { event.preventDefault(); finishStickyDrag(false); return; }
-    if (event.key === 'Escape') { setSelected([]); setTool('select'); setRingMenuOpen(false); setColorPopoverOpen(false); setInlineLabel(null); setEditingNote(null); setQuickImportOpen(false); setCheatsheetOpen(false); setRotationDialog(null); setScaleDialogOpen(false); setLatexModal(null); setTextModal(null); setClosingTabId(null); setClosingAppOpen(false); setContextMenu(null); setChainStart(null); setChainEnd(null); setChainCisIndices([]); setChainLockedBaseAngle(null); setMirrorCursor(null); setOrbitalCursor(null); setArrowCursor(null); setCurvedDrag(null); setCycleCursor(null); setProjCursor(null); setChipCursor(null); setLevelJumpCursor(null); setEnergyLevelCursor(null); setHighlightBoxCursor(null); return; }
+    if (event.key === 'Escape') { setSelected([]); setTool('select'); setRingMenuOpen(false); setColorPopoverOpen(false); setInlineLabel(null); setEditingNote(null); setQuickImportOpen(false); setCheatsheetOpen(false); setRotationDialog(null); setScaleDialogOpen(false); setLatexModal(null); setTextModal(null); setClosingTabId(null); setClosingAppOpen(false); setContextMenu(null); setChainStart(null); setChainEnd(null); setChainCisIndices([]); setChainLockedBaseAngle(null); setMirrorCursor(null); setOrbitalCursor(null); setArrowCursor(null); setCurvedDrag(null); setCurveEditDrag(null); setCycleCursor(null); setProjCursor(null); setChipCursor(null); setLevelJumpCursor(null); setEnergyLevelCursor(null); setHighlightBoxCursor(null); return; }
     if (event.key === 'Enter' && hovered) {
       const atom = atomMap.get(hovered);
       if (atom) { setInlineLabel({ atomId: atom.id, value: atom.element === 'C' ? '' : atom.element }); return; }
@@ -4644,11 +4797,38 @@ export default function App() {
       }
     }
 
-    // Flip catalytic or electron-movement arrow curvature before/during placing (F)
-    if ((tool === 'arc_converge' || tool === 'arc_inout' || tool === 'arc_arrow' || tool === 'curved' || tool === 'fishhook') && !atom && key === 'f') {
-      event.preventDefault();
-      setArrowFlip((f) => !f);
-      return;
+    // Flip catalytic, equilibrium, or electron-movement arrow curvature/direction (F)
+    // Works for both selected notes on canvas and the active placement tool.
+    if (!atom && key === 'f') {
+      const flippableKinds = new Set(['arc_converge', 'arc_inout', 'arc_arrow', 'curved', 'fishhook', 'equilibrium_fwd']);
+      const rotatableKinds = new Set(['arrow', 'dashed_arrow', 'hv_arrow', 'retro', 'no_reaction', 'nonrad_arrow', 'dipole_arrow']);
+      const selNotes = drawing.notes.filter((n) => selected.includes(n.id));
+      if (selNotes.length > 0 && (tool === 'select' || tool === 'lasso')) {
+        const hasToggleable = selNotes.some((n) => flippableKinds.has(n.kind) || rotatableKinds.has(n.kind));
+        if (hasToggleable) {
+          event.preventDefault();
+          commit({
+            ...drawing,
+            notes: drawing.notes.map((n) => {
+              if (!selected.includes(n.id)) return n;
+              if (flippableKinds.has(n.kind)) return { ...n, flip: !n.flip };
+              if (rotatableKinds.has(n.kind)) return { ...n, angle: ((n.angle ?? 0) + 180) % 360 };
+              return n;
+            }),
+          });
+          return;
+        }
+      }
+      if (flippableKinds.has(tool)) {
+        event.preventDefault();
+        setArrowFlip((f) => !f);
+        return;
+      }
+      if (rotatableKinds.has(tool)) {
+        event.preventDefault();
+        setArrowAngle((a) => (a + 180) % 360);
+        return;
+      }
     }
 
     // Rotate ring template, mirror plane, orbital, arrow, or catalytic cycle preview before placing (R, [, ])
@@ -4740,7 +4920,7 @@ export default function App() {
         const rad = ((n.angle ?? 0) * Math.PI) / 180;
         const c = Math.abs(Math.cos(rad)), s = Math.abs(Math.sin(rad));
         rx = hw * c + hh * s + (n.kind === 'polymer' ? 8 : 0);
-        ry = hw * s + hh * c;
+        ry = hw * s + hh * c + (n.kind === 'polymer' ? Math.max(8, Math.round((n.fontSize ?? 13) * 0.72)) : 0);
       } else if (n.kind === 'text') {
         const fs = n.fontSize ?? 16;
         const lines = (n.text ?? '').split('\n');
@@ -4956,6 +5136,28 @@ export default function App() {
         </g>
       );
     }
+    if (bond.kind === 'wavy') {
+      const wLen = Math.hypot(bx - ax, by - ay) || 1;
+      const waves = Math.max(4, Math.round(wLen / Math.max(8, halfBold * 2.2)));
+      const amp = Math.max(2.6, halfBold * 1.15);
+      const sx = (bx - ax) / waves;
+      const sy = (by - ay) / waves;
+      let d = `M${ax.toFixed(2)} ${ay.toFixed(2)}`;
+      for (let i = 0; i < waves; i += 1) {
+        const sign = i % 2 === 0 ? 1 : -1;
+        const cwx = ax + sx * (i + 0.5) + nux * amp * sign;
+        const cwy = ay + sy * (i + 0.5) + nuy * amp * sign;
+        const ewx = ax + sx * (i + 1);
+        const ewy = ay + sy * (i + 1);
+        d += ` Q${cwx.toFixed(2)} ${cwy.toFixed(2)} ${ewx.toFixed(2)} ${ewy.toFixed(2)}`;
+      }
+      return (
+        <g key={bond.id} data-export-id={bond.id} {...exportAttrs} onClick={clickBond} onMouseEnter={() => setHovered(bond.id)} onMouseLeave={() => setHovered(null)} stroke={color} strokeWidth={active ? documentStyle.bondWidth + 0.6 : documentStyle.bondWidth} strokeLinecap="round" strokeLinejoin="round">
+          <line x1={ax} y1={ay} x2={bx} y2={by} stroke="transparent" strokeWidth="12"/>
+          <path d={d} fill="none"/>
+        </g>
+      );
+    }
     if (bond.kind === 'quadruple') {
       const qx = ox * 0.62, qy = oy * 0.62;
       return (
@@ -4998,7 +5200,6 @@ export default function App() {
         {bond.kind === 'triple' && <><line x1={ax + ox} y1={ay + oy} x2={bx + ox} y2={by + oy}/><line x1={ax - ox} y1={ay - oy} x2={bx - ox} y2={by - oy}/></>}
         {bond.kind === 'partial_2_5' && <><line x1={ax - ox} y1={ay - oy} x2={bx - ox} y2={by - oy}/><line x1={ax + ox} y1={ay + oy} x2={bx + ox} y2={by + oy} strokeDasharray="4.5 3.2"/></>}
         {bond.kind === 'aromatic' && <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} strokeDasharray="2 3"/>}
-        {bond.kind === 'wavy' && <path d={`M${ax} ${ay} Q${ax + (bx - ax) * .25 + wnx * 1.3} ${ay + (by - ay) * .25 + wny * 1.3} ${ax + (bx - ax) * .5} ${ay + (by - ay) * .5} T${bx} ${by}`} fill="none"/>}
       </g>
     );
   };
@@ -5405,6 +5606,28 @@ export default function App() {
                   {[0, 45, 90, 180, 270].map((deg) => (
                     <button key={deg} type="button" className={arrowAngle === deg ? 'active' : ''} onClick={() => setArrowAngle(deg)}>{deg === 270 ? '−90°' : `${deg}°`}</button>
                   ))}
+                  <button
+                    type="button"
+                    className={arrowFlip ? 'active' : ''}
+                    title={L('Invertir curvatura o sentido de la flecha (atajo F)', 'Flip arrow curvature or direction (shortcut F)')}
+                    onClick={() => {
+                      const flippableKinds = new Set(['arc_converge', 'arc_inout', 'arc_arrow', 'curved', 'fishhook', 'equilibrium_fwd']);
+                      const selFlip = drawing.notes.some((n) => selected.includes(n.id) && flippableKinds.has(n.kind));
+                      if (selFlip) {
+                        commit({
+                          ...drawing,
+                          notes: drawing.notes.map((n) => (selected.includes(n.id) && flippableKinds.has(n.kind) ? { ...n, flip: !n.flip } : n)),
+                        });
+                      } else {
+                        setArrowFlip((f) => !f);
+                      }
+                    }}
+                  >
+                    ⇄ {L('Invertir (F)', 'Flip (F)')}
+                  </button>
+                </div>
+                <div style={{ fontSize: 10, color: 'var(--muted)', marginTop: 4 }}>
+                  {L('F: invertir sentido/curvatura · Shift+rueda: tamaño', 'F: flip direction/curvature · Shift+wheel: size')}
                 </div>
               </div>
               <div className="orbital-subhead" style={{ marginTop: 8 }}>{L('Ciclos catalíticos circulares (1 clic)', 'Circular catalytic cycles (1 click)')}</div>
@@ -5723,7 +5946,52 @@ export default function App() {
       </aside>
       <section className="center-column">
         <div className="canvas-toolbar"><div className="doc-tabs-wrap">{(tabScrollState.left || tabScrollState.right) && <button type="button" className="doc-tab-nav" disabled={!tabScrollState.left} title={L('Desplazar pestañas a la izquierda', 'Scroll tabs left')} onClick={() => { docTabsRef.current?.scrollBy({ left: -170, behavior: 'smooth' }); setTimeout(updateTabScrollState, 220); }}>‹</button>}<div className="doc-tabs" ref={docTabsRef} onScroll={updateTabScrollState}>{tabs.map((tab) => <button key={tab.id} className={`doc-tab ${tab.id === activeTab.id ? 'active' : ''}`} onClick={() => { setActiveTabId(tab.id); setSelected([]); }} onDoubleClick={() => setRenamingTab({ id: tab.id, value: tab.name })}>{renamingTab?.id === tab.id ? <input className="tab-rename-input" value={renamingTab.value} autoFocus onClick={(e) => e.stopPropagation()} onChange={(e) => setRenamingTab({ id: tab.id, value: e.target.value })} onBlur={() => { const v = renamingTab.value.trim(); if (v) setTabs((prev) => prev.map((t) => t.id === tab.id ? { ...t, name: v } : t)); setRenamingTab(null); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur(); }}/> : <span>{tab.name}</span>}{tabs.length > 1 && <span className="tab-x" onClick={(e) => { e.stopPropagation(); closeTab(tab.id); }}>×</span>}</button>)}</div>{(tabScrollState.left || tabScrollState.right) && <button type="button" className="doc-tab-nav" disabled={!tabScrollState.right} title={L('Desplazar pestañas a la derecha', 'Scroll tabs right')} onClick={() => { docTabsRef.current?.scrollBy({ left: 170, behavior: 'smooth' }); setTimeout(updateTabScrollState, 220); }}>›</button>}<button className="doc-tab-add" title={L('Nueva pestaña de molécula', 'New molecule tab')} onClick={addTab}>+</button></div><div className="canvas-actions"><button className="subtle-btn cpk-toggle" onClick={() => setCpkMode((mode) => !mode)} title={L('Alternar color CPK / blanco y negro', 'Toggle CPK color / black & white')}><span>{cpkMode ? t('colorCpk') : t('bwAcs')}</span></button><button className="subtle-btn" onClick={clean} title={L('Optimizar estructura 2D (Ctrl+Shift+K)', 'Clean 2D structure (Ctrl+Shift+K)')}><Icon name="clean"/> {t('optimize2d')}</button><span className="vsep"/><button className="subtle-btn" onClick={rotate} title={L('Girar 90° (Tab para ángulo exacto)', 'Rotate 90° (Tab for exact angle)')}><Icon name="rotate"/></button><button className="subtle-btn" title={L('Escalar selección (porcentaje personalizado)', 'Scale selection (custom percentage)')} disabled={!selected.length} onClick={() => { setScaleInput('125'); setScaleDialogOpen(true); }}>⤢</button><button className="subtle-btn" title={L('Voltear horizontalmente', 'Flip horizontally')} onClick={() => rotateSelection(true, false)}><Icon name="flip"/></button><button className="subtle-btn" title={L('Alinear horizontalmente', 'Align horizontally')} onClick={() => alignSelection('h')}>⬌</button><button className="subtle-btn" title={L('Alinear verticalmente', 'Align vertically')} onClick={() => alignSelection('v')}>⬍</button><button className="subtle-btn" title={L('Duplicar selección (Ctrl+D)', 'Duplicate selection (Ctrl+D)')} onClick={duplicateSelection}><span className="duplicate-icon">▢</span></button><div className="color-toolbar-wrap" ref={colorPopoverRef}><button type="button" className={`subtle-btn color-toolbar-btn ${colorPopoverOpen ? 'open' : ''}`} title={selected.length ? L('Color de la selección', 'Selection color') : L('Color activo para dibujar', 'Active drawing color')} onClick={() => setColorPopoverOpen((o) => !o)}><span className="color-toolbar-dot" style={{ background: (selected.length ? selectedColorValue : activeDrawColor) || (dark ? '#e8edf5' : '#252d3b') }}/></button>{colorPopoverOpen && <div className="color-popover" onClick={(e) => e.stopPropagation()}><div className="color-popover-head"><span>{selected.length ? L('COLOR DE SELECCIÓN', 'SELECTION COLOR') : L('COLOR PARA DIBUJAR', 'DRAWING COLOR')}</span><button type="button" onClick={() => setColorPopoverOpen(false)}>×</button></div><ColorPickerRow lang={lang} label={L('Tono', 'Color')} swatches={locColorSwatches} value={selected.length ? selectedColorValue : activeDrawColor} onChange={(hex) => { if (selected.length) applySelectionColor(hex); else setActiveDrawColor(hex); }} /><button type="button" className="color-popover-reset" onClick={() => { if (selected.length) applySelectionColor(''); else setActiveDrawColor(''); setColorPopoverOpen(false); }}>{L('Restablecer (Auto)', 'Reset (Auto)')}</button></div>}</div><button className="subtle-btn" title={L('Numerar automáticamente todos los compuestos del lienzo (1, 2, 3…)', 'Auto-number all compounds on canvas (1, 2, 3…)')} onClick={autoNumberCompounds} disabled={!drawing.atoms.length}>#1</button><label className="subtle-btn file-command" title={L('Cargar imagen de fondo para calcar (oculta al exportar)', 'Load background tracing image (hidden on export)')}>{t('trace')}<input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) { setTracingImage({ url: URL.createObjectURL(f), opacity: 0.35, x: 450, y: 280, width: 580, height: 380, scale: 100, angle: 0, locked: false }); setNotice(L('Imagen de calco cargada (arrastra para mover/escalar/rotar y pulsa 🔒 para fijarla)', 'Tracing image loaded (drag to move/resize/rotate, click 🔒 to lock)')); } }}/></label>{tracingImage && <span className="tracing-controls"><button type="button" className={`subtle-btn ${!tracingImage.locked ? 'active' : ''}`} style={!tracingImage.locked ? { color: '#5d6ee5', fontWeight: 700 } : undefined} onClick={() => setTracingImage({ ...tracingImage, locked: !tracingImage.locked })} title={tracingImage.locked ? L('Desbloquear calco para mover, escalar y rotar', 'Unlock tracing image to move, resize & rotate') : L('Fijar calco para dibujar encima sin moverlo', 'Lock tracing image to draw over it')}>{tracingImage.locked ? '🔒' : '🔓'}</button><EditableNumber lang={lang} value={Math.round(tracingImage.opacity * 100)} min={5} max={100} suffix="%" onChange={(pct) => setTracingImage({ ...tracingImage, opacity: pct / 100 })} /><input type="range" min="0.1" max="0.85" step="0.05" value={tracingImage.opacity} onChange={(e) => setTracingImage({ ...tracingImage, opacity: Number(e.target.value) })} title={L('Opacidad del calco', 'Tracing opacity')}/>{!tracingImage.locked && <><span style={{ fontSize: 10, color: 'var(--muted)' }}>⤢</span><EditableNumber lang={lang} value={tracingImage.scale} min={15} max={400} suffix="%" onChange={(sc) => setTracingImage({ ...tracingImage, scale: sc })} /><span style={{ fontSize: 10, color: 'var(--muted)' }}>↻</span><EditableNumber lang={lang} value={tracingImage.angle} min={0} max={359} suffix="°" onChange={(ang) => setTracingImage({ ...tracingImage, angle: ((ang % 360) + 360) % 360 })} /></>}<button className="subtle-btn" onClick={() => setTracingImage(null)} title={L('Quitar imagen de calco', 'Remove tracing image')}>×</button></span>}</div></div>
-        <div className="canvas-stage" style={documentStyle.canvasBg ? ({ background: documentStyle.canvasBg, '--canvas': documentStyle.canvasBg } as React.CSSProperties) : undefined} onDragOver={(e) => { e.preventDefault(); setDraggingFile(true); }} onDragLeave={() => setDraggingFile(false)} onDrop={handleDropFile}>{draggingFile && <div className="drop-overlay">{L('Suelta aquí un archivo químico (.mol, .sdf, .cdxml, .xyz, .cif, .pdb, .com/.inp) o una imagen para calcar', 'Drop a chemistry file (.mol, .sdf, .cdxml, .xyz, .cif, .pdb, .com/.inp) or tracing image here')}</div>}<div className={`paper-label ${canvasHeaderOpen ? '' : 'collapsed'}`}>{!canvasHeaderOpen ? <button type="button" className="paper-expand-btn" title={L('Mostrar opciones del lienzo', 'Show canvas options')} onClick={() => setCanvasHeaderOpen(true)}><span className="paper-icon">◈</span><span>{t('styleBtnShort')}</span><span className="paper-chev">▸</span></button> : <><span className="paper-icon">◈</span> {t('canvasTitle')} <span className="paper-dot"/><div className="style-selector" ref={styleSelectorRef}><button onClick={() => setStyleMenuOpen((open) => !open)}>{trPresetName(lang, documentStyle.name)} <span>⌄</span></button>{styleMenuOpen && <div className="style-menu">{documentPresets.map((preset) => <button key={preset.id} className={documentStyle.id === preset.id ? 'active' : ''} onClick={() => { applyDocumentStyle(preset); setStyleMenuOpen(false); styleSnapshotRef.current = null; setStylePanelOpen(false); }}><strong>{trPresetName(lang, preset.name)}</strong><small>{pxToPt(preset.bondLength ?? BOND_LENGTH).toFixed(1)} pt · {pxToPt(preset.bondWidth).toFixed(2)} pt · {pxToPt(preset.labelSize).toFixed(0)} pt · {preset.doubleGap}%</small></button>)}</div>}<button className="style-customize" onClick={() => (stylePanelOpen ? applyStylePanel() : openStylePanel())}>{t('customizeStyle')}</button>{stylePanelOpen && <div className="style-panel"><div className="sp-head"><span>{L('ESTILO DEL LIENZO', 'CANVAS STYLE')}</span><button type="button" title={L('Cancelar (Esc)', 'Cancel (Esc)')} onClick={cancelStylePanel}>×</button></div><label><span className="sp-label-row">{L('Longitud de enlace', 'Bond length')} <EditableNumber lang={lang} value={Number(pxToPt(activeBondLen).toFixed(1))} min={6} max={24} step={0.2} decimals={1} suffix=" pt" onChange={(v) => applyDocumentStyle({ ...documentStyle, bondLength: Number((v * PX_PER_PT).toFixed(2)) })} /></span><input type="range" min="24" max="80" step="0.75" value={Math.min(80, Math.max(24, activeBondLen))} onChange={(e) => applyDocumentStyle({ ...documentStyle, bondLength: Number(e.target.value) })}/></label><label><span className="sp-label-row">{L('Grosor de enlace', 'Line width')} <EditableNumber lang={lang} value={Number(pxToPt(documentStyle.bondWidth).toFixed(2))} min={0.2} max={1.5} step={0.05} decimals={2} suffix=" pt" onChange={(v) => setDocumentStyle({ ...documentStyle, bondWidth: Number((v * PX_PER_PT).toFixed(3)) })} /></span><input type="range" min="0.75" max="4.5" step="0.1" value={Math.min(4.5, Math.max(0.75, documentStyle.bondWidth))} onChange={(e) => setDocumentStyle({ ...documentStyle, bondWidth: Number(e.target.value) })}/></label><label><span className="sp-label-row">{L('Grosor bold / cuña', 'Bold / wedge width')} <EditableNumber lang={lang} value={Number(pxToPt(styleMetrics.boldWidth).toFixed(2))} min={0.8} max={4.0} step={0.1} decimals={2} suffix=" pt" onChange={(v) => setDocumentStyle({ ...documentStyle, boldWidth: Number((v * PX_PER_PT).toFixed(3)) })} /></span><input type="range" min="3" max="14" step="0.25" value={Math.min(14, Math.max(3, styleMetrics.boldWidth))} onChange={(e) => setDocumentStyle({ ...documentStyle, boldWidth: Number(e.target.value) })}/></label><label><span className="sp-label-row">{L('Separación doble/triple', 'Double/triple spacing')} <EditableNumber lang={lang} value={documentStyle.doubleGap} min={8} max={35} suffix="%" onChange={(v) => setDocumentStyle({ ...documentStyle, doubleGap: v })} /></span><input type="range" min="10" max="35" step="1" value={Math.min(35, Math.max(10, documentStyle.doubleGap))} onChange={(e) => setDocumentStyle({ ...documentStyle, doubleGap: Number(e.target.value) })}/></label><label>{L('Tipografía', 'Font')} <select value={documentStyle.font} onChange={(e) => setDocumentStyle({ ...documentStyle, font: e.target.value })}><option value="Arial, Helvetica, sans-serif">Arial / Helvetica</option><option value="Helvetica, Arial, sans-serif">Helvetica / Arial</option><option value="Inter, Arial, sans-serif">Inter</option><option value="Times New Roman, Georgia, serif">Times / Serif</option></select></label><label><span className="sp-label-row">{L('Tamaño de etiqueta', 'Label size')} <EditableNumber lang={lang} value={Number(pxToPt(documentStyle.labelSize).toFixed(1))} min={5} max={18} step={0.5} decimals={1} suffix=" pt" onChange={(v) => setDocumentStyle({ ...documentStyle, labelSize: Number((v * PX_PER_PT).toFixed(2)) })} /></span><input type="range" min="18" max="56" step="0.75" value={Math.min(56, Math.max(18, documentStyle.labelSize))} onChange={(e) => setDocumentStyle({ ...documentStyle, labelSize: Number(e.target.value) })}/></label><label><span>{L('Heteroátomos', 'Heteroatoms')}</span><select value={documentStyle.cpk ? 'cpk' : 'bw'} onChange={(e) => { const cpk = e.target.value === 'cpk'; setDocumentStyle({ ...documentStyle, cpk }); setCpkMode(cpk); }}><option value="bw">{L('Blanco y negro', 'Black & white')}</option><option value="cpk">{L('Colores CPK', 'CPK colors')}</option></select></label><div className="sp-section"><ColorPickerRow lang={lang} label={L('Fondo del lienzo', 'Canvas background')} swatches={locCanvasBgSwatches} value={documentStyle.canvasBg || (documentStyle.darkCanvas ? '#20222c' : '#fafbfc')} onChange={(hex) => setDocumentStyle({ ...documentStyle, canvasBg: hex, darkCanvas: isHexDark(hex) })} /></div><label className="check-row"><input type="checkbox" checked={documentStyle.showMethyl} onChange={(e) => setDocumentStyle({ ...documentStyle, showMethyl: e.target.checked })}/> {L('Mostrar CH₃ explícitos', 'Show explicit CH₃')}</label><label className="check-row"><input type="checkbox" checked={documentStyle.transparent} onChange={(e) => setDocumentStyle({ ...documentStyle, transparent: e.target.checked })}/> {L('Fondo transparente al exportar', 'Transparent background on export')}</label><label>{L('Resolución PNG', 'PNG Resolution')} <select value={documentStyle.pngResolution} onChange={(e) => setDocumentStyle({ ...documentStyle, pngResolution: Number(e.target.value) as 1 | 300 | 600 })}><option value="1">{L('1× / pantalla', '1× / screen')}</option><option value="300">300 DPI</option><option value="600">600 DPI</option></select></label><label>{L('Escala de publicación', 'Publication scale')} <select value={documentStyle.exportScale ?? 1} onChange={(e) => setDocumentStyle({ ...documentStyle, exportScale: Number(e.target.value) })}><option value="1">100% (ACS 1996)</option><option value="1.5">{L('150% (Diapositiva)', '150% (Slide)')}</option><option value="2">{L('200% (Póster)', '200% (Poster)')}</option></select></label><div className="sp-actions"><button type="button" className="outline-btn" onClick={cancelStylePanel}>{L('Cancelar (Esc)', 'Cancel (Esc)')}</button><button type="button" className="primary-btn" onClick={applyStylePanel}>{L('Aplicar (Enter)', 'Apply (Enter)')}</button></div></div>}</div><button type="button" className="paper-collapse-btn" title={L('Minimizar opciones del lienzo', 'Collapse canvas options')} onClick={() => { setStyleMenuOpen(false); applyStylePanel(); setCanvasHeaderOpen(false); }}>◂</button></>}</div><svg ref={svgRef} className={`canvas ${tool !== 'select' && tool !== 'pan' ? 'drawing' : ''} ${spacePanning || tool === 'pan' ? 'panning' : ''}`} onClick={onCanvasClick} onPointerDown={(e) => { if (drag?.sticky || e.target === e.currentTarget || tool === 'erase' || tool === 'lasso' || tool === 'ring' || tool === 'pan' || tool === 'chain') handlePointerDown(e); }} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onPointerLeave={() => { setRingCursor(null); setEraseCursor(null); setMirrorCursor(null); setOrbitalCursor(null); setArrowCursor(null); setCycleCursor(null); setProjCursor(null); setChipCursor(null); setLevelJumpCursor(null); setEnergyLevelCursor(null); setHighlightBoxCursor(null); setShapeCursor(null); }} onWheel={(e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom((z) => Math.max(40, Math.min(200, z + (e.deltaY < 0 ? 10 : -10)))); } else setPan((p) => ({ x: p.x - e.deltaX, y: p.y - e.deltaY })); }} onTouchStart={(e) => { if (e.touches.length === 2) { const [t1, t2] = [e.touches[0], e.touches[1]]; pinchRef.current = { dist: Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1, cx: (t1.clientX + t2.clientX) / 2, cy: (t1.clientY + t2.clientY) / 2, startZoom: zoom, startPan: { ...pan } }; } }} onTouchMove={(e) => { if (e.touches.length === 2 && pinchRef.current) { e.preventDefault(); const [t1, t2] = [e.touches[0], e.touches[1]]; const d = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1; const cx = (t1.clientX + t2.clientX) / 2, cy = (t1.clientY + t2.clientY) / 2; const nextZoom = Math.round(Math.max(30, Math.min(250, pinchRef.current.startZoom * (d / pinchRef.current.dist)))); setZoom(nextZoom); setPan({ x: pinchRef.current.startPan.x + (cx - pinchRef.current.cx), y: pinchRef.current.startPan.y + (cy - pinchRef.current.cy) }); } }} onTouchEnd={(e) => { if (e.touches.length < 2) pinchRef.current = null; }} onContextMenu={handleCanvasContextMenu}>
+        <div ref={canvasStageRef} className="canvas-stage" style={documentStyle.canvasBg ? ({ background: documentStyle.canvasBg, '--canvas': documentStyle.canvasBg } as React.CSSProperties) : undefined} onDragOver={(e) => { e.preventDefault(); setDraggingFile(true); }} onDragLeave={() => setDraggingFile(false)} onDrop={handleDropFile}>{draggingFile && <div className="drop-overlay">{L('Suelta aquí un archivo químico (.mol, .sdf, .cdxml, .xyz, .cif, .pdb, .com/.inp) o una imagen para calcar', 'Drop a chemistry file (.mol, .sdf, .cdxml, .xyz, .cif, .pdb, .com/.inp) or tracing image here')}</div>}<div className={`paper-label ${canvasHeaderOpen ? '' : 'collapsed'}`}>{!canvasHeaderOpen ? <button type="button" className="paper-expand-btn" title={L('Mostrar opciones del lienzo', 'Show canvas options')} onClick={() => setCanvasHeaderOpen(true)}><span className="paper-icon">◈</span><span>{t('styleBtnShort')}</span><span className="paper-chev">▸</span></button> : <><span className="paper-icon">◈</span> {t('canvasTitle')} <span className="paper-dot"/><div className="style-selector" ref={styleSelectorRef}><button onClick={() => setStyleMenuOpen((open) => !open)}>{trPresetName(lang, documentStyle.name)} <span>⌄</span></button>{styleMenuOpen && <div className="style-menu">{documentPresets.map((preset) => <button key={preset.id} className={documentStyle.id === preset.id ? 'active' : ''} onClick={() => { applyDocumentStyle(preset); setStyleMenuOpen(false); styleSnapshotRef.current = null; setStylePanelOpen(false); }}><strong>{trPresetName(lang, preset.name)}</strong><small>{pxToPt(preset.bondLength ?? BOND_LENGTH).toFixed(1)} pt · {pxToPt(preset.bondWidth).toFixed(2)} pt · {pxToPt(preset.labelSize).toFixed(0)} pt · {preset.doubleGap}%</small></button>)}</div>}<button className="style-customize" onClick={() => (stylePanelOpen ? applyStylePanel() : openStylePanel())}>{t('customizeStyle')}</button>{stylePanelOpen && <div className="style-panel"><div className="sp-head"><span>{L('ESTILO DEL LIENZO', 'CANVAS STYLE')}</span><button type="button" title={L('Cancelar (Esc)', 'Cancel (Esc)')} onClick={cancelStylePanel}>×</button></div><label><span className="sp-label-row">{L('Longitud de enlace', 'Bond length')} <EditableNumber lang={lang} value={Number(pxToPt(activeBondLen).toFixed(1))} min={6} max={24} step={0.2} decimals={1} suffix=" pt" onChange={(v) => applyDocumentStyle({ ...documentStyle, bondLength: Number((v * PX_PER_PT).toFixed(2)) })} /></span><input type="range" min="24" max="80" step="0.75" value={Math.min(80, Math.max(24, activeBondLen))} onChange={(e) => applyDocumentStyle({ ...documentStyle, bondLength: Number(e.target.value) })}/></label><label><span className="sp-label-row">{L('Grosor de enlace', 'Line width')} <EditableNumber lang={lang} value={Number(pxToPt(documentStyle.bondWidth).toFixed(2))} min={0.2} max={1.5} step={0.05} decimals={2} suffix=" pt" onChange={(v) => setDocumentStyle({ ...documentStyle, bondWidth: Number((v * PX_PER_PT).toFixed(3)) })} /></span><input type="range" min="0.75" max="4.5" step="0.1" value={Math.min(4.5, Math.max(0.75, documentStyle.bondWidth))} onChange={(e) => setDocumentStyle({ ...documentStyle, bondWidth: Number(e.target.value) })}/></label><label><span className="sp-label-row">{L('Grosor bold / cuña', 'Bold / wedge width')} <EditableNumber lang={lang} value={Number(pxToPt(styleMetrics.boldWidth).toFixed(2))} min={0.8} max={4.0} step={0.1} decimals={2} suffix=" pt" onChange={(v) => setDocumentStyle({ ...documentStyle, boldWidth: Number((v * PX_PER_PT).toFixed(3)) })} /></span><input type="range" min="3" max="14" step="0.25" value={Math.min(14, Math.max(3, styleMetrics.boldWidth))} onChange={(e) => setDocumentStyle({ ...documentStyle, boldWidth: Number(e.target.value) })}/></label><label><span className="sp-label-row">{L('Separación doble/triple', 'Double/triple spacing')} <EditableNumber lang={lang} value={documentStyle.doubleGap} min={8} max={35} suffix="%" onChange={(v) => setDocumentStyle({ ...documentStyle, doubleGap: v })} /></span><input type="range" min="10" max="35" step="1" value={Math.min(35, Math.max(10, documentStyle.doubleGap))} onChange={(e) => setDocumentStyle({ ...documentStyle, doubleGap: Number(e.target.value) })}/></label><label>{L('Tipografía', 'Font')} <select value={documentStyle.font} onChange={(e) => setDocumentStyle({ ...documentStyle, font: e.target.value })}><option value="Arial, Helvetica, sans-serif">Arial / Helvetica</option><option value="Helvetica, Arial, sans-serif">Helvetica / Arial</option><option value="Inter, Arial, sans-serif">Inter</option><option value="Times New Roman, Georgia, serif">Times / Serif</option></select></label><label><span className="sp-label-row">{L('Tamaño de etiqueta', 'Label size')} <EditableNumber lang={lang} value={Number(pxToPt(documentStyle.labelSize).toFixed(1))} min={5} max={18} step={0.5} decimals={1} suffix=" pt" onChange={(v) => setDocumentStyle({ ...documentStyle, labelSize: Number((v * PX_PER_PT).toFixed(2)) })} /></span><input type="range" min="18" max="56" step="0.75" value={Math.min(56, Math.max(18, documentStyle.labelSize))} onChange={(e) => setDocumentStyle({ ...documentStyle, labelSize: Number(e.target.value) })}/></label><label><span>{L('Heteroátomos', 'Heteroatoms')}</span><select value={documentStyle.cpk ? 'cpk' : 'bw'} onChange={(e) => { const cpk = e.target.value === 'cpk'; setDocumentStyle({ ...documentStyle, cpk }); setCpkMode(cpk); }}><option value="bw">{L('Blanco y negro', 'Black & white')}</option><option value="cpk">{L('Colores CPK', 'CPK colors')}</option></select></label><div className="sp-section"><ColorPickerRow lang={lang} label={L('Fondo del lienzo', 'Canvas background')} swatches={locCanvasBgSwatches} value={documentStyle.canvasBg || (documentStyle.darkCanvas ? '#20222c' : '#fafbfc')} onChange={(hex) => setDocumentStyle({ ...documentStyle, canvasBg: hex, darkCanvas: isHexDark(hex) })} /></div><label className="check-row"><input type="checkbox" checked={documentStyle.showMethyl} onChange={(e) => setDocumentStyle({ ...documentStyle, showMethyl: e.target.checked })}/> {L('Mostrar CH₃ explícitos', 'Show explicit CH₃')}</label><label className="check-row"><input type="checkbox" checked={documentStyle.transparent} onChange={(e) => setDocumentStyle({ ...documentStyle, transparent: e.target.checked })}/> {L('Fondo transparente al exportar', 'Transparent background on export')}</label><label>{L('Resolución PNG', 'PNG Resolution')} <select value={documentStyle.pngResolution} onChange={(e) => setDocumentStyle({ ...documentStyle, pngResolution: Number(e.target.value) as 1 | 300 | 600 })}><option value="1">{L('1× / pantalla', '1× / screen')}</option><option value="300">300 DPI</option><option value="600">600 DPI</option></select></label><label>{L('Escala de publicación', 'Publication scale')} <select value={documentStyle.exportScale ?? 1} onChange={(e) => setDocumentStyle({ ...documentStyle, exportScale: Number(e.target.value) })}><option value="1">100% (ACS 1996)</option><option value="1.5">{L('150% (Diapositiva)', '150% (Slide)')}</option><option value="2">{L('200% (Póster)', '200% (Poster)')}</option></select></label><div className="sp-actions"><button type="button" className="outline-btn" onClick={cancelStylePanel}>{L('Cancelar (Esc)', 'Cancel (Esc)')}</button><button type="button" className="primary-btn" onClick={applyStylePanel}>{L('Aplicar (Enter)', 'Apply (Enter)')}</button></div></div>}</div><button type="button" className="paper-collapse-btn" title={L('Minimizar opciones del lienzo', 'Collapse canvas options')} onClick={() => { setStyleMenuOpen(false); applyStylePanel(); setCanvasHeaderOpen(false); }}>◂</button></>}</div><svg ref={svgRef} className={`canvas ${tool !== 'select' && tool !== 'pan' ? 'drawing' : ''} ${spacePanning || tool === 'pan' ? 'panning' : ''}`} onClick={onCanvasClick} onPointerDown={(e) => { if (drag?.sticky || e.target === e.currentTarget || tool === 'erase' || tool === 'lasso' || tool === 'ring' || tool === 'pan' || tool === 'chain') handlePointerDown(e); }} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onPointerLeave={() => { setRingCursor(null); setEraseCursor(null); setMirrorCursor(null); setOrbitalCursor(null); setArrowCursor(null); setCycleCursor(null); setProjCursor(null); setChipCursor(null); setLevelJumpCursor(null); setEnergyLevelCursor(null); setHighlightBoxCursor(null); setShapeCursor(null); }} onWheel={(e) => {
+  if (e.ctrlKey || e.metaKey) {
+    e.preventDefault();
+    setZoom((z) => Math.max(40, Math.min(200, z + (e.deltaY < 0 ? 10 : -10))));
+  } else if (e.shiftKey || e.altKey) {
+    const step = e.deltaY < 0 ? 1 : -1;
+    const selNotes = drawing.notes.filter((n) => selected.includes(n.id));
+    if (selNotes.length > 0 && (tool === 'select' || tool === 'lasso' || !ARROW_TOOL_SET.has(tool))) {
+      e.preventDefault();
+      const factor = step > 0 ? 1.1 : 1 / 1.1;
+      const widthOnly = e.altKey && !e.shiftKey;
+      commit({
+        ...drawing,
+        notes: drawing.notes.map((n) => {
+          if (!selected.includes(n.id)) return n;
+          if (widthOnly) {
+            return {
+              ...n,
+              ...(n.width !== undefined ? { width: Math.max(16, Math.min(600, Math.round(n.width * factor))) } : {}),
+              ...(n.length !== undefined ? { length: Math.max(18, Math.min(480, Math.round(n.length * factor))) } : {}),
+            };
+          }
+          return {
+            ...n,
+            ...(n.length !== undefined ? { length: Math.max(18, Math.min(480, Math.round(n.length * factor))) } : {}),
+            ...(n.width !== undefined ? { width: Math.max(16, Math.min(600, Math.round(n.width * factor))) } : {}),
+            ...(n.height !== undefined ? { height: Math.max(14, Math.min(480, Math.round(n.height * factor))) } : {}),
+            ...(n.radius !== undefined ? { radius: Math.max(18, Math.min(420, Math.round(n.radius * factor))) } : {}),
+            ...(n.cy !== undefined ? { cy: Math.max(8, Math.min(220, Math.round(n.cy * factor))) } : {}),
+            ...(n.size !== undefined ? { size: Math.max(8, Math.min(120, Math.round(n.size * factor))) } : {}),
+            ...(n.fontSize !== undefined ? { fontSize: Math.max(7, Math.min(72, Math.round(n.fontSize * factor * 10) / 10)) } : {}),
+          };
+        }),
+      });
+      return;
+    }
+    if (e.shiftKey && ARROW_TOOL_SET.has(tool)) {
+      e.preventDefault();
+      setArrowLength((len) => Math.max(30, Math.min(360, len + step * 8)));
+      return;
+    }
+    setPan((p) => ({ x: p.x - e.deltaX, y: p.y - e.deltaY }));
+  } else {
+    setPan((p) => ({ x: p.x - e.deltaX, y: p.y - e.deltaY }));
+  }
+}} onTouchStart={(e) => { if (e.touches.length === 2) { const [t1, t2] = [e.touches[0], e.touches[1]]; pinchRef.current = { dist: Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1, cx: (t1.clientX + t2.clientX) / 2, cy: (t1.clientY + t2.clientY) / 2, startZoom: zoom, startPan: { ...pan } }; } }} onTouchMove={(e) => { if (e.touches.length === 2 && pinchRef.current) { e.preventDefault(); const [t1, t2] = [e.touches[0], e.touches[1]]; const d = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1; const cx = (t1.clientX + t2.clientX) / 2, cy = (t1.clientY + t2.clientY) / 2; const nextZoom = Math.round(Math.max(30, Math.min(250, pinchRef.current.startZoom * (d / pinchRef.current.dist)))); setZoom(nextZoom); setPan({ x: pinchRef.current.startPan.x + (cx - pinchRef.current.cx), y: pinchRef.current.startPan.y + (cy - pinchRef.current.cy) }); } }} onTouchEnd={(e) => { if (e.touches.length < 2) pinchRef.current = null; }} onContextMenu={handleCanvasContextMenu}>
           {gridMode === 'dots' && <><defs><pattern id="dots" width={40 * (gridScale / 100)} height={40 * (gridScale / 100)} patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r="1.2" fill={documentStyle.darkCanvas ? '#94a3b8' : '#64748b'} fillOpacity={gridContrast / 100}/></pattern></defs><rect width="100%" height="100%" fill="url(#dots)" pointerEvents="none"/></>}
           {gridMode === 'hex' && <><defs><pattern id="hexgrid" width={HEX_W.toFixed(3)} height={HEX_H} patternUnits="userSpaceOnUse" patternTransform={`translate(${pan.x} ${pan.y}) scale(${(zoom / 100) * (gridScale / 100)}) rotate(${gridAngle})`}><path d={`M${(HEX_W / 2).toFixed(3)} 0 V${activeBondLen * 0.5} L${HEX_W.toFixed(3)} ${activeBondLen} V${activeBondLen * 2} L${(HEX_W / 2).toFixed(3)} ${activeBondLen * 2.5} V${HEX_H} M${(HEX_W / 2).toFixed(3)} ${activeBondLen * 0.5} L0 ${activeBondLen} V${activeBondLen * 2} L${(HEX_W / 2).toFixed(3)} ${activeBondLen * 2.5}`} fill="none" stroke={documentStyle.darkCanvas ? '#94a3b8' : '#64748b'} strokeOpacity={gridContrast / 100} strokeWidth="1"/></pattern></defs><rect width="100%" height="100%" fill="url(#hexgrid)" pointerEvents="none"/></>}
           <g transform={`translate(${pan.x} ${pan.y}) scale(${zoom / 100})`}>
@@ -5855,7 +6123,7 @@ export default function App() {
                       return <>
                         <rect x={-hw - 4} y={-hh - 4} width={bw + 8} height={bh + 8} fill="transparent" stroke="none"/>
                         <path strokeWidth={note.strokeWidth ?? 1.8} d={`M${(-hw + lip).toFixed(1)} ${(-hh).toFixed(1)} H${(-hw).toFixed(1)} V${hh.toFixed(1)} H${(-hw + lip).toFixed(1)} M${(hw - lip).toFixed(1)} ${(-hh).toFixed(1)} H${hw.toFixed(1)} V${hh.toFixed(1)} H${(hw - lip).toFixed(1)}`}/>
-                        {note.text && <text x={hw + 5} y={-hh + 4} textAnchor="start" className="polymer-subscript" style={{ fill: strokeCol, fontSize: note.fontSize ?? 13 }}>{withChemicalSubscripts(note.text)}</text>}
+                        {note.text && <text x={hw + 5} y={-hh + 4} textAnchor="start" className="polymer-subscript" style={{ fill: strokeCol, fontSize: note.fontSize ?? Math.max(9, Math.round(documentStyle.labelSize * 0.36)), fontFamily: note.fontFamily ?? documentStyle.font, fontWeight: styleMetrics.fontWeight }}>{withChemicalSubscripts(note.text)}</text>}
                       </>;
                     })()}
                     {note.kind === 'polymer' && (() => {
@@ -5863,10 +6131,12 @@ export default function App() {
                       const hw = bw / 2, hh = bh / 2;
                       const lip = Math.max(7, Math.min(18, bw * 0.18));
                       const sub = note.subscript ?? 'n';
+                      const fs = note.fontSize ?? Math.max(9, Math.round(documentStyle.labelSize * 0.36));
+                      const subY = hh + Math.max(7, Math.round(fs * 0.72));
                       return <>
-                        <rect x={-hw - 4} y={-hh - 4} width={bw + 18} height={bh + 8} fill="transparent" stroke="none"/>
+                        <rect x={-hw - 4} y={-hh - 4} width={bw + 18} height={bh + subY - hh + 8} fill="transparent" stroke="none"/>
                         <path strokeWidth={note.strokeWidth ?? 1.8} d={`M${(-hw + lip).toFixed(1)} ${(-hh).toFixed(1)} H${(-hw).toFixed(1)} V${hh.toFixed(1)} H${(-hw + lip).toFixed(1)} M${(hw - lip).toFixed(1)} ${(-hh).toFixed(1)} H${hw.toFixed(1)} V${hh.toFixed(1)} H${(hw - lip).toFixed(1)}`}/>
-                        {sub !== '' && <text x={hw + 5} y={hh + 2} textAnchor="start" className="polymer-subscript" style={{ fill: strokeCol, fontSize: note.fontSize ?? 13 }}>{sub}</text>}
+                        {sub !== '' && <text x={hw + 5} y={subY} textAnchor="start" className="polymer-subscript" style={{ fill: strokeCol, fontSize: fs, fontFamily: note.fontFamily ?? documentStyle.font, fontWeight: styleMetrics.fontWeight }}>{sub}</text>}
                       </>;
                     })()}
                     {(note.kind === 'curved' || note.kind === 'fishhook') && (() => {
@@ -6102,7 +6372,9 @@ export default function App() {
                     ]));
                     scaleDragRef.current = { cx: selectionBounds.cx, cy: selectionBounds.cy, startDist: Math.max(8, Math.hypot(p.x - selectionBounds.cx, p.y - selectionBounds.cy)), origAtoms, origNotes };
                     (e.currentTarget as SVGElement).setPointerCapture?.(e.pointerId);
-                  }}/>
+                  }}>
+                    <title>{L('Arrastrar para escalar proporcionalmente (Shift: pasos de 5%)', 'Drag to scale proportionally (Shift: 5% steps)')}</title>
+                  </rect>
                 ))}
               </g>
             )}
@@ -6295,6 +6567,117 @@ export default function App() {
                 </g>
               );
             })()}
+            {selected.length === 1 && (tool === 'select' || tool === 'lasso') && !curvedDrag && (() => {
+              const handleKinds = new Set(['curved', 'fishhook', 'arc_arrow', 'arc_inout', 'arc_converge']);
+              const selNote = drawing.notes.find((n) => n.id === selected[0] && handleKinds.has(n.kind));
+              if (!selNote) return null;
+              const rad = ((selNote.angle ?? 0) * Math.PI) / 180;
+              const c = Math.cos(rad);
+              const s = Math.sin(rad);
+              const toWorld = (lx: number, ly: number) => ({
+                x: selNote.x + lx * c - ly * s,
+                y: selNote.y + lx * s + ly * c,
+              });
+              let startPt: { x: number; y: number };
+              let endPt: { x: number; y: number };
+              let apexPt: { x: number; y: number };
+              let guideFrom: { x: number; y: number };
+              const len = selNote.length ?? 84;
+              if (selNote.kind === 'curved' || selNote.kind === 'fishhook') {
+                const g = getElectronArrowGeometry(len, Boolean(selNote.flip), selNote.cy && selNote.cy >= 8 && selNote.cy <= 220 ? selNote.cy : undefined, selNote.kind === 'fishhook');
+                startPt = toWorld(-g.half, 0);
+                endPt = toWorld(g.half, 0);
+                apexPt = toWorld(0, -g.h * 0.5 * g.fl);
+                guideFrom = { x: selNote.x, y: selNote.y };
+              } else if (selNote.kind === 'arc_arrow') {
+                const R = selNote.radius ?? 115;
+                const S = Math.max(12, Math.min(320, selNote.sweepDeg ?? 75));
+                const h = ((S / 2) * Math.PI) / 180;
+                const fl = selNote.flip ? -1 : 1;
+                const yEnd = R * (1 - Math.cos(h)) * fl;
+                startPt = toWorld(-R * Math.sin(h), yEnd);
+                endPt = toWorld(R * Math.sin(h), yEnd);
+                apexPt = toWorld(0, 0);
+                guideFrom = toWorld(0, yEnd);
+              } else if (selNote.kind === 'arc_inout') {
+                const g = getArcInOutGeometry(len, Boolean(selNote.flip));
+                const fl = selNote.flip ? -1 : 1;
+                const r = Math.max(20, len * 0.52);
+                const h = (62 * Math.PI) / 180;
+                const yEnd = -r * (1 - Math.cos(h)) * fl;
+                startPt = toWorld(-r * Math.sin(h), yEnd);
+                endPt = toWorld(r * Math.sin(h), yEnd);
+                apexPt = toWorld(0, 0);
+                guideFrom = toWorld(0, yEnd);
+                void g;
+              } else {
+                // arc_converge
+                const fl = selNote.flip ? -1 : 1;
+                startPt = toWorld(-len * 0.82, -len * 0.56 * fl);
+                endPt = toWorld(len * 0.34, 0);
+                apexPt = toWorld(-len * 0.36, -len * 0.14 * fl);
+                guideFrom = toWorld(-len * 0.24, 0);
+              }
+              const startHandleDrag = (handle: 'start' | 'end' | 'apex', anchorX: number, anchorY: number) => (e: ReactPointerEvent<SVGCircleElement>) => {
+                e.stopPropagation();
+                if (e.button !== 0) return;
+                pushHistory(drawing);
+                dragSnapshot.current = drawing;
+                setCurveEditDrag({ noteId: selNote.id, handle, anchorX, anchorY });
+                svgRef.current?.setPointerCapture?.(e.pointerId);
+              };
+              return (
+                <g className="curve-handles-overlay" data-export-ignore="1">
+                  <line
+                    x1={guideFrom.x}
+                    y1={guideFrom.y}
+                    x2={apexPt.x}
+                    y2={apexPt.y}
+                    stroke="#f59e0b"
+                    strokeWidth="1"
+                    strokeDasharray="3 3"
+                    strokeOpacity="0.65"
+                    pointerEvents="none"
+                  />
+                  <circle
+                    cx={startPt.x}
+                    cy={startPt.y}
+                    r="5.5"
+                    fill="#ffffff"
+                    stroke="#5d6ee5"
+                    strokeWidth="2"
+                    style={{ cursor: 'crosshair' }}
+                    onPointerDown={startHandleDrag('start', endPt.x, endPt.y)}
+                  >
+                    <title>{L('Arrastra para mover la cola (Alt = libre)', 'Drag to move tail (Alt = free)')}</title>
+                  </circle>
+                  <circle
+                    cx={endPt.x}
+                    cy={endPt.y}
+                    r="5.5"
+                    fill="#5d6ee5"
+                    stroke="#ffffff"
+                    strokeWidth="1.8"
+                    style={{ cursor: 'crosshair' }}
+                    onPointerDown={startHandleDrag('end', startPt.x, startPt.y)}
+                  >
+                    <title>{L('Arrastra para mover la punta (Alt = libre)', 'Drag to move head (Alt = free)')}</title>
+                  </circle>
+                  <circle
+                    cx={apexPt.x}
+                    cy={apexPt.y}
+                    r="6"
+                    fill="#f59e0b"
+                    stroke="#ffffff"
+                    strokeWidth="1.8"
+                    style={{ cursor: 'ns-resize' }}
+                    onPointerDown={startHandleDrag('apex', selNote.x, selNote.y)}
+                  >
+                    <title>{L('Arrastra para ajustar curvatura o cruzar al otro lado', 'Drag to bend curvature or flip side')}</title>
+                  </circle>
+                </g>
+              );
+            })()}
             {curvedDrag && (() => {
               const dist = Math.hypot(curvedDrag.x2 - curvedDrag.x1, curvedDrag.y2 - curvedDrag.y1);
               const mx = (curvedDrag.x1 + curvedDrag.x2) / 2;
@@ -6414,6 +6797,196 @@ export default function App() {
             {tool === 'erase' && eraseCursor && <circle className="erase-preview" cx={eraseCursor.x} cy={eraseCursor.y} r="13" fill="#ef4444" fillOpacity={erasingRef.current ? '.18' : '.07'} stroke="#ef4444" strokeWidth="1.3" strokeDasharray="3 2" pointerEvents="none"/>}
           </g>
         </svg>
+        {!hideCanvasHints && (() => {
+          const flippableKinds = new Set(['arc_converge', 'arc_inout', 'arc_arrow', 'curved', 'fishhook', 'equilibrium_fwd']);
+          const rotatableKinds = new Set(['arrow', 'dashed_arrow', 'hv_arrow', 'retro', 'no_reaction', 'nonrad_arrow', 'dipole_arrow']);
+          const curvedHandleKinds = new Set(['curved', 'fishhook', 'arc_arrow', 'arc_inout', 'arc_converge']);
+          const dirBondKinds = new Set(['dative', 'dative_dashed', 'hollow_wedge']);
+          const selNotes = drawing.notes.filter((n) => selected.includes(n.id));
+          const selAtomCount = selected.filter((sid) => atomMap.has(sid)).length;
+          const hasSelCurved = selNotes.some((n) => curvedHandleKinds.has(n.kind));
+          const hasSelFlip = selNotes.some((n) => flippableKinds.has(n.kind) || rotatableKinds.has(n.kind));
+          const isCurvedTool = curvedHandleKinds.has(tool);
+          const isArrowTool = ARROW_TOOL_SET.has(tool);
+          const isOrbitalTool = ORBITAL_KIND_SET.has(tool);
+          const isShapeOrLevelTool = SHAPE_TOOL_SET.has(tool) || tool === 'highlight_box' || tool === 'energy_level' || tool === 'level_jump';
+          const isMultiAtomSel = (tool === 'select' || tool === 'lasso') && selAtomCount >= 2;
+          const isPolymerSel = selNotes.length === 1 && selNotes[0].kind === 'polymer';
+          const isBracketSel = selNotes.length === 1 && selNotes[0].kind === 'bracket';
+
+          const handleFlipClick = () => {
+            if (hasSelFlip) {
+              commit({
+                ...drawing,
+                notes: drawing.notes.map((n) => {
+                  if (!selected.includes(n.id)) return n;
+                  if (flippableKinds.has(n.kind)) return { ...n, flip: !n.flip };
+                  if (rotatableKinds.has(n.kind)) return { ...n, angle: ((n.angle ?? 0) + 180) % 360 };
+                  return n;
+                }),
+              });
+            } else if (flippableKinds.has(tool)) {
+              setArrowFlip((f) => !f);
+            } else if (rotatableKinds.has(tool)) {
+              setArrowAngle((a) => (a + 180) % 360);
+            }
+          };
+
+          const toggleChainLastCis = () => {
+            if (!chainStart || !chainEnd) return;
+            const snapHex = gridMode === 'hex' && gridSnap;
+            const segLen = snapHex ? activeBondLen * (gridScale / 100) : activeBondLen;
+            const stepForward = segLen * Math.cos(Math.PI / 6);
+            const curCount = Math.max(1, Math.min(24, Math.round(Math.hypot(chainEnd.x - chainStart.x, chainEnd.y - chainStart.y) / stepForward)));
+            const lastBondIdx = curCount - 1;
+            if (lastBondIdx < 1) return;
+            setChainCisIndices((prev) => {
+              const exists = prev.includes(lastBondIdx);
+              const next = exists ? prev.filter((idx) => idx !== lastBondIdx) : [...prev.filter((idx) => idx < curCount), lastBondIdx];
+              if (next.length > 0 && chainLockedBaseAngle === null) {
+                setChainLockedBaseAngle(computeChainBaseAngle(chainStart, chainEnd));
+              } else if (next.length === 0) {
+                setChainLockedBaseAngle(null);
+              }
+              return next;
+            });
+          };
+
+          let items: React.ReactNode = null;
+          if (tool === 'chain') {
+            items = chainStart && chainEnd ? (
+              <>
+                <button type="button" className="canvas-hint-btn" onClick={toggleChainLastCis}>
+                  cis / trans <kbd>R</kbd>/<kbd>F</kbd>
+                </button>
+                <button type="button" className="canvas-hint-btn" onClick={() => setChainFlip((v) => (v === 1 ? -1 : 1))}>
+                  ⇄ {L('Invertir zigzag', 'Flip zigzag')} <kbd>Tab</kbd>
+                </button>
+                <span><kbd>Esc</kbd>: {L('cancelar', 'cancel')}</span>
+              </>
+            ) : (
+              <>
+                <span>{L('2 clics para trazar', '2 clicks to draw')}</span>
+                <span><kbd>R</kbd>/<kbd>F</kbd>: cis/trans</span>
+                <span><kbd>Tab</kbd>: {L('invertir zigzag', 'flip zigzag')}</span>
+                <span><kbd>Esc</kbd>: {L('cancelar', 'cancel')}</span>
+              </>
+            );
+          } else if (tool === 'polymer' || isPolymerSel) {
+            items = (
+              <>
+                {!isPolymerSel && <span>{L('Clic: colocar', 'Click: place')}</span>}
+                <span>{L('Doble clic: editar n y tamaño', 'Double-click: edit n & size')}</span>
+                <span><kbd>Shift</kbd>+{L('rueda', 'wheel')} / ↘: {L('escalar', 'scale')}</span>
+                <span><kbd>Alt</kbd>+{L('rueda', 'wheel')}: {L('ancho', 'width')}</span>
+              </>
+            );
+          } else if (tool === 'bracket' || isBracketSel) {
+            items = (
+              <>
+                {!isBracketSel && <span>{L('Clic: colocar', 'Click: place')}</span>}
+                <span>{L('Doble clic: editar', 'Double-click: edit')}</span>
+                <span><kbd>Shift</kbd>+{L('rueda', 'wheel')} / ↘: {L('escalar', 'scale')}</span>
+                <span><kbd>Alt</kbd>+{L('rueda', 'wheel')}: {L('ancho', 'width')}</span>
+              </>
+            );
+          } else if (tool === 'ring' || isOrbitalTool) {
+            items = (
+              <>
+                <span><kbd>R</kbd> / <kbd>[</kbd><kbd>]</kbd>: {L('rotar (Shift: 15°)', 'rotate (Shift: 15°)')}</span>
+                <span><kbd>Tab</kbd>: {L('ángulo', 'angle')}</span>
+                {isOrbitalTool && <span><kbd>Shift</kbd>+{L('rueda', 'wheel')} / ↘: {L('escalar', 'scale')}</span>}
+              </>
+            );
+          } else if (tool === 'mirror') {
+            items = (
+              <>
+                <span><kbd>R</kbd> / <kbd>[</kbd><kbd>]</kbd>: {L('rotar 15°', 'rotate 15°')}</span>
+                <span><kbd>Tab</kbd>: {L('ángulo exacto', 'exact angle')}</span>
+              </>
+            );
+          } else if (tool === 'catalytic_cycle') {
+            items = (
+              <>
+                <span>{L('Clic para colocar', 'Click to place')}</span>
+                <span><kbd>R</kbd> / <kbd>[</kbd><kbd>]</kbd>: {L('rotar (Shift: 15°)', 'rotate (Shift: 15°)')}</span>
+              </>
+            );
+          } else if (tool === 'bond') {
+            items = <span>{L('Clic en enlace: cicla simple → doble → triple', 'Click existing bond: cycles single → double → triple')}</span>;
+          } else if (tool === 'wedge' || tool === 'hash') {
+            items = <span>{L('Clic en enlace igual: alterna cuña sólida / discontinua', 'Click same bond: toggles solid / hashed wedge')}</span>;
+          } else if (dirBondKinds.has(tool)) {
+            items = <span>{L('Clic en enlace igual: invierte dirección', 'Click same bond: flips direction')}</span>;
+          } else if (isShapeOrLevelTool) {
+            items = (
+              <>
+                <span>{L('Clic: colocar', 'Click: place')}</span>
+                <span>{L('Doble clic: editar', 'Double-click: edit')}</span>
+                <span><kbd>Shift</kbd>+{L('rueda', 'wheel')} / ↘: {L('escalar', 'scale')}</span>
+                <span><kbd>Alt</kbd>+{L('rueda', 'wheel')}: {L('ancho', 'width')}</span>
+              </>
+            );
+          } else if (isCurvedTool || isArrowTool || selNotes.length > 0) {
+            const showFlipBtn = hasSelFlip || flippableKinds.has(tool) || rotatableKinds.has(tool);
+            items = (
+              <>
+                {showFlipBtn && (
+                  <button type="button" className="canvas-hint-btn" onClick={handleFlipClick}>
+                    ⇄ {L('Invertir', 'Flip')} <kbd>F</kbd>
+                  </button>
+                )}
+                {(hasSelCurved || isCurvedTool) ? (
+                  <>
+                    <span>{L('Tiradores ámbar: cola, punta y curva', 'Amber handles: tail, head & curve')}</span>
+                    <span><kbd>Shift</kbd>+{L('rueda', 'wheel')} / ↘: {L('escalar', 'scale')}</span>
+                    <span><kbd>Alt</kbd>+{L('rueda', 'wheel')}: {L('largo', 'length')}</span>
+                  </>
+                ) : (
+                  <>
+                    <span><kbd>R</kbd> / <kbd>[</kbd><kbd>]</kbd>: {L('rotar', 'rotate')}</span>
+                    <span><kbd>Shift</kbd>+{L('rueda', 'wheel')} / ↘: {L('escalar', 'scale')}</span>
+                    <span><kbd>Alt</kbd>+{L('rueda', 'wheel')}: {L('ancho/largo', 'width/length')}</span>
+                    {selNotes.length > 0 && <span>{L('Doble clic: editar', 'Double-click: edit')}</span>}
+                  </>
+                )}
+              </>
+            );
+          } else if (isMultiAtomSel) {
+            items = (
+              <>
+                <span><kbd>R</kbd> / <kbd>[</kbd><kbd>]</kbd>: {L('rotar (Shift: 15°)', 'rotate (Shift: 15°)')}</span>
+                <span><kbd>Tab</kbd>: {L('ángulo', 'angle')}</span>
+                <span>↘: {L('escalar', 'scale')}</span>
+                <span><kbd>Ctrl</kbd>+<kbd>D</kbd>: {L('duplicar', 'duplicate')}</span>
+              </>
+            );
+          }
+
+          if (!items) return null;
+          return (
+            <div
+              ref={hintPillRef}
+              className={`canvas-hint-pill${hintDockPos !== null ? ' docked' : ''}`}
+              style={hintDockPos !== null ? { left: `${hintDockPos}px` } : undefined}
+              role="status"
+              aria-live="polite"
+            >
+              <div className="canvas-hint-items">{items}</div>
+              <button
+                type="button"
+                className="canvas-hint-dismiss"
+                title={L('Ocultar esta barra de sugerencias', 'Hide this hint bar')}
+                onClick={() => {
+                  setHideCanvasHints(true);
+                  try { localStorage.setItem('radicraft-hide-canvas-hints', '1'); } catch { /* ignore */ }
+                }}
+              >
+                {L('No mostrar más', "Don't show again")}
+              </button>
+            </div>
+          );
+        })()}
         {contextMenu && (() => {
           const selAtomIds = new Set(selected.filter((sid) => atomMap.has(sid)));
           const selAtomCount = selAtomIds.size;
@@ -6913,6 +7486,14 @@ export default function App() {
         onChangeGridAngle={setGridAngle}
         smartGuidesEnabled={smartGuidesEnabled}
         onChangeSmartGuides={setSmartGuidesEnabled}
+        showCanvasHints={!hideCanvasHints}
+        onChangeShowCanvasHints={(enabled) => {
+          setHideCanvasHints(!enabled);
+          try {
+            if (enabled) localStorage.removeItem('radicraft-hide-canvas-hints');
+            else localStorage.setItem('radicraft-hide-canvas-hints', '1');
+          } catch { /* ignore */ }
+        }}
         cipEnabled={cipEnabled}
         onChangeCipEnabled={setCipEnabled}
         restoreSession={restoreSession}
@@ -6970,6 +7551,8 @@ export default function App() {
           setRestoreSession(true);
           setAutoLookupIupac(false);
           setOfflineMode(false);
+          setHideCanvasHints(false);
+          try { localStorage.removeItem('radicraft-hide-canvas-hints'); } catch { /* ignore */ }
           setCustomShortcuts({});
           setNotice('Opciones restablecidas a valores de fábrica');
         }}

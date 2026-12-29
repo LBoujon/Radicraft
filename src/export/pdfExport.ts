@@ -365,7 +365,9 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
       ops.push(`${tx(rx(bw - arm, -bh))} ${ty(ry(bw - arm, -bh))} m ${tx(rx(bw, -bh))} ${ty(ry(bw, -bh))} l ${tx(rx(bw, bh))} ${ty(ry(bw, bh))} l ${tx(rx(bw - arm, bh))} ${ty(ry(bw - arm, bh))} l S`);
       if (note.kind === 'polymer') {
         const sub = note.subscript ?? 'n';
-        if (sub !== '') pushFormattedText(sub, rx(bw + 5, bh + 2), ry(bw + 5, bh + 2), (note.fontSize ?? 13) * scale, nHex, 'left');
+        const fs = note.fontSize ?? 13;
+        const subY = bh + Math.max(8, Math.round(fs * 0.72));
+        if (sub !== '') pushFormattedText(sub, rx(bw + 5, subY), ry(bw + 5, subY), fs * scale, nHex, 'left');
       } else if (note.text) {
         pushFormattedText(note.text, rx(bw + 5, -bh + 4), ry(bw + 5, -bh + 4), (note.fontSize ?? 13) * scale, nHex, 'left');
       }
