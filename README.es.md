@@ -27,9 +27,9 @@
 | :---: | :---: |
 | <img src="./assets/smart-import-light.png" alt="Importación inteligente con autocompletado de PubChem en modo claro" width="100%" /> | <img src="./assets/mizoroki-heck-cycle.jpg" alt="Ciclo catalítico de Mizoroki-Heck en Radicraft con arcos circulares, flechas de entrada/salida, flechas curvas electrónicas y cuadrícula hexagonal" width="100%" /> |
 
-| Simulador de RMN ¹H / ¹³C con recuadro ABX arrastrable | Estudio de exportación de figuras RMN (preset MestReNova) |
+| Simulador de RMN ¹H / ¹³C con recuadro ABX arrastrable | Vista previa de figura RMN lista para publicación |
 | :---: | :---: |
-| <img src="./assets/nmr-simulator-dark.png" alt="Espectro de RMN 1H a 600 MHz de 1-fenoxipropan-2-ol en modo oscuro con recuadro ABX 4.35–3.65 ppm arrastrable, estructura 2D interactiva y tabla de señales" width="100%" /> | <img src="./assets/nmr-figure-export-dark.png" alt="Estudio de exportación de figuras de RMN mostrando 1-fenoxipropan-2-ol con el preset MestReNova, recuadro de ampliación, integrales agrupadas y pie en formato ACS" width="100%" /> |
+| <img src="./assets/nmr-simulator-dark.png" alt="Espectro de RMN 1H a 600 MHz de 1-fenoxipropan-2-ol en modo oscuro con recuadro ABX 4.35–3.65 ppm arrastrable, estructura 2D interactiva y tabla de señales" width="100%" /> | <img src="./assets/nmr-figure-export-dark.png" alt="Vista previa de figura de RMN lista para publicación mostrando 1-fenoxipropan-2-ol con recuadro de ampliación, integrales agrupadas y pie en formato ACS" width="100%" /> |
 
 ---
 
