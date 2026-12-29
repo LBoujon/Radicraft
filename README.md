@@ -13,7 +13,7 @@
   <a href="./README.es.md">Leer en Español</a> · <a href="https://lboujon.github.io/Radicraft/">Open Web App</a>
 </p>
 
-**Radicraft** is a 2D chemical editor and computational chemistry workspace that runs 100% locally in your browser or as a native app on Linux and Windows. No accounts, no subscriptions, no cloud lock-in.
+**Radicraft** is a 2D chemical editor and computational chemistry workspace that runs 100% locally, in your browser or as a native app on Linux and Windows. No accounts, no subscriptions, no cloud lock-in.
 
 <p align="center">
   <img src="./assets/radicraft-demo-v3.gif" alt="Animated demo of building 2-amino-4-fluorophenol in Radicraft using keyboard shortcuts (A, 1, O, N, F) with a visible pointer and live formula, exact mass, MS adducts, SMILES, and elemental analysis" width="100%" />
@@ -31,9 +31,9 @@
 
 ## Why Radicraft?
 
-Most chemical editors have expensive licenses, crowded toolbars that look dated and no link to computational chemistry.
+Most chemical editors come with expensive licenses, crowded toolbars that look dated, and no link to computational chemistry.
 
-Radicraft is open source and lightweight, with a modern and intuitive interface. The screen stays uncluttered, and the tools you need for computational work are built in, so you can go from a 2D sketch to input files and publication figures in one place.
+Radicraft is open source and lightweight, with a modern, intuitive interface. The screen stays uncluttered, and the tools you need for computational work are built in, so you can go from a 2D sketch to input files and publication figures in one place.
 
 ---
 
@@ -41,33 +41,43 @@ Radicraft is open source and lightweight, with a modern and intuitive interface.
 
 ### Drawing figures for publication
 
-Radicraft includes presets for ACS, RSC and Wiley, so your structures can follow the journal's style from the start. You can add LaTeX (`\ce{}`) annotations and draw atomic or molecular orbitals.
+Radicraft ships with presets calibrated to official journal metrics: **ACS Document 1996**, **RSC**, **Wiley** and **Nature Portfolio**, plus **Slides**, **Dark**, **Compact** and **Classic Textbook**. Bond lengths, line and wedge widths, and font weights are set in exact physical `pt`. On top of your structures you can add LaTeX (`\ce{}`) annotations, charges and symbols, and atomic or molecular orbitals (including *p* and *sp*³ lone-pair orbitals).
 
-You don't have to draw everything from scratch. There are 182 built-in templates, from the 20 L-amino acids to ligands, fullerenes and macromolecules, and you can save your own scaffolds too.
+You don't have to draw everything from scratch. There are 182 built-in templates, from the 20 L-amino acids to organometallics and ligands, fullerenes and other nanocarbons, and macromolecules. You can save your own scaffolds too.
 
-When the figure is ready, preview it and export it to SVG, PDF, 600 DPI PNG, CDXML or SMILES.
+When the figure is ready, preview it and export it to SVG (in exact `pt` dimensions), vector PDF, 300/600 DPI PNG, CDXML or SMILES. PNG files carry `pHYs` DPI metadata, so Word, PowerPoint and LaTeX place them at the right journal scale.
 
 ### Importing and tracing
 
-Press `Ctrl+K` to find a compound by name, CAS number, SMILES or InChI. You can also drop MOL, SDF, PDB, CIF, XYZ or CDXML files into your workspace.
+Press `Ctrl+K` to find a compound by name, CAS number, SMILES or InChI, with PubChem autocomplete as you type. You can also drop MOL, SDF, PDB, CIF, XYZ or CDXML files into your workspace.
 
-Need to redraw a blurry scheme from an old paper, or a photo of a whiteboard? Use `Trace` to place the image underneath and draw over it. It won't appear in your export.
+Need to redraw a blurry scheme from an old paper, or a photo of a whiteboard? Use `Trace` to place the image underneath as a semi-transparent guide and draw over it. It won't appear in your export.
 
 ### Properties and stereochemistry
 
-As you draw, Radicraft updates the formula, exact mass, ESI-MS adducts, and *R*/*S* and *E*/*Z* labels locally. You can also look up the IUPAC name and InChIKey via PubChem (on demand, or by enabling automatic lookup in Settings).
+As you draw, Radicraft updates the formula, exact mass, ESI-MS adducts, and CIP labels (*R*/*S*, *E*/*Z*) locally. You can also look up the IUPAC name and InChIKey via PubChem, either on demand or by turning on automatic lookup in Settings.
 
-You can also mirror a molecule to get its enantiomer, or select two structures to see whether they are identical, isomers or stereoisomers of each other.
+Mirror a molecule to get its enantiomer, or select two structures to check whether they are identical, enantiomers, diastereomers or constitutional isomers.
+
+### ¹H & ¹³C NMR simulator (with DEPT-135 / DEPT-90)
+
+Simulate ¹H and ¹³C spectra straight from your drawing or from a selection. By default everything runs locally: no network requests, no waiting.
+
+Predictions come from documented sources, not a black box. The engine first looks for a match in curated HOSE-code and heterocycle tables, falls back on classic additive rules (Grant–Paul, Pretsch, Pascual–Meier–Simon), and then corrects for the solvent (CDCl₃, DMSO-*d*₆, D₂O, CD₃OD, acetone-*d*₆). It also handles diastereotopic `CH₂` groups (AB/ABX, with roofing), approximate NOE/$T_1$ attenuation in ¹³C, and **DEPT-135 / DEPT-90** editing. For a second opinion on a complex scaffold, switch to **Online (`nmrdb.org`)** with one click.
+
+The **NMR Figure Export Studio** turns the result into a publication figure: 6 presets (ACS B/W, MestReNova, TopSpin, Nature/RSC, Editorial, Slide Dark), stacked ¹³C + DEPT panels, zoom insets, and the 2D structure with atom assignments. You can overlay an experimental **JCAMP-DX (`.jdx`)** spectrum, then export to SVG, high-DPI PNG, PDF, TIFF, JCAMP-DX, ACS-formatted text, CSV or LaTeX `booktabs` tables.
+
+Curious about the equations, the data sources, or where the engine falls short? Read the [**NMR engine documentation**](./docs/NMR_ENGINE.md).
 
 ### From sketch to calculation
 
-Your 2D drawing can become a Gaussian 16 or ORCA 5/6 input file, with options ranging from DFT to coupled-cluster methods, including dispersion, solvation and TD-DFT. If you want to check the starting geometry, you can inspect the 3D conformers and Z-matrices.
+Your 2D drawing can become a Gaussian 16 (`.com`) or ORCA 5/6 (`.inp`) input file. Methods range from DFT to post-HF and coupled-cluster (`HF`, `MP2`/`SCS-MP2`, `B2PLYP`, `CCSD`/`CCSD(T)`/`DLPNO-CCSD(T)`), with dispersion, solvation, TD-DFT and fragment-based BSSE correction. To check the starting geometry, inspect the MMFF94 3D conformers and Z-matrices generated in the background.
 
 For analyzing quantum chemistry outputs (`.log`, `.out`) and volumetric `.cube` files, we recommend [**Eigenblick**](https://github.com/LBoujon/eigenblick).
 
 ### Photochemistry and energy profiles
 
-For explaining a mechanism or a photochemical process, you can create editable Jablonski diagrams and reaction energy profiles in `kcal/mol`, `kJ/mol` or `eV`.
+To explain a mechanism or a photochemical process, you can build editable Jablonski diagrams and reaction energy profiles in `kcal/mol`, `kJ/mol` or `eV`.
 
 ### Customization
 
@@ -75,7 +85,7 @@ Set up your own keyboard shortcuts, choose a light or dark theme and pick your a
 
 ### Privacy
 
-Radicraft collects no telemetry and makes no automatic network requests. PubChem lookups are optional, and only happen if you choose to use them. If you want to be sure nothing leaves your computer, turn on offline mode and work 100% offline.
+Radicraft collects no telemetry and makes no automatic network requests. PubChem lookups and online `nmrdb.org` NMR predictions only happen when you ask for them; the NMR simulator itself runs locally by default. If you want to be sure nothing leaves your computer, turn on airplane mode in Settings and work 100% offline.
 
 ---
 
@@ -85,7 +95,7 @@ Radicraft collects no telemetry and makes no automatic network requests. PubChem
 Open **[https://lboujon.github.io/Radicraft/](https://lboujon.github.io/Radicraft/)** in any modern browser. It works offline as a PWA and keeps your drawings locally.
 
 ### iOS & iPadOS (iPhone, iPad & Apple Pencil)
-Radicraft runs as a full-screen standalone app on iPhone and iPad with touch, Apple Pencil drawing, and two-finger pinch-to-zoom:
+Radicraft runs as a full-screen standalone app on iPhone and iPad, with touch input, Apple Pencil drawing, and two-finger pinch-to-zoom:
 1. Open **[https://lboujon.github.io/Radicraft/](https://lboujon.github.io/Radicraft/)** in **Safari**.
 2. Tap **Share** -> **Add to Home Screen**.
 3. Launch **Radicraft** directly from your Home Screen.
@@ -99,7 +109,7 @@ cd radicraft
 ./install-linux.sh
 ```
 
-This builds Radicraft, installs the `radicraft` terminal command, and adds a desktop launcher with icon to your applications menu.
+This builds Radicraft, installs the `radicraft` terminal command, and adds a desktop launcher with an icon to your applications menu.
 
 ### Windows (`.exe` installer or portable)
 **Option A — Prebuilt `.exe` (recommended):**
@@ -114,7 +124,7 @@ cd radicraft
 npm install
 npm run desktop:build:win
 ```
-The generated `.exe` files will appear inside the `release/` folder.
+The generated `.exe` files will appear in the `release/` folder.
 
 ---
 

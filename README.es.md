@@ -13,10 +13,10 @@
   <a href="./README.md">Read in English</a> · <a href="https://lboujon.github.io/Radicraft/">Abrir versión Web</a>
 </p>
 
-**Radicraft** es un editor químico 2D y espacio de trabajo de química computacional que funciona 100% en local —en tu navegador o como aplicación nativa en Linux y Windows. Sin cuentas, sin suscripciones y sin dependencia de la nube.
+**Radicraft** es un editor químico 2D y un espacio de trabajo de química computacional que funciona 100% en local, en tu navegador o como aplicación nativa en Linux y Windows. Sin cuentas, sin suscripciones y sin depender de la nube.
 
 <p align="center">
-  <img src="./assets/radicraft-demo-v3.gif" alt="Demostración animada construyendo 2-amino-4-fluorophenol en Radicraft con atajos de teclado (A, 1, O, N, F), puntero visible y fórmula, masa exacta, aductos MS, SMILES y análisis elemental en vivo" width="100%" />
+  <img src="./assets/radicraft-demo-v3.gif" alt="Demostración animada construyendo 2-amino-4-fluorofenol en Radicraft con atajos de teclado (A, 1, O, N, F), puntero visible y fórmula, masa exacta, aductos MS, SMILES y análisis elemental en vivo" width="100%" />
 </p>
 
 | Glicosilación de Koenigs-Knorr en modo oscuro | Constructor de inputs Gaussian 16 / ORCA |
@@ -31,44 +31,71 @@
 
 ## ¿Por qué Radicraft?
 
-La mayoría de los editores químicos tienen licencias caras, barras de herramientas recargadas de aspecto anticuado y ninguna conexión con la química computacional.
+La mayoría de los editores químicos tienen licencias caras, barras de herramientas recargadas y de aspecto anticuado, y ninguna conexión con la química computacional.
 
-Radicraft es open source y ligero, con una interfaz moderna e intuitiva. La pantalla se mantiene despejada y las herramientas que necesitas para trabajo computacional vienen integradas, así que puedes pasar de un boceto 2D a archivos de entrada y figuras de publicación en un solo lugar.
+Radicraft es open source y ligero, con una interfaz moderna e intuitiva. La pantalla se mantiene despejada y las herramientas para el trabajo computacional vienen integradas, así que puedes pasar de un boceto 2D a archivos de entrada y figuras de publicación sin salir de la aplicación.
 
 ---
 
 ## Qué puedes hacer con él
 
-### Dibujo 2D listo para publicación
-Dibuja estructuras usando los estilos ACS, RSC y Wiley incluidos. Puedes añadir anotaciones LaTeX (`\ce{}`), orbitales atómicos o moleculares y elegir entre 182 plantillas integradas —incluidos los 20 L-aminoácidos, organometálicos y ligandos, fullerenos/nanocarbono y macromoléculas— o ampliar la biblioteca con tus propios esqueletos. Exporta a SVG, PDF, PNG a 600 DPI, CDXML o SMILES, con vista previa interactiva de exportación.
+### Figuras listas para publicar
 
-### Importación inteligente y calco de fondo
-Pulsa `Ctrl+K` para importar compuestos por nombre, número CAS, SMILES o InChI, con autocompletado de PubChem. También puedes soltar archivos `.mol`, `.sdf`, `.pdb`, `.cif`, `.xyz` y `.cdxml` en tu espacio de trabajo. Para redibujar un esquema borroso de un artículo antiguo o una foto de pizarra, usa `Calcar` para colocar la imagen debajo como guía semitransparente. La imagen de referencia se omite al exportar.
+Radicraft trae estilos calibrados con las métricas oficiales de las revistas: **ACS Document 1996**, **RSC**, **Wiley** y **Nature Portfolio**, además de **Presentación**, **Oscuro**, **Compacto** y **Libro de texto**. Las longitudes de enlace, los grosores de línea y de cuña y el peso de la tipografía se fijan en `pt` físicos exactos. Sobre tus estructuras puedes añadir anotaciones LaTeX (`\ce{}`), cargas y símbolos, y orbitales atómicos o moleculares (incluidos orbitales *p* y *sp*³ con pares solitarios).
 
-### Propiedades en vivo y estereoquímica
-La fórmula, masa exacta, aductos ESI-MS y etiquetas CIP (*R*/*S*, *E*/*Z*) se actualizan en local mientras dibujas. También puedes consultar el nombre IUPAC y el InChIKey en PubChem bajo demanda o activando la búsqueda automática en Ajustes. Puedes reflejar una molécula respecto a un plano para obtener su enantiómero, o seleccionar dos estructuras para comprobar si son idénticas, enantiómeros, diastereómeros o isómeros constitucionales.
+No hace falta dibujarlo todo desde cero. Hay 182 plantillas integradas, desde los 20 L-aminoácidos hasta organometálicos y ligandos, fullerenos y otros nanocarbonos, o macromoléculas. También puedes guardar tus propios esqueletos.
 
-### Del boceto 2D a Gaussian y ORCA
-Genera inputs de Gaussian 16 (`.com`) y ORCA 5/6 (`.inp`) desde tu dibujo 2D, con soporte para DFT, métodos post-HF y *coupled-cluster* (`HF`, `MP2`/`SCS-MP2`, `B2PLYP`, `CCSD`/`CCSD(T)`/`DLPNO-CCSD(T)`), dispersión, solvatación, TD-DFT y corrección BSSE por fragmento. También puedes inspeccionar los confórmeros 3D MMFF94 y matrices Z generados en segundo plano. Para analizar resultados cuánticos (`.log`, `.out`) y archivos volumétricos `.cube`, recomendamos [**Eigenblick**](https://github.com/LBoujon/eigenblick).
+Cuando la figura esté lista, revísala en la vista previa y expórtala a SVG (con dimensiones exactas en `pt`), PDF vectorial, PNG a 300/600 DPI, CDXML o SMILES. Los PNG incluyen metadatos `pHYs` de resolución, de modo que Word, PowerPoint y LaTeX los colocan a la escala correcta de la revista.
+
+### Importación y calco
+
+Pulsa `Ctrl+K` para buscar un compuesto por nombre, número CAS, SMILES o InChI, con autocompletado de PubChem mientras escribes. También puedes arrastrar archivos MOL, SDF, PDB, CIF, XYZ o CDXML a tu espacio de trabajo.
+
+¿Tienes que redibujar un esquema borroso de un artículo antiguo o la foto de una pizarra? Usa `Calcar` para poner la imagen debajo como guía semitransparente y dibuja encima. No aparecerá al exportar.
+
+### Propiedades y estereoquímica
+
+Mientras dibujas, Radicraft actualiza en local la fórmula, la masa exacta, los aductos ESI-MS y las etiquetas CIP (*R*/*S*, *E*/*Z*). Si lo necesitas, puedes consultar el nombre IUPAC y el InChIKey en PubChem, bajo demanda o activando la búsqueda automática en Ajustes.
+
+Refleja una molécula para obtener su enantiómero, o selecciona dos estructuras para saber si son idénticas, enantiómeros, diastereómeros o isómeros constitucionales.
+
+### Simulador de RMN de ¹H y ¹³C (con DEPT-135 / DEPT-90)
+
+Simula espectros de ¹H y ¹³C directamente a partir de tu dibujo o de una selección. Por defecto todo se calcula en local: sin peticiones de red y sin esperas.
+
+Las predicciones salen de fuentes documentadas, no de una caja negra. El motor busca primero una coincidencia en tablas curadas de códigos HOSE y de heterociclos, recurre después a las reglas aditivas clásicas (Grant–Paul, Pretsch, Pascual–Meier–Simon) y, por último, corrige según el disolvente (CDCl₃, DMSO-*d*₆, D₂O, CD₃OD, acetona-*d*₆). También tiene en cuenta los `CH₂` diastereotópicos (AB/ABX, con efecto *roofing*), la atenuación aproximada NOE/$T_1$ en ¹³C y la edición **DEPT-135 / DEPT-90**. Si quieres una segunda opinión sobre una molécula compleja, cambia a **Online (`nmrdb.org`)** con un clic.
+
+El **estudio de exportación de figuras de RMN** convierte el resultado en una figura para publicar: 6 estilos (ACS B/N, MestReNova, TopSpin, Nature/RSC, Editorial y Diapositiva oscura), paneles apilados de ¹³C + DEPT, ampliaciones (*insets*) y la estructura 2D con las asignaciones. Puedes superponer un espectro experimental en **JCAMP-DX (`.jdx`)** y exportar a SVG, PNG de alta resolución, PDF, TIFF, JCAMP-DX, texto con formato ACS, CSV o tablas LaTeX (`booktabs`).
+
+¿Quieres ver las ecuaciones, las fuentes de datos o los límites del motor? Consulta la [**documentación del motor de RMN**](./docs/NMR_ENGINE.md) *(en inglés)*.
+
+### Del boceto al cálculo
+
+Tu dibujo 2D puede convertirse en un input de Gaussian 16 (`.com`) u ORCA 5/6 (`.inp`). Los métodos van desde DFT hasta post-HF y *coupled-cluster* (`HF`, `MP2`/`SCS-MP2`, `B2PLYP`, `CCSD`/`CCSD(T)`/`DLPNO-CCSD(T)`), con dispersión, solvatación, TD-DFT y corrección BSSE por fragmentos. Para revisar la geometría de partida, puedes inspeccionar los confórmeros 3D MMFF94 y las matrices Z que se generan en segundo plano.
+
+Para analizar resultados cuánticos (`.log`, `.out`) y archivos volumétricos `.cube`, te recomendamos [**Eigenblick**](https://github.com/LBoujon/eigenblick).
 
 ### Fotoquímica y perfiles de energía
-Radicraft incluye diagramas de Jablonski editables y un generador de coordenada de reacción compatible con `kcal/mol`, `kJ/mol` y `eV`.
+
+Para explicar un mecanismo o un proceso fotoquímico, puedes crear diagramas de Jablonski editables y perfiles de energía de reacción en `kcal/mol`, `kJ/mol` o `eV`.
 
 ### Personalización
-Puedes personalizar los atajos de teclado, elegir entre temas claros y oscuros con tu propio color de acento, y contraer la barra izquierda (`Q` o `Ctrl+B`) y la derecha (`E`) para ganar espacio en el lienzo. La interfaz está disponible en español e inglés.
+
+Configura tus propios atajos de teclado, elige tema claro u oscuro y escoge tu color de acento. Si necesitas más espacio para dibujar, `Q` (o `Ctrl+B`) contrae la barra izquierda y `E` muestra u oculta el panel de propiedades de la derecha. La interfaz está disponible en español e inglés.
 
 ### Privacidad
-Radicraft no recopila telemetría ni realiza peticiones automáticas de red. Las búsquedas por nombre o nombre IUPAC en PubChem son opcionales. Si quieres asegurarte de que nada salga de tu equipo, activa el modo avión y trabaja 100% sin conexión.
+
+Radicraft no recopila telemetría ni hace peticiones de red automáticas. Las búsquedas en PubChem y las predicciones de RMN online con `nmrdb.org` solo se realizan cuando tú las pides; el simulador de RMN funciona en local por defecto. Si quieres asegurarte de que nada sale de tu equipo, activa el modo avión en Ajustes y trabaja 100% sin conexión.
 
 ---
 
 ## Instalación
 
 ### Web (sin instalar nada)
-Abre **[https://lboujon.github.io/Radicraft/](https://lboujon.github.io/Radicraft/)** en cualquier navegador moderno. Funciona offline como PWA y guarda tus dibujos en local.
+Abre **[https://lboujon.github.io/Radicraft/](https://lboujon.github.io/Radicraft/)** en cualquier navegador moderno. Funciona sin conexión como PWA y guarda tus dibujos en local.
 
 ### iOS y iPadOS (iPhone, iPad y Apple Pencil)
-Radicraft funciona a pantalla completa como aplicación independiente en iPhone y iPad, con soporte táctil, Apple Pencil y pellizco con dos dedos para hacer zoom:
+Radicraft funciona a pantalla completa como aplicación independiente en iPhone y iPad, con soporte táctil, dibujo con Apple Pencil y zoom con dos dedos:
 1. Abre **[https://lboujon.github.io/Radicraft/](https://lboujon.github.io/Radicraft/)** en **Safari**.
 2. Pulsa **Compartir** -> **Añadir a pantalla de inicio**.
 3. Abre **Radicraft** directamente desde tu pantalla de inicio.
@@ -82,12 +109,12 @@ cd radicraft
 ./install-linux.sh
 ```
 
-Compila Radicraft, añade el comando `radicraft` a tu terminal y crea el lanzador con icono en tu menú de aplicaciones.
+El script compila Radicraft, instala el comando `radicraft` en tu terminal y añade un lanzador con icono a tu menú de aplicaciones.
 
 ### Windows (instalador `.exe` o versión portable)
-**Opción A — Descargar el `.exe` compilado (recomendado):**
+**Opción A — `.exe` precompilado (recomendado):**
 1. Entra en [**Releases**](https://github.com/LBoujon/radicraft/releases).
-2. Descarga **`Radicraft Setup x.x.x.exe`** (instalador clásico con accesos directos en Escritorio y Menú Inicio) o el **`.exe` portable**.
+2. Descarga **`Radicraft Setup x.x.x.exe`** (instalador clásico con accesos directos en el Escritorio y el menú Inicio) o el **`.exe` portable**.
 3. Ejecuta el instalador y abre **Radicraft**.
 
 **Opción B — Compilar desde el código fuente (PowerShell):**
@@ -97,14 +124,14 @@ cd radicraft
 npm install
 npm run desktop:build:win
 ```
-Los ejecutables `.exe` aparecerán automáticamente dentro de la carpeta `release/`.
+Los ejecutables `.exe` aparecerán en la carpeta `release/`.
 
 ---
 
 ## Cómo citar Radicraft
 
-Si utilizas Radicraft en un artículo, tesis o material docente, puedes citarlo mediante el archivo [`CITATION.cff`](./CITATION.cff) de este repositorio (con el botón *"Cite this repository"* de GitHub).
+Si usas Radicraft en un artículo, una tesis o material docente, puedes citarlo con el archivo [`CITATION.cff`](./CITATION.cff) de este repositorio (botón *"Cite this repository"* de GitHub).
 
 ## Licencia
 
-Distribuido bajo licencia **MIT** — consulta [`LICENSE`](./LICENSE) para más detalles.
+Distribuido bajo licencia **MIT**. Consulta [`LICENSE`](./LICENSE) para más detalles.
