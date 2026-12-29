@@ -27,6 +27,10 @@
 | :---: | :---: |
 | <img src="./assets/smart-import-light.png" alt="Smart import modal with live PubChem autocomplete in light mode" width="100%" /> | <img src="./assets/mizoroki-heck-cycle.jpg" alt="Mizoroki-Heck catalytic cycle in Radicraft with circular arc arrows, entry/exit arrows, curved electron-pushing arrows, and hexagonal grid" width="100%" /> |
 
+| ¹H / ¹³C NMR simulator with draggable ABX inset | NMR publication figure studio (MestReNova preset) |
+| :---: | :---: |
+| <img src="./assets/nmr-simulator-dark.png" alt="1-Phenoxypropan-2-ol 600 MHz 1H NMR spectrum in Radicraft dark mode with draggable 4.35–3.65 ppm ABX inset, interactive 2D structure, and signals table" width="100%" /> | <img src="./assets/nmr-figure-export-dark.png" alt="NMR publication figure export studio in Radicraft showing 1-phenoxypropan-2-ol 1H NMR in the MestReNova preset with expansion inset, grouped integrals, and ACS footer" width="100%" /> |
+
 ---
 
 ## Why Radicraft?
@@ -63,7 +67,7 @@ Mirror a molecule to get its enantiomer, or select two structures to check wheth
 
 Simulate ¹H and ¹³C spectra straight from your drawing or from a selection. By default everything runs locally: no network requests, no waiting.
 
-Predictions come from documented sources, not a black box. The engine first looks for a match in curated HOSE-code and heterocycle tables, falls back on classic additive rules (Grant–Paul, Pretsch, Pascual–Meier–Simon), and then corrects for the solvent (CDCl₃, DMSO-*d*₆, D₂O, CD₃OD, acetone-*d*₆). It also handles diastereotopic `CH₂` groups (AB/ABX, with roofing), approximate NOE/$T_1$ attenuation in ¹³C, and **DEPT-135 / DEPT-90** editing. For a second opinion on a complex scaffold, switch to **Online (`nmrdb.org`)** with one click.
+Predictions come from documented sources, not a black box. The engine first looks for a match in curated HOSE-code and heterocycle tables, falls back on classic additive rules (Grant–Paul, Pretsch, Pascual–Meier–Simon), and then corrects for the solvent (CDCl₃, DMSO-*d*₆, D₂O, CD₃OD, acetone-*d*₆). It also handles diastereotopic `CH₂` groups (AB/ABX, with roofing), approximate NOE/*T*₁ attenuation in ¹³C, and **DEPT-135 / DEPT-90** editing. For a second opinion on a complex scaffold, switch to **Online (`nmrdb.org`)** with one click.
 
 The **NMR Figure Export Studio** turns the result into a publication figure: 6 presets (ACS B/W, MestReNova, TopSpin, Nature/RSC, Editorial, Slide Dark), stacked ¹³C + DEPT panels, zoom insets, and the 2D structure with atom assignments. You can overlay an experimental **JCAMP-DX (`.jdx`)** spectrum, then export to SVG, high-DPI PNG, PDF, TIFF, JCAMP-DX, ACS-formatted text, CSV or LaTeX `booktabs` tables.
 

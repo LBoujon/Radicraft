@@ -154,6 +154,8 @@ export function NmrModal({
   // Zoom window (null => full default range) + optional pinned publication inset
   const [zoomRange, setZoomRange] = useState<{ min: number; max: number } | null>(null);
   const [insetRange, setInsetRange] = useState<{ min: number; max: number } | null>(null);
+  const [insetPos, setInsetPos] = useState<{ x: number; y: number } | null>(null);
+  const [insetDrag, setInsetDrag] = useState<{ offsetX: number; offsetY: number } | null>(null);
   const [monoStyle, setMonoStyle] = useState<boolean>(false);
   const [showExportPreview, setShowExportPreview] = useState<boolean>(false);
   const [dragSel, setDragSel] = useState<{ startX: number; currentX: number } | null>(null);
@@ -179,6 +181,7 @@ export function NmrModal({
     setC13DeptMode('off');
     setZoomRange(null);
     setInsetRange(null);
+    setInsetPos(null);
     setHoveredSignalId(null);
     setHoveredAtomIdx(null);
   };
@@ -437,10 +440,14 @@ export function NmrModal({
     const pts = spectrum.points.filter((p) => p.x >= iMin && p.x <= iMax);
     if (pts.length < 2) return null;
     const localMax = Math.max(0.02, ...pts.map((p) => Math.abs(p.y)));
-    const bx = PAD_L + 14;
-    const by = PAD_T + 6;
     const bw = 248;
     const bh = 98;
+    const minBx = PAD_L + 4;
+    const maxBx = SVG_W - PAD_R - bw - 4;
+    const minBy = PAD_T + 4;
+    const maxBy = PAD_T + PLOT_H - bh - 4;
+    const bx = Math.max(minBx, Math.min(maxBx, insetPos?.x ?? PAD_L + 14));
+    const by = Math.max(minBy, Math.min(maxBy, insetPos?.y ?? PAD_T + 6));
     const innerL = bx + 10;
     const innerR = bx + bw - 10;
     const innerT = by + 16;
@@ -463,9 +470,21 @@ export function NmrModal({
       srcX2: Math.max(PAD_L, Math.min(SVG_W - PAD_R, xOfPpm(iMin))),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [insetRange, zoomRange, spectrum.points, nucleus, isDept135, viewMin, viewMax, viewSpan]);
+  }, [insetRange, insetPos, zoomRange, spectrum.points, nucleus, isDept135, viewMin, viewMax, viewSpan]);
 
   // Pointer & wheel zoom handlers
+  const svgClientToLocal = (clientX: number, clientY: number): { x: number; y: number } => {
+    const el = svgRef.current;
+    if (!el) return { x: PAD_L, y: PAD_T };
+    const rect = el.getBoundingClientRect();
+    const scaleX = SVG_W / Math.max(1, rect.width);
+    const scaleY = SVG_H / Math.max(1, rect.height);
+    return {
+      x: (clientX - rect.left) * scaleX,
+      y: (clientY - rect.top) * scaleY,
+    };
+  };
+
   const svgClientToLocalX = (clientX: number): number => {
     const el = svgRef.current;
     if (!el) return PAD_L;
@@ -507,7 +526,27 @@ export function NmrModal({
     setDragSel({ startX: x, currentX: x });
   };
 
+  const handleInsetPointerDown = (e: ReactPointerEvent<SVGGElement>) => {
+    if (e.button !== 0 || !insetBox) return;
+    e.stopPropagation();
+    const pt = svgClientToLocal(e.clientX, e.clientY);
+    svgRef.current?.setPointerCapture(e.pointerId);
+    setInsetDrag({ offsetX: pt.x - insetBox.bx, offsetY: pt.y - insetBox.by });
+  };
+
   const handlePointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
+    if (insetDrag && insetBox) {
+      const pt = svgClientToLocal(e.clientX, e.clientY);
+      const minBx = PAD_L + 4;
+      const maxBx = SVG_W - PAD_R - insetBox.bw - 4;
+      const minBy = PAD_T + 4;
+      const maxBy = PAD_T + PLOT_H - insetBox.bh - 4;
+      setInsetPos({
+        x: Math.max(minBx, Math.min(maxBx, pt.x - insetDrag.offsetX)),
+        y: Math.max(minBy, Math.min(maxBy, pt.y - insetDrag.offsetY)),
+      });
+      return;
+    }
     const x = svgClientToLocalX(e.clientX);
     if (dragSel) {
       setDragSel({ ...dragSel, currentX: x });
@@ -529,6 +568,10 @@ export function NmrModal({
   };
 
   const handlePointerUp = () => {
+    if (insetDrag) {
+      setInsetDrag(null);
+      return;
+    }
     if (!dragSel) return;
     const x0 = Math.min(dragSel.startX, dragSel.currentX);
     const x1 = Math.max(dragSel.startX, dragSel.currentX);
@@ -640,14 +683,14 @@ export function NmrModal({
               className={nucleus === '1H' ? 'active' : ''}
               onClick={() => handleNucleusChange('1H')}
             >
-              ¹H RMN
+              {bi(lang, '¹H RMN', '¹H NMR')}
             </button>
             <button
               type="button"
               className={nucleus === '13C' ? 'active' : ''}
               onClick={() => handleNucleusChange('13C')}
             >
-              ¹³C RMN
+              {bi(lang, '¹³C RMN', '¹³C NMR')}
             </button>
           </div>
 
@@ -914,7 +957,7 @@ export function NmrModal({
                 </>
               )}
               {insetRange && !zoomRange && (
-                <button type="button" className="nmr-reset-btn" onClick={() => setInsetRange(null)}>
+                <button type="button" className="nmr-reset-btn" onClick={() => { setInsetRange(null); setInsetPos(null); }}>
                   {bi(lang, 'Quitar recuadro', 'Clear inset')}
                 </button>
               )}
@@ -1023,45 +1066,52 @@ export function NmrModal({
               );
             })}
 
-            {/* Pinned publication inset box (floating zoomed multiplet preview) */}
+            {/* Pinned publication inset box (floating draggable zoomed multiplet preview) */}
             {insetBox && (
-              <g className="nmr-inset-group" pointerEvents="none">
+              <>
                 <rect
                   className="nmr-inset-source"
+                  pointerEvents="none"
                   x={insetBox.srcX1}
                   y={PAD_T + PLOT_H - 18}
                   width={Math.max(4, insetBox.srcX2 - insetBox.srcX1)}
                   height={18}
                 />
-                <rect
-                  className="nmr-inset-box"
-                  x={insetBox.bx}
-                  y={insetBox.by}
-                  width={insetBox.bw}
-                  height={insetBox.bh}
-                  rx={5}
-                />
-                <text className="nmr-inset-title" x={insetBox.bx + 8} y={insetBox.by + 11.5}>
-                  {`${bi(lang, 'Recuadro', 'Inset')} · ${insetBox.label}`}
-                </text>
-                <line
-                  className="nmr-baseline"
-                  x1={insetBox.innerL}
-                  y1={insetBox.baseY}
-                  x2={insetBox.innerR}
-                  y2={insetBox.baseY}
-                  opacity={isDept135 ? 0.55 : 1}
-                />
-                <path className="nmr-curve nmr-inset-curve" d={insetBox.path} fill="none" />
-                {insetBox.ticks.map((t) => (
-                  <g key={`it-${t.val}`}>
-                    <line className="nmr-tick" x1={t.x} y1={insetBox.innerB} x2={t.x} y2={insetBox.innerB + 3.5} />
-                    <text className="nmr-inset-tick-label" x={t.x} y={insetBox.innerB + 12} textAnchor="middle">
-                      {t.text}
-                    </text>
-                  </g>
-                ))}
-              </g>
+                <g
+                  className={`nmr-inset-group ${insetDrag ? 'dragging' : ''}`}
+                  onPointerDown={handleInsetPointerDown}
+                >
+                  <title>{bi(lang, 'Arrastra para mover el recuadro', 'Drag to move inset box')}</title>
+                  <rect
+                    className="nmr-inset-box"
+                    x={insetBox.bx}
+                    y={insetBox.by}
+                    width={insetBox.bw}
+                    height={insetBox.bh}
+                    rx={5}
+                  />
+                  <text className="nmr-inset-title" x={insetBox.bx + 8} y={insetBox.by + 11.5}>
+                    {`${bi(lang, 'Recuadro', 'Inset')} · ${insetBox.label}`}
+                  </text>
+                  <line
+                    className="nmr-baseline"
+                    x1={insetBox.innerL}
+                    y1={insetBox.baseY}
+                    x2={insetBox.innerR}
+                    y2={insetBox.baseY}
+                    opacity={isDept135 ? 0.55 : 1}
+                  />
+                  <path className="nmr-curve nmr-inset-curve" d={insetBox.path} fill="none" />
+                  {insetBox.ticks.map((t) => (
+                    <g key={`it-${t.val}`}>
+                      <line className="nmr-tick" x1={t.x} y1={insetBox.innerB} x2={t.x} y2={insetBox.innerB + 3.5} />
+                      <text className="nmr-inset-tick-label" x={t.x} y={insetBox.innerB + 12} textAnchor="middle">
+                        {t.text}
+                      </text>
+                    </g>
+                  ))}
+                </g>
+              </>
             )}
 
             {/* 1H integral count markers under baseline (anti-colliding) */}

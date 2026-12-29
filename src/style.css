@@ -1778,6 +1778,15 @@
   fill: #404040;
 }
 
+.nmr-inset-group {
+  cursor: grab;
+  user-select: none;
+}
+
+.nmr-inset-group.dragging {
+  cursor: grabbing;
+}
+
 .nmr-inset-box {
   fill: var(--paper);
   stroke: var(--ink);

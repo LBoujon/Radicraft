@@ -27,6 +27,10 @@
 | :---: | :---: |
 | <img src="./assets/smart-import-light.png" alt="Importación inteligente con autocompletado de PubChem en modo claro" width="100%" /> | <img src="./assets/mizoroki-heck-cycle.jpg" alt="Ciclo catalítico de Mizoroki-Heck en Radicraft con arcos circulares, flechas de entrada/salida, flechas curvas electrónicas y cuadrícula hexagonal" width="100%" /> |
 
+| Simulador de RMN ¹H / ¹³C con recuadro ABX arrastrable | Estudio de exportación de figuras RMN (preset MestReNova) |
+| :---: | :---: |
+| <img src="./assets/nmr-simulator-dark.png" alt="Espectro de RMN 1H a 600 MHz de 1-fenoxipropan-2-ol en modo oscuro con recuadro ABX 4.35–3.65 ppm arrastrable, estructura 2D interactiva y tabla de señales" width="100%" /> | <img src="./assets/nmr-figure-export-dark.png" alt="Estudio de exportación de figuras de RMN mostrando 1-fenoxipropan-2-ol con el preset MestReNova, recuadro de ampliación, integrales agrupadas y pie en formato ACS" width="100%" /> |
+
 ---
 
 ## ¿Por qué Radicraft?
@@ -63,7 +67,7 @@ Refleja una molécula para obtener su enantiómero, o selecciona dos estructuras
 
 Simula espectros de ¹H y ¹³C directamente a partir de tu dibujo o de una selección. Por defecto todo se calcula en local: sin peticiones de red y sin esperas.
 
-Las predicciones salen de fuentes documentadas, no de una caja negra. El motor busca primero una coincidencia en tablas curadas de códigos HOSE y de heterociclos, recurre después a las reglas aditivas clásicas (Grant–Paul, Pretsch, Pascual–Meier–Simon) y, por último, corrige según el disolvente (CDCl₃, DMSO-*d*₆, D₂O, CD₃OD, acetona-*d*₆). También tiene en cuenta los `CH₂` diastereotópicos (AB/ABX, con efecto *roofing*), la atenuación aproximada NOE/$T_1$ en ¹³C y la edición **DEPT-135 / DEPT-90**. Si quieres una segunda opinión sobre una molécula compleja, cambia a **Online (`nmrdb.org`)** con un clic.
+Las predicciones salen de fuentes documentadas, no de una caja negra. El motor busca primero una coincidencia en tablas curadas de códigos HOSE y de heterociclos, recurre después a las reglas aditivas clásicas (Grant–Paul, Pretsch, Pascual–Meier–Simon) y, por último, corrige según el disolvente (CDCl₃, DMSO-*d*₆, D₂O, CD₃OD, acetona-*d*₆). También tiene en cuenta los `CH₂` diastereotópicos (AB/ABX, con efecto *roofing*), la atenuación aproximada NOE/*T*₁ en ¹³C y la edición **DEPT-135 / DEPT-90**. Si quieres una segunda opinión sobre una molécula compleja, cambia a **Online (`nmrdb.org`)** con un clic.
 
 El **estudio de exportación de figuras de RMN** convierte el resultado en una figura para publicar: 6 estilos (ACS B/N, MestReNova, TopSpin, Nature/RSC, Editorial y Diapositiva oscura), paneles apilados de ¹³C + DEPT, ampliaciones (*insets*) y la estructura 2D con las asignaciones. Puedes superponer un espectro experimental en **JCAMP-DX (`.jdx`)** y exportar a SVG, PNG de alta resolución, PDF, TIFF, JCAMP-DX, texto con formato ACS, CSV o tablas LaTeX (`booktabs`).
 

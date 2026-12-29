@@ -18,7 +18,7 @@ This document describes how Radicraft's built-in ¹H and ¹³C NMR simulator wor
 | 4 | Additive rules | ¹H and ¹³C increment schemes for everything else | [§3.3–3.4](#3-chemical-shift-delta-prediction) |
 | 5 | Solvent correction | Offsets from CDCl₃ to the selected deuterated solvent | [§3.5](#35-deuterated-solvent-offsets--residual-peaks) |
 | 6 | Couplings | First-order *J* trees, diastereotopic `CH₂` (AB/ABX), optional AB roofing | [§4](#4-spinspin-coupling-j--multiplicity) |
-| 7 | Lineshape | Area-normalized Lorentzians, analytical integrals, ¹³C NOE/$T_1$ scaling, DEPT editing | [§5](#5-spectral-lineshape-realism--dept-editing) |
+| 7 | Lineshape | Area-normalized Lorentzians, analytical integrals, ¹³C NOE/*T*₁ scaling, DEPT editing | [§5](#5-spectral-lineshape-realism--dept-editing) |
 
 **When to cross-check.** The local engine is an empirical estimator, not a quantum-chemical method. Use **Online (`nmrdb.org`)** for complex or densely functionalized scaffolds, and **GIAO DFT** (Gaussian 16 / ORCA 5/6) for stereochemical assignments, rigid ring systems, strongly coupled spin systems, or unusual heterocycles. See [§7](#7-known-limitations--when-to-cross-check) for the full list of what the engine does *not* model.
 
@@ -148,9 +148,9 @@ Integrals are not obtained by numerically summing a discretized curve. Radicraft
 
 $$F(\delta) = \frac{1}{N_{\text{total}}} \sum_k w_k \left[\frac{1}{2} - \frac{1}{\pi}\arctan\!\left(\frac{\delta - p_k}{\gamma_k}\right)\right]$$
 
-### 5.5 ¹³C{¹H} NOE / $T_1$ Peak Attenuation & DEPT-135 / DEPT-90
+### 5.5 ¹³C{¹H} NOE / *T*₁ Peak Attenuation & DEPT-135 / DEPT-90
 
-- **NOE / $T_1$ visual scaling (on by default in ¹³C{¹H}).** In routine proton-decoupled ¹³C spectra, quaternary carbons appear noticeably shorter: they receive no NOE from attached protons and relax more slowly (longer $T_1$). Radicraft mimics this with approximate visual height factors (`computeC13IntensityFactor`):
+- **NOE / *T*₁ visual scaling (on by default in ¹³C{¹H}).** In routine proton-decoupled ¹³C spectra, quaternary carbons appear noticeably shorter: they receive no NOE from attached protons and relax more slowly (longer *T*₁). Radicraft mimics this with approximate visual height factors (`computeC13IntensityFactor`):
   - Quaternary `C=O` / `C≡N`: `0.24`
   - Other quaternary `C`: `0.32`
   - `CH`: `0.90`
@@ -202,7 +202,7 @@ The engine's behavior is locked in by an automated regression suite, [`tests/nmr
 - Curated HOSE code generation and reference matching.
 - Classic organic benchmarks (ethanol, ethyl acetate, toluene, *p*-xylene, cyclohexane, *n*-butane, butan-2-one, DMF, 1-phenoxypropan-2-ol, polarized alkenes, terminal/internal alkynes, aldehydes, heterocycles, fused aromatics).
 - Diastereotopic `CH₂` AB/ABX splitting and first-order mode toggling.
-- Deuterated solvent offsets, Lorentzian peak-height preservation across 220 ppm, analytical integrals, AB roofing area conservation, NOE/$T_1$ attenuation, and DEPT-135/90 phase editing.
+- Deuterated solvent offsets, Lorentzian peak-height preservation across 220 ppm, analytical integrals, AB roofing area conservation, NOE/*T*₁ attenuation, and DEPT-135/90 phase editing.
 - Publication SVG layout, collision avoidance, PDF/TIFF/JCAMP-DX encoding & `.jdx` parsing, ACS formatting, CSV, and LaTeX `booktabs` exports.
 
 ---
