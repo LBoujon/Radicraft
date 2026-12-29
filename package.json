@@ -1,12 +1,13 @@
 {
   "name": "radicraft",
   "private": true,
-  "version": "1.3.3",
+  "version": "1.3.4",
   "description": "Radicraft — Libre como un radical. Editor químico open-source 2D/3D para publicaciones, pósters y química computacional.",
   "homepage": "https://github.com/LBoujon/Radicraft",
   "author": "Lucas Boujon <lboujon@users.noreply.github.com>",
   "type": "module",
   "main": "electron/main.cjs",
+  "desktopName": "radicraft.desktop",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
@@ -32,7 +33,6 @@
     "linux": {
       "icon": "build/icon.png",
       "category": "Science",
-      "desktopName": "radicraft.desktop",
       "syncDesktopName": true,
       "maintainer": "Lucas Boujon <lboujon@users.noreply.github.com>",
       "target": [
