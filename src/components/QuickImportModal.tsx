@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import * as OCL from 'openchemlib';
 import { detectImportKind, type ImportKind } from '../parsers/importDetect';
+import { parsePeptideSequence } from '../chemistry/peptideBuilder';
 import { type AppLang, bi } from '../i18n';
 
 type Props = {
@@ -59,9 +60,12 @@ type OclMolLike = {
 
 function buildLocalMolPreview(raw: string, kind: ImportKind | null): MolPreviewInfo | null {
   const trimmed = raw.trim();
-  if (!trimmed || (kind !== 'smiles' && kind !== 'mol')) return null;
+  const pep = parsePeptideSequence(trimmed);
+  if (!trimmed || (!pep && kind !== 'smiles' && kind !== 'mol')) return null;
+  const effText = pep ? pep.smiles : trimmed;
+  const effKind: ImportKind = pep ? 'smiles' : kind!;
   try {
-    const mol = (kind === 'mol' ? OCL.Molecule.fromMolfile(trimmed) : OCL.Molecule.fromSmiles(trimmed)) as unknown as OclMolLike;
+    const mol = (effKind === 'mol' ? OCL.Molecule.fromMolfile(effText) : OCL.Molecule.fromSmiles(effText)) as unknown as OclMolLike;
     const atomCount = mol.getAllAtoms();
     if (!atomCount || atomCount > 220) return null;
     mol.inventCoordinates();
@@ -110,6 +114,7 @@ export function QuickImportModal({ lang = 'es', offlineMode = false, hasExisting
   const [stagedFile, setStagedFile] = useState<{ file: File; preview: MolPreviewInfo | null } | null>(null);
 
   const detected: ImportKind | null = query.trim() ? detectImportKind(query) : null;
+  const detectedPeptide = useMemo(() => (query.trim() ? parsePeptideSequence(query) : null), [query]);
   const textPreview = useMemo(() => buildLocalMolPreview(query, detected), [query, detected]);
   const activePreview = stagedFile ? stagedFile.preview : textPreview;
 
@@ -231,7 +236,9 @@ export function QuickImportModal({ lang = 'es', offlineMode = false, hasExisting
 
         <label className="dialog-label">
           {bi(lang, 'Escribe un nombre, número CAS, SMILES, InChI, InChIKey o PubChem CID', 'Type a name, CAS number, SMILES, InChI, InChIKey, or PubChem CID')}
-          {detected && !stagedFile && <span className="detected-pill">{(lang === 'en' ? KIND_LABELS_EN : KIND_LABELS_ES)[detected]}</span>}
+          {detectedPeptide && !stagedFile
+            ? <span className="detected-pill">{bi(lang, `Péptido · ${detectedPeptide.codes3.length} aa`, `Peptide · ${detectedPeptide.codes3.length} aa`)}</span>
+            : detected && !stagedFile && <span className="detected-pill">{(lang === 'en' ? KIND_LABELS_EN : KIND_LABELS_ES)[detected]}</span>}
         </label>
 
         <textarea
@@ -244,7 +251,7 @@ export function QuickImportModal({ lang = 'es', offlineMode = false, hasExisting
               void submit();
             }
           }}
-          placeholder={bi(lang, 'Ej: 50-78-2 · aspirina · coumarin 153 · c1ccccc1O · InChI=1S/... · CID 2244', 'e.g. 50-78-2 · aspirin · coumarin 153 · c1ccccc1O · InChI=1S/... · CID 2244')}
+          placeholder={bi(lang, 'Ej: 50-78-2 · aspirina · c1ccccc1O · pep:AGLV · Ala-Gly-Val · InChI=1S/...', 'e.g. 50-78-2 · aspirin · c1ccccc1O · pep:AGLV · Ala-Gly-Val · InChI=1S/...')}
           autoFocus
         />
 

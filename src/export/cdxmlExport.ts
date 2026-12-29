@@ -1,4 +1,4 @@
-import type { DocumentStyle, Drawing } from '../types';
+import type { DocumentStyle, Drawing, Note } from '../types';
 import { ATOMIC_NUMBERS } from '../chemistry/elements';
 import { PX_PER_PT, documentPresets, getStyleMetrics, pxToPt } from '../appConfig';
 
@@ -10,7 +10,33 @@ function resolveCdxmlFontName(fontCss: string): string {
   return 'Arial';
 }
 
-// ChemDraw CDXML export with exact editorial stylesheet metrics
+function escapeXml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+const ARROW_NOTE_KINDS = new Set<Note['kind']>([
+  'arrow',
+  'hv_arrow',
+  'dashed_arrow',
+  'equilibrium',
+  'equilibrium_fwd',
+  'resonance',
+  'retro',
+  'no_reaction',
+  'dipole_arrow',
+]);
+
+function arrowTypeAttr(kind: Note['kind']): string {
+  if (kind === 'equilibrium' || kind === 'equilibrium_fwd') return ' ArrowheadType="Full" EquilibriumRatio="100"';
+  if (kind === 'resonance') return ' ArrowheadHead="Full" ArrowheadTail="Full"';
+  if (kind === 'retro') return ' ArrowheadType="Full" LineType="Bold"';
+  if (kind === 'no_reaction') return ' ArrowheadType="Full" NoGo="Cross"';
+  if (kind === 'dashed_arrow') return ' ArrowheadType="Full" LineType="Dashed"';
+  if (kind === 'dipole_arrow') return ' ArrowheadType="Full" Dipole="yes"';
+  return ' ArrowheadHead="Full"';
+}
+
+// ChemDraw CDXML export with exact editorial stylesheet metrics, reaction arrows, brackets, and annotations
 export function exportCdxml(drawing: Drawing, style: DocumentStyle = documentPresets[0]): string {
   const idMap = new Map<string, number>();
   let nextId = 10;
@@ -30,18 +56,21 @@ export function exportCdxml(drawing: Drawing, style: DocumentStyle = documentPre
 
   const nodesXml = drawing.atoms.map((a) => {
     const cid = idMap.get(a.id)!;
-    const x = (a.x * scale).toFixed(2), y = (a.y * scale).toFixed(2);
+    const x = (a.x * scale).toFixed(2);
+    const y = (a.y * scale).toFixed(2);
     const z = ATOMIC_NUMBERS[a.element];
     const elAttr = a.element !== 'C' && z ? ` Element="${z}"` : '';
     const chargeAttr = a.charge ? ` Charge="${a.charge}"` : '';
     const labelXml = a.element !== 'C'
-      ? `<t p="${x} ${y}" Justification="Center"><s font="3" size="${labelSizePt}" face="${labelFace}">${a.element.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</s></t>`
+      ? `<t p="${x} ${y}" Justification="Center"><s font="3" size="${labelSizePt}" face="${labelFace}">${escapeXml(a.element)}</s></t>`
       : '';
     return `      <n id="${cid}" p="${x} ${y}"${elAttr}${chargeAttr}>${labelXml}</n>`;
   }).join('\n');
+
   const bondsXml = drawing.bonds.map((b) => {
     const bid = nextId; nextId += 1;
-    const begin = idMap.get(b.a), end = idMap.get(b.b);
+    const begin = idMap.get(b.a);
+    const end = idMap.get(b.b);
     if (!begin || !end) return '';
     const orderAttr =
       b.kind === 'double' || b.kind === 'crossed_double' ? ' Order="2"'
@@ -64,14 +93,52 @@ export function exportCdxml(drawing: Drawing, style: DocumentStyle = documentPre
       : '';
     return `      <b id="${bid}" B="${begin}" E="${end}"${orderAttr}${dispAttr}/>`;
   }).filter(Boolean).join('\n');
+
   const textsXml = drawing.notes
-    .filter((n) => n.kind === 'text' && n.text)
+    .filter((n) => (n.kind === 'text' || n.kind === 'latex' || n.kind === 'plus') && (n.kind === 'plus' || n.text))
     .map((n) => {
       const tid = nextId; nextId += 1;
-      const x = (n.x * scale).toFixed(2), y = (n.y * scale).toFixed(2);
-      const safe = (n.text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+      const x = (n.x * scale).toFixed(2);
+      const y = (n.y * scale).toFixed(2);
+      const rawText = n.kind === 'plus' ? '+' : (n.text ?? '');
       const noteSize = n.fontSize ? pxToPt(n.fontSize).toFixed(1).replace(/\.0$/, '') : labelSizePt;
-      return `    <t id="${tid}" p="${x} ${y}"><s font="3" size="${noteSize}">${safe}</s></t>`;
+      const face = ((n.bold ? 1 : 0) | (n.italic ? 2 : 0)) || 0;
+      const faceAttr = face ? ` face="${face}"` : '';
+      const kindAttr = n.kind === 'plus' ? ' RadicraftKind="plus"' : '';
+      return `    <t id="${tid}" p="${x} ${y}"${kindAttr}><s font="3" size="${noteSize}"${faceAttr}>${escapeXml(rawText)}</s></t>`;
+    }).join('\n');
+
+  const arrowsXml = drawing.notes
+    .filter((n) => ARROW_NOTE_KINDS.has(n.kind))
+    .map((n) => {
+      const aid = nextId; nextId += 1;
+      const half = (n.width ?? 80) / 2;
+      const rad = ((n.angle ?? 0) * Math.PI) / 180;
+      const dx = Math.cos(rad) * half;
+      const dy = Math.sin(rad) * half;
+      const tx = ((n.x - dx) * scale).toFixed(2);
+      const ty = ((n.y - dy) * scale).toFixed(2);
+      const hx = ((n.x + dx) * scale).toFixed(2);
+      const hy = ((n.y + dy) * scale).toFixed(2);
+      const bbox = `${Math.min(Number(tx), Number(hx)).toFixed(2)} ${Math.min(Number(ty), Number(hy)).toFixed(2)} ${Math.max(Number(tx), Number(hx)).toFixed(2)} ${Math.max(Number(ty), Number(hy)).toFixed(2)}`;
+      return `    <arrow id="${aid}" BoundingBox="${bbox}" Tail3D="${tx} ${ty} 0" Head3D="${hx} ${hy} 0"${arrowTypeAttr(n.kind)} RadicraftKind="${n.kind}"/>`;
+    }).join('\n');
+
+  const bracketsXml = drawing.notes
+    .filter((n) => n.kind === 'bracket' || n.kind === 'polymer')
+    .map((n) => {
+      const gid = nextId; nextId += 1;
+      const w = (n.width ?? 90) * scale;
+      const h = (n.height ?? 90) * scale;
+      const cx = n.x * scale;
+      const cy = n.y * scale;
+      const x1 = (cx - w / 2).toFixed(2);
+      const y1 = (cy - h / 2).toFixed(2);
+      const x2 = (cx + w / 2).toFixed(2);
+      const y2 = (cy + h / 2).toFixed(2);
+      const usage = n.kind === 'polymer' ? 'GenericPolymer' : 'Unspecified';
+      const labelAttr = n.text ? ` Label="${escapeXml(n.text)}"` : '';
+      return `    <graphic id="${gid}" BoundingBox="${x1} ${y1} ${x2} ${y2}" GraphicType="Bracket" BracketType="SquarePair" BracketUsage="${usage}"${labelAttr} RadicraftKind="${n.kind}"/>`;
     }).join('\n');
 
   return `<?xml version="1.0" encoding="UTF-8" ?>
@@ -90,6 +157,8 @@ ${nodesXml}
 ${bondsXml}
     </fragment>
 ${textsXml}
+${arrowsXml}
+${bracketsXml}
   </page>
 </CDXML>
 `;

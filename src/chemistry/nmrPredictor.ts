@@ -1133,9 +1133,11 @@ function predictProtonDeltaAndJs(
   const solOff = NMR_SOLVENTS[solvent].deltaOffset1H;
   const heavyNb = g.adj[idx].filter((e) => g.atoms[e.to].element !== 'H');
 
-  // Exchangeable protons (OH, NH, SH) — omitted by default to match nmrdb.org (C-H only)
+  // Exchangeable protons (OH, NH, SH) — omitted by default to match nmrdb.org (C-H only),
+  // and suppressed in protic deuterated solvents (D₂O, CD₃OD) due to rapid H/D exchange.
   if (el === 'O' || el === 'N' || el === 'S') {
     if (!includeExchangeable) return null;
+    if (solvent === 'D2O' || solvent === 'MeOD') return null;
   }
   if (el === 'O') {
     if (heavyNb.length === 1) {
@@ -1977,6 +1979,14 @@ export function predictNmrOffline(
   const g = buildMolGraph(drawing);
   const symClasses = computeSymmetryClasses(g);
   let hoseHits = 0;
+  if (nucleus === '1H' && includeExchangeable && (solvent === 'D2O' || solvent === 'MeOD')) {
+    const hasLabile = g.atoms.some((a) => a.element === 'O' || a.element === 'N' || a.element === 'S');
+    if (hasLabile) {
+      warnings.push(
+        `Protic solvent (${NMR_SOLVENTS[solvent].label}): exchangeable OH/NH/COOH/SH protons suppressed due to H/D exchange.`,
+      );
+    }
+  }
 
   type Bucket = {
     deltaSum: number;

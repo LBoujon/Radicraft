@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
+import type { Nmr2dKind } from '../chemistry/nmr2d';
+
+const Nmr2dView = lazy(() => import('./Nmr2dView').then((m) => ({ default: m.Nmr2dView })));
 import {
   NMR_SOLVENT_LIST,
   NMR_SOLVENTS,
@@ -168,6 +171,7 @@ export function NmrModal({
   } | null>(null);
   const [monoStyle, setMonoStyle] = useState<boolean>(false);
   const [showExportPreview, setShowExportPreview] = useState<boolean>(false);
+  const [view2dMode, setView2dMode] = useState<'1d' | Nmr2dKind>('1d');
   const [dragSel, setDragSel] = useState<{ startX: number; currentX: number } | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
 
@@ -726,17 +730,25 @@ export function NmrModal({
           <div className="nmr-seg">
             <button
               type="button"
-              className={nucleus === '1H' ? 'active' : ''}
-              onClick={() => handleNucleusChange('1H')}
+              className={view2dMode === '1d' && nucleus === '1H' ? 'active' : ''}
+              onClick={() => { setView2dMode('1d'); handleNucleusChange('1H'); }}
             >
               {bi(lang, '¹H RMN', '¹H NMR')}
             </button>
             <button
               type="button"
-              className={nucleus === '13C' ? 'active' : ''}
-              onClick={() => handleNucleusChange('13C')}
+              className={view2dMode === '1d' && nucleus === '13C' ? 'active' : ''}
+              onClick={() => { setView2dMode('1d'); handleNucleusChange('13C'); }}
             >
               {bi(lang, '¹³C RMN', '¹³C NMR')}
+            </button>
+            <button
+              type="button"
+              className={view2dMode !== '1d' ? 'active' : ''}
+              title={bi(lang, 'Mapas 2D esquemáticos (COSY, HSQC, HMBC)', 'Schematic 2D maps (COSY, HSQC, HMBC)')}
+              onClick={() => setView2dMode((m) => (m === '1d' ? 'hsqc' : '1d'))}
+            >
+              2D
             </button>
           </div>
 
@@ -929,8 +941,23 @@ export function NmrModal({
           </div>
         )}
 
-        {/* Top: Interactive SVG Spectrum */}
+        {/* Top: Interactive SVG Spectrum (or lazy 2D COSY/HSQC/HMBC view) */}
         <div className="nmr-spectrum-card">
+          {view2dMode !== '1d' ? (
+            <Suspense fallback={<div style={{ padding: 24, textAlign: 'center', fontSize: 12, opacity: 0.7 }}>{bi(lang, 'Cargando vista 2D…', 'Loading 2D view…')}</div>}>
+              <Nmr2dView
+                lang={lang}
+                drawing={drawing}
+                molfile={molfile}
+                solvent={solvent}
+                mode={view2dMode}
+                onChangeMode={setView2dMode}
+                hSignalsHint={nucleus === '1H' ? signals : undefined}
+                cSignalsHint={nucleus === '13C' ? signals : undefined}
+              />
+            </Suspense>
+          ) : (
+            <>
           <div className="nmr-spectrum-head">
             <span className="nmr-spectrum-meta">
               <strong>
@@ -1249,6 +1276,8 @@ export function NmrModal({
               </text>
             )}
           </svg>
+            </>
+          )}
         </div>
 
         {/* Bottom 2-column area: Mini 2D Structure + Signals Table */}

@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import * as OCL from 'openchemlib';
 import type { Atom, Atom3D, Bond, DocumentStyle, Drawing, Note, NoteKind } from './types';
 import { ATOMIC_NUMBERS, STANDARD_ATOMIC_WEIGHT } from './chemistry/elements';
 import { type DetectedRing, findAllRings, findBondRingCentroid, getAtomDisplayInfo, getDecoratorOffset, getDoubleBondLines } from './chemistry/displayHelpers';
 import { GROUP_DEFINITIONS, RING_LIBRARY, buildExpandedGroupSubstructure, buildTemplateFromSmiles, expandSuperatomsForEngine, normalizeGroupKey } from './chemistry/templates';
 import { calcElementalAnalysis, calcMsAdducts, calcPhysChemProperties, validateDrawingStructure } from './chemistry/properties';
+import { classifyFragmentsByArrow, type StoichEntry } from './chemistry/stoichiometry';
+import { parsePeptideSequence } from './chemistry/peptideBuilder';
 import { coords3DToMolfile } from './chemistry/zmatrix';
 import { detectIsomerRelation } from './chemistry/isomerDetector';
 import {
@@ -19,21 +21,34 @@ import {
 import { exportCdxml } from './export/cdxmlExport';
 import { generateVectorPdf } from './export/pdfExport';
 import { injectPngDpi } from './export/pngDpi';
+import {
+  RADICRAFT_META_WARN_BYTES,
+  extractPngDrawing,
+  extractSvgDrawing,
+  injectPngDrawing,
+  injectSvgDrawing,
+  serializeDrawingPayload,
+} from './export/radicraftMeta';
 import { getCachedLatexSvg, renderLatexToSvgAsync } from './export/latexSvg';
 import { ORBITAL_KIND_SET, ORBITAL_TOOLS, getDefaultSymbolSize, renderOrbitalSvg, renderOrbitalToolIcon } from './renderer/orbitalRenderer';
-import { Viewer3DModal } from './components/Viewer3DModal';
-import { CompChemModal } from './components/CompChemModal';
-import { NmrModal } from './components/NmrModal';
 import type { NmrNucleus } from './chemistry/nmrPredictor';
-import { EnergyProfileModal, type EnergyStatePoint } from './components/EnergyProfileModal';
+import type { EnergyStatePoint } from './components/EnergyProfileModal';
 import { QuickImportModal } from './components/QuickImportModal';
 import { ColorPickerRow } from './components/ColorPickerRow';
 import { LatexModal } from './components/LatexModal';
 import { TextModal, renderRichTextSpans } from './components/TextModal';
 import { EditableNumber } from './components/EditableNumber';
-import { SettingsModal, type CustomThemes, type ThemeMode } from './components/SettingsModal';
-import { CheatsheetModal } from './components/CheatsheetModal';
+import type { CustomThemes, ThemeMode } from './components/SettingsModal';
 import { EditNoteModal } from './components/EditNoteModal';
+
+const Viewer3DModal = lazy(() => import('./components/Viewer3DModal').then((m) => ({ default: m.Viewer3DModal })));
+const CompChemModal = lazy(() => import('./components/CompChemModal').then((m) => ({ default: m.CompChemModal })));
+const NmrModal = lazy(() => import('./components/NmrModal').then((m) => ({ default: m.NmrModal })));
+const EnergyProfileModal = lazy(() => import('./components/EnergyProfileModal').then((m) => ({ default: m.EnergyProfileModal })));
+const SettingsModal = lazy(() => import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })));
+const CheatsheetModal = lazy(() => import('./components/CheatsheetModal').then((m) => ({ default: m.CheatsheetModal })));
+const IsotopePatternModal = lazy(() => import('./components/IsotopePatternPopover').then((m) => ({ default: m.IsotopePatternModal })));
+const StoichiometryModal = lazy(() => import('./components/StoichiometryModal').then((m) => ({ default: m.StoichiometryModal })));
 import { type AppLang, type I18nKey, bi, tr, trCategory, trOrbitalShort, trOrbitalTitle, trPresetName, trRingName, trSwatches } from './i18n';
 import { DEFAULT_SHORTCUTS, eventToShortcutCombo } from './shortcuts';
 
@@ -148,6 +163,9 @@ export default function App() {
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [exportScope, setExportScope] = useState<'all' | 'selection'>('all');
   const [exportPreviewOpen, setExportPreviewOpen] = useState(false);
+  const [embedMetadata, setEmbedMetadata] = useState(true);
+  const [isotopeOpen, setIsotopeOpen] = useState(false);
+  const [stoichEntries, setStoichEntries] = useState<StoichEntry[] | null>(null);
   const [exportPreview, setExportPreview] = useState<{ url: string; width: number; height: number; empty: boolean } | null>(null);
   const [ringMenuOpen, setRingMenuOpen] = useState(false);
   const [ringTemplate, setRingTemplate] = useState<RingTemplate>(ringTemplates[0]);
@@ -3620,6 +3638,14 @@ export default function App() {
   const handleSmartImportQuery = async (rawInput: string, mode: 'append' | 'replace') => {
     const raw = rawInput.trim();
     if (!raw) return;
+    const peptide = parsePeptideSequence(raw);
+    if (peptide) {
+      const mol = OCL.Molecule.fromSmiles(peptide.smiles);
+      readCall(mol, 'inventCoordinates', [{ keepHydrogens: false, seed: 1 }]);
+      appendOrReplaceDrawing(kekulizeAromatic(drawingFromMolecule(mol)), mode);
+      setNotice(L(`Péptido importado: ${peptide.label}`, `Imported peptide: ${peptide.label}`));
+      return;
+    }
     const kind = detectImportKind(raw);
     const spanishAliases: Record<string, string> = {
       nifedipina: 'nifedipine', cafeina: 'caffeine', 'cafeína': 'caffeine', aspirina: 'aspirin',
@@ -3815,6 +3841,33 @@ export default function App() {
       if (conf) { setCompChemData({ atoms: conf.atoms, totalCharge: conf.totalCharge }); setNotice(''); }
     } catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo preparar la geometría 3D.'); }
   };
+  const openStoichiometryForArrow = (arrow: Note) => {
+    const frags = classifyFragmentsByArrow(drawing, arrow);
+    const atomSetMap = new Map(drawing.atoms.map((a) => [a.id, a]));
+    let rIdx = 0;
+    let pIdx = 0;
+    const entries: StoichEntry[] = frags.map((f) => {
+      const fAtoms = f.atomIds.map((aid) => atomSetMap.get(aid)).filter((a): a is Atom => Boolean(a));
+      const idSet = new Set(f.atomIds);
+      const fBonds = drawing.bonds.filter((b) => idSet.has(b.a) && idSet.has(b.b));
+      const res = calcFormula(fAtoms, fBonds);
+      const isReactant = f.defaultRole === 'reactant';
+      const label = isReactant
+        ? `${L('Reactivo', 'Reactant')} ${++rIdx}`
+        : `${L('Producto', 'Product')} ${++pIdx}`;
+      return {
+        id: f.id,
+        name: label,
+        formula: res.formula || '—',
+        mw: res.mass || 0,
+        role: f.defaultRole,
+        coeff: 1,
+        equiv: 1.0,
+      };
+    });
+    setStoichEntries(entries);
+  };
+
   const openNmrSimulator = (nucleus: NmrNucleus = '1H') => {
     const hasChemSel = selectionDrawing.atoms.length > 0;
     const targetDrawing = hasChemSel ? selectionDrawing : chemDrawing;
@@ -4057,18 +4110,29 @@ export default function App() {
       URL.revokeObjectURL(imageUrl);
     }
   };
-  const canvasToPngBlob = async (canvas: HTMLCanvasElement) => {
+  const canvasToPngBlob = async (canvas: HTMLCanvasElement, includeMeta = false) => {
     const raw = await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('No se pudo crear el archivo PNG.')), 'image/png');
     });
     const dpi = documentStyle.pngResolution === 1 ? 96 : documentStyle.pngResolution;
-    return injectPngDpi(raw, dpi);
+    const withDpi = await injectPngDpi(raw, dpi);
+    if (!includeMeta) return withDpi;
+    const { byteLength } = serializeDrawingPayload(drawing);
+    if (byteLength > RADICRAFT_META_WARN_BYTES) {
+      setNotice(L(
+        `Aviso: metadatos editables grandes (${Math.round(byteLength / 1024)} KB) incrustados en el PNG.`,
+        `Note: large editable metadata (${Math.round(byteLength / 1024)} KB) embedded in PNG.`,
+      ));
+    }
+    return injectPngDrawing(withDpi, drawing);
   };
   const safeTabSlug = () => activeTab.name.trim().toLowerCase().replace(/[^a-z0-9_\-]+/gi, '_') || 'radicraft';
   const exportSvg = () => {
     try {
       const { svg } = makeExportSvg();
-      download(`${safeTabSlug()}.svg`, new XMLSerializer().serializeToString(svg), 'image/svg+xml');
+      const raw = new XMLSerializer().serializeToString(svg);
+      const out = embedMetadata ? injectSvgDrawing(raw, drawing) : raw;
+      download(`${safeTabSlug()}.svg`, out, 'image/svg+xml');
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'No se pudo exportar SVG.');
     }
@@ -4076,7 +4140,7 @@ export default function App() {
   const exportPng = async () => {
     try {
       const canvas = await rasterizeCanvas();
-      download(`${safeTabSlug()}.png`, await canvasToPngBlob(canvas), 'image/png');
+      download(`${safeTabSlug()}.png`, await canvasToPngBlob(canvas, embedMetadata), 'image/png');
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'No se pudo exportar PNG.');
     }
@@ -4155,7 +4219,29 @@ export default function App() {
     if (!file) return;
     try {
       const name = file.name.toLowerCase();
+      if (name.endsWith('.png')) {
+        const embedded = await extractPngDrawing(file);
+        if (embedded) {
+          appendOrReplaceDrawing(embedded, mode);
+          setDialog(null); setQuickImportOpen(false);
+          setNotice(L(`Dibujo editable recuperado desde ${file.name}`, `Editable drawing recovered from ${file.name}`));
+          return;
+        }
+        setNotice(L('Este PNG no contiene metadatos editables de Radicraft.', 'This PNG does not contain editable Radicraft metadata.'));
+        return;
+      }
       const text = await file.text();
+      if (name.endsWith('.svg')) {
+        const embedded = extractSvgDrawing(text);
+        if (embedded) {
+          appendOrReplaceDrawing(embedded, mode);
+          setDialog(null); setQuickImportOpen(false);
+          setNotice(L(`Dibujo editable recuperado desde ${file.name}`, `Editable drawing recovered from ${file.name}`));
+          return;
+        }
+        setNotice(L('Este SVG no contiene metadatos editables de Radicraft.', 'This SVG does not contain editable Radicraft metadata.'));
+        return;
+      }
       if (name.endsWith('.json')) { await openProject(file); setDialog(null); setQuickImportOpen(false); return; }
       if (name.endsWith('.log') || name.endsWith('.out') || name.endsWith('.cube') || name.endsWith('.cub')) {
         setDialog(null);
@@ -4219,6 +4305,34 @@ export default function App() {
     setDraggingFile(false);
     const file = event.dataTransfer.files?.[0];
     if (!file) return;
+    const lowerName = file.name.toLowerCase();
+    if (lowerName.endsWith('.png') || file.type === 'image/png') {
+      void extractPngDrawing(file).then((embedded) => {
+        if (embedded) {
+          appendOrReplaceDrawing(embedded, drawing.atoms.length ? 'append' : 'replace');
+          setNotice(L(`Dibujo editable recuperado desde ${file.name}`, `Editable drawing recovered from ${file.name}`));
+          return;
+        }
+        const url = URL.createObjectURL(file);
+        setTracingImage({ url, opacity: 0.35, x: 450, y: 280, width: 580, height: 380, scale: 100, angle: 0, locked: false });
+        setNotice(L('Imagen cargada como calco (arrastra para mover/escalar/rotar y pulsa 🔒 para fijarla)', 'Tracing image loaded (drag to move/resize/rotate, click 🔒 to lock)'));
+      });
+      return;
+    }
+    if (lowerName.endsWith('.svg') || file.type === 'image/svg+xml') {
+      void file.text().then((text) => {
+        const embedded = extractSvgDrawing(text);
+        if (embedded) {
+          appendOrReplaceDrawing(embedded, drawing.atoms.length ? 'append' : 'replace');
+          setNotice(L(`Dibujo editable recuperado desde ${file.name}`, `Editable drawing recovered from ${file.name}`));
+          return;
+        }
+        const url = URL.createObjectURL(file);
+        setTracingImage({ url, opacity: 0.35, x: 450, y: 280, width: 580, height: 380, scale: 100, angle: 0, locked: false });
+        setNotice(L('Imagen cargada como calco (arrastra para mover/escalar/rotar y pulsa 🔒 para fijarla)', 'Tracing image loaded (drag to move/resize/rotate, click 🔒 to lock)'));
+      });
+      return;
+    }
     if (file.type.startsWith('image/')) {
       const url = URL.createObjectURL(file);
       setTracingImage({ url, opacity: 0.35, x: 450, y: 280, width: 580, height: 380, scale: 100, angle: 0, locked: false });
@@ -4965,7 +5079,7 @@ export default function App() {
         <label className="tb-btn file-command" title={L('Abrir archivo químico o proyecto', 'Open chemistry file or project')}>
           <Icon name="folder" size={14}/>
           <span className="tb-label">{t('open')}</span>
-          <input type="file" accept=".json,.mol,.sdf,.cdxml,.xyz,.cif,.pdb,.com,.gjf,.inp" onChange={(e) => openMolFile(e.target.files?.[0], drawing.atoms.length ? 'append' : 'replace')}/>
+          <input type="file" accept=".json,.mol,.sdf,.cdxml,.xyz,.cif,.pdb,.com,.gjf,.inp,.png,.svg" onChange={(e) => openMolFile(e.target.files?.[0], drawing.atoms.length ? 'append' : 'replace')}/>
         </label>
         <button type="button" className="tb-btn" onClick={() => setQuickImportOpen(true)} title={L('Buscar por nombre, CAS, SMILES, InChI o archivo (Ctrl+K)', 'Search by name, CAS, SMILES, InChI, or file (Ctrl+K)')}>
           <Icon name="globe" size={14}/>
@@ -6429,6 +6543,11 @@ export default function App() {
                     ✎ {L('Editar propiedades…', 'Edit properties…')}
                   </button>
                 )}
+                {hitN && (hitN.kind === 'arrow' || hitN.kind === 'dashed_arrow' || hitN.kind === 'hv_arrow' || hitN.kind === 'equilibrium' || hitN.kind === 'equilibrium_fwd' || hitN.kind === 'retro' || hitN.kind === 'no_reaction') && (
+                  <button type="button" onClick={() => { openStoichiometryForArrow(hitN); setContextMenu(null); }}>
+                    ⚖ {L('Calcular estequiometría…', 'Calculate stoichiometry…')}
+                  </button>
+                )}
                 {selected.length > 1 && (
                   <>
                     <button type="button" onClick={() => { alignSelection('h'); setContextMenu(null); }}>⬌ {L('Alinear horizontalmente', 'Align horizontally')}</button>
@@ -6521,6 +6640,14 @@ export default function App() {
                     <span><b>[M+Na]⁺</b> {msAdducts.mNaPlus.toFixed(4)}</span>
                     <span><b>[M−H]⁻</b> {msAdducts.mhMinus.toFixed(4)}</span>
                   </div>
+                  <button
+                    type="button"
+                    className="summary-copy-btn"
+                    style={{ marginTop: 6 }}
+                    onClick={() => setIsotopeOpen(true)}
+                  >
+                    {L('Patrón isotópico MS…', 'MS isotopic pattern…')}
+                  </button>
                 </div>
               )}
               <div className="nmr-quick-row">
@@ -6697,6 +6824,23 @@ export default function App() {
       );
     })()}
     {quickImportOpen && <QuickImportModal lang={lang} offlineMode={offlineMode} hasExistingContent={drawing.atoms.length > 0 || drawing.notes.length > 0} onClose={() => setQuickImportOpen(false)} onDisableOffline={() => { setOfflineMode(false); setNotice(L('Modo avión desactivado: búsquedas online disponibles', 'Airplane mode disabled: online lookups available')); }} onImportQuery={handleSmartImportQuery} onImportFile={(f, mode) => openMolFile(f, mode)} />}
+    <Suspense fallback={null}>
+    {isotopeOpen && <IsotopePatternModal lang={lang} formula={activeFormula} onClose={() => setIsotopeOpen(false)} />}
+    {stoichEntries && (
+      <StoichiometryModal
+        lang={lang}
+        initialEntries={stoichEntries}
+        onClose={() => setStoichEntries(null)}
+        onCopy={(text, label) => {
+          void navigator.clipboard?.writeText(text);
+          setNotice(label);
+        }}
+        onDownloadCsv={(csv) => {
+          download(`${safeTabSlug()}_stoichiometry.csv`, csv, 'text/csv');
+          setNotice(L('Tabla de estequiometría descargada (.csv)', 'Stoichiometry table downloaded (.csv)'));
+        }}
+      />
+    )}
     {cheatsheetOpen && <CheatsheetModal lang={lang} onClose={() => setCheatsheetOpen(false)} />}
     {compChemData && <CompChemModal lang={lang} atoms={compChemData.atoms} defaultCharge={compChemData.totalCharge} title={activeTab.name} onClose={() => setCompChemData(null)} onDownload={(filename, content) => { download(filename, content, 'text/plain'); setNotice(L(`Archivo ${filename} descargado`, `Downloaded ${filename}`)); }} onCopy={(content) => { navigator.clipboard?.writeText(content); setNotice(L('Input copiado al portapapeles', 'Input copied to clipboard')); }} />}
     {editingNote && (
@@ -6867,6 +7011,7 @@ export default function App() {
         }}
       />
     )}
+    </Suspense>
     {exportPreviewOpen && (
       <div className="modal-backdrop" onClick={() => setExportPreviewOpen(false)}>
         <div className="dialog export-preview-dialog" onClick={(e) => e.stopPropagation()}>
@@ -6891,6 +7036,17 @@ export default function App() {
                 onChange={() => setDocumentStyle((s) => ({ ...s, transparent: !s.transparent }))}
               />
               <span>{L('Fondo transparente', 'Transparent background')}</span>
+            </label>
+            <label
+              className="export-preview-check"
+              title={L('Incrusta el dibujo editable en PNG (iTXt) y SVG (<metadata>) para reabrirlo en Radicraft. Desactívalo para reducir tamaño o por privacidad.', 'Embeds the editable drawing in PNG (iTXt) and SVG (<metadata>) so you can reopen it in Radicraft. Turn off for privacy or smaller files.')}
+            >
+              <input
+                type="checkbox"
+                checked={embedMetadata}
+                onChange={(e) => setEmbedMetadata(e.target.checked)}
+              />
+              <span>{L('Dibujo editable (PNG/SVG)', 'Editable metadata (PNG/SVG)')}</span>
             </label>
             {exportPreview && (() => {
               const expScale = documentStyle.exportScale ?? 1;
