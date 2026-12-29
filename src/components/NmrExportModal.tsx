@@ -44,10 +44,12 @@ type DragTarget = { kind: 'structure' } | { kind: 'inset'; id: string };
 
 interface DragState {
   target: DragTarget;
+  mode: 'move' | 'resize';
   startClientX: number;
   startClientY: number;
   origX: number;
   origY: number;
+  origScale: number;
   w: number;
   h: number;
 }
@@ -379,12 +381,42 @@ export function NmrExportModal({
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
+    const origScale = target.kind === 'structure'
+      ? config.structureScale
+      : (config.insets.find((it) => it.id === target.id)?.scale ?? 1);
     dragRef.current = {
       target,
+      mode: 'move',
       startClientX: e.clientX,
       startClientY: e.clientY,
       origX: rect.x,
       origY: rect.y,
+      origScale,
+      w: rect.w,
+      h: rect.h,
+    };
+    setDraggingKey(target.kind === 'structure' ? 'structure' : target.id);
+  };
+
+  const startBoxResize = (target: DragTarget, rect: { x: number; y: number; w: number; h: number }) => (
+    e: ReactPointerEvent<HTMLDivElement>,
+  ) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const boxEl = e.currentTarget.parentElement;
+    boxEl?.setPointerCapture(e.pointerId);
+    const origScale = target.kind === 'structure'
+      ? config.structureScale
+      : (config.insets.find((it) => it.id === target.id)?.scale ?? 1);
+    dragRef.current = {
+      target,
+      mode: 'resize',
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      origX: rect.x,
+      origY: rect.y,
+      origScale,
       w: rect.w,
       h: rect.h,
     };
@@ -398,6 +430,25 @@ export function NmrExportModal({
     const bounds = wrap.getBoundingClientRect();
     const scaleX = layout.W / Math.max(1, bounds.width);
     const scaleY = layout.H / Math.max(1, bounds.height);
+    if (state.mode === 'resize') {
+      const dx = (e.clientX - state.startClientX) * scaleX;
+      const dy = (e.clientY - state.startClientY) * scaleY;
+      const baseDiag = Math.max(40, Math.hypot(state.w, state.h));
+      const deltaDiag = (dx * state.w + dy * state.h) / baseDiag;
+      const rawScale = state.origScale * ((baseDiag + deltaDiag) / baseDiag);
+      const nextScale = Math.round(Math.max(0.6, Math.min(1.6, rawScale)) * 100) / 100;
+      setConfig((prev) => {
+        if (state.target.kind === 'structure') {
+          return { ...prev, structureScale: nextScale };
+        }
+        const targetId = state.target.id;
+        return {
+          ...prev,
+          insets: prev.insets.map((it) => (it.id === targetId ? { ...it, scale: nextScale } : it)),
+        };
+      });
+      return;
+    }
     const nextPos = clampBoxPos(
       {
         x: state.origX + (e.clientX - state.startClientX) * scaleX,
@@ -676,6 +727,11 @@ export function NmrExportModal({
                     onPointerCancel={endBoxDrag}
                   >
                     <span className="nmr-exp-drag-tag">{`${Math.max(inset.min, inset.max).toFixed(nucleus === '1H' ? 2 : 1)}–${Math.min(inset.min, inset.max).toFixed(nucleus === '1H' ? 2 : 1)}`}</span>
+                    <span
+                      className="nmr-exp-resize-handle"
+                      title={bi(lang, 'Arrastra para cambiar el tamaño', 'Drag to resize')}
+                      onPointerDown={startBoxResize({ kind: 'inset', id: inset.id }, rect)}
+                    />
                   </div>
                 ))}
 
@@ -695,6 +751,11 @@ export function NmrExportModal({
                     onPointerCancel={endBoxDrag}
                   >
                     <span className="nmr-exp-drag-tag">{bi(lang, 'Mover molécula', 'Drag molecule')}</span>
+                    <span
+                      className="nmr-exp-resize-handle"
+                      title={bi(lang, 'Arrastra para cambiar el tamaño', 'Drag to resize')}
+                      onPointerDown={startBoxResize({ kind: 'structure' }, structRect)}
+                    />
                   </div>
                 )}
               </div>
@@ -817,8 +878,8 @@ export function NmrExportModal({
                   </span>
                   <input
                     type="range"
-                    min={0.7}
-                    max={1.4}
+                    min={0.6}
+                    max={1.6}
                     step={0.05}
                     value={config.structureScale}
                     onChange={(e) => patch('structureScale', Number(e.target.value))}
@@ -942,8 +1003,8 @@ export function NmrExportModal({
                       </div>
                       <input
                         type="range"
-                        min={0.75}
-                        max={1.35}
+                        min={0.6}
+                        max={1.6}
                         step={0.05}
                         value={it.scale}
                         title={bi(lang, 'Tamaño del recuadro', 'Inset size')}

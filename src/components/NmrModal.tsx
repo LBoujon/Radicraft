@@ -155,7 +155,17 @@ export function NmrModal({
   const [zoomRange, setZoomRange] = useState<{ min: number; max: number } | null>(null);
   const [insetRange, setInsetRange] = useState<{ min: number; max: number } | null>(null);
   const [insetPos, setInsetPos] = useState<{ x: number; y: number } | null>(null);
-  const [insetDrag, setInsetDrag] = useState<{ offsetX: number; offsetY: number } | null>(null);
+  const [insetScale, setInsetScale] = useState<number>(1);
+  const [insetDrag, setInsetDrag] = useState<{
+    mode: 'move' | 'resize';
+    offsetX: number;
+    offsetY: number;
+    startX: number;
+    startY: number;
+    origScale: number;
+    origW: number;
+    origH: number;
+  } | null>(null);
   const [monoStyle, setMonoStyle] = useState<boolean>(false);
   const [showExportPreview, setShowExportPreview] = useState<boolean>(false);
   const [dragSel, setDragSel] = useState<{ startX: number; currentX: number } | null>(null);
@@ -182,6 +192,7 @@ export function NmrModal({
     setZoomRange(null);
     setInsetRange(null);
     setInsetPos(null);
+    setInsetScale(1);
     setHoveredSignalId(null);
     setHoveredAtomIdx(null);
   };
@@ -440,12 +451,12 @@ export function NmrModal({
     const pts = spectrum.points.filter((p) => p.x >= iMin && p.x <= iMax);
     if (pts.length < 2) return null;
     const localMax = Math.max(0.02, ...pts.map((p) => Math.abs(p.y)));
-    const bw = 248;
-    const bh = 98;
+    const bw = Math.round(248 * insetScale);
+    const bh = Math.round(98 * insetScale);
     const minBx = PAD_L + 4;
-    const maxBx = SVG_W - PAD_R - bw - 4;
+    const maxBx = Math.max(minBx, SVG_W - PAD_R - bw - 4);
     const minBy = PAD_T + 4;
-    const maxBy = PAD_T + PLOT_H - bh - 4;
+    const maxBy = Math.max(minBy, PAD_T + PLOT_H - bh - 4);
     const bx = Math.max(minBx, Math.min(maxBx, insetPos?.x ?? PAD_L + 14));
     const by = Math.max(minBy, Math.min(maxBy, insetPos?.y ?? PAD_T + 6));
     const innerL = bx + 10;
@@ -470,7 +481,7 @@ export function NmrModal({
       srcX2: Math.max(PAD_L, Math.min(SVG_W - PAD_R, xOfPpm(iMin))),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [insetRange, insetPos, zoomRange, spectrum.points, nucleus, isDept135, viewMin, viewMax, viewSpan]);
+  }, [insetRange, insetPos, insetScale, zoomRange, spectrum.points, nucleus, isDept135, viewMin, viewMax, viewSpan]);
 
   // Pointer & wheel zoom handlers
   const svgClientToLocal = (clientX: number, clientY: number): { x: number; y: number } => {
@@ -531,16 +542,51 @@ export function NmrModal({
     e.stopPropagation();
     const pt = svgClientToLocal(e.clientX, e.clientY);
     svgRef.current?.setPointerCapture(e.pointerId);
-    setInsetDrag({ offsetX: pt.x - insetBox.bx, offsetY: pt.y - insetBox.by });
+    setInsetDrag({
+      mode: 'move',
+      offsetX: pt.x - insetBox.bx,
+      offsetY: pt.y - insetBox.by,
+      startX: pt.x,
+      startY: pt.y,
+      origScale: insetScale,
+      origW: insetBox.bw,
+      origH: insetBox.bh,
+    });
+  };
+
+  const handleInsetResizePointerDown = (e: ReactPointerEvent<SVGElement>) => {
+    if (e.button !== 0 || !insetBox) return;
+    e.stopPropagation();
+    const pt = svgClientToLocal(e.clientX, e.clientY);
+    svgRef.current?.setPointerCapture(e.pointerId);
+    setInsetDrag({
+      mode: 'resize',
+      offsetX: 0,
+      offsetY: 0,
+      startX: pt.x,
+      startY: pt.y,
+      origScale: insetScale,
+      origW: insetBox.bw,
+      origH: insetBox.bh,
+    });
   };
 
   const handlePointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
     if (insetDrag && insetBox) {
       const pt = svgClientToLocal(e.clientX, e.clientY);
+      if (insetDrag.mode === 'resize') {
+        const dx = pt.x - insetDrag.startX;
+        const dy = pt.y - insetDrag.startY;
+        const baseDiag = Math.max(40, Math.hypot(insetDrag.origW, insetDrag.origH));
+        const deltaDiag = (dx * insetDrag.origW + dy * insetDrag.origH) / baseDiag;
+        const nextScale = Math.max(0.65, Math.min(1.6, insetDrag.origScale * ((baseDiag + deltaDiag) / baseDiag)));
+        setInsetScale(Math.round(nextScale * 100) / 100);
+        return;
+      }
       const minBx = PAD_L + 4;
-      const maxBx = SVG_W - PAD_R - insetBox.bw - 4;
+      const maxBx = Math.max(minBx, SVG_W - PAD_R - insetBox.bw - 4);
       const minBy = PAD_T + 4;
-      const maxBy = PAD_T + PLOT_H - insetBox.bh - 4;
+      const maxBy = Math.max(minBy, PAD_T + PLOT_H - insetBox.bh - 4);
       setInsetPos({
         x: Math.max(minBx, Math.min(maxBx, pt.x - insetDrag.offsetX)),
         y: Math.max(minBy, Math.min(maxBy, pt.y - insetDrag.offsetY)),
@@ -957,7 +1003,7 @@ export function NmrModal({
                 </>
               )}
               {insetRange && !zoomRange && (
-                <button type="button" className="nmr-reset-btn" onClick={() => { setInsetRange(null); setInsetPos(null); }}>
+                <button type="button" className="nmr-reset-btn" onClick={() => { setInsetRange(null); setInsetPos(null); setInsetScale(1); }}>
                   {bi(lang, 'Quitar recuadro', 'Clear inset')}
                 </button>
               )}
@@ -1110,6 +1156,26 @@ export function NmrModal({
                       </text>
                     </g>
                   ))}
+                  {/* Bottom-right resize handle */}
+                  <g
+                    className="nmr-inset-resize-handle"
+                    onPointerDown={handleInsetResizePointerDown}
+                  >
+                    <title>{bi(lang, 'Arrastra para cambiar el tamaño', 'Drag to resize')}</title>
+                    <rect
+                      x={insetBox.bx + insetBox.bw - 14}
+                      y={insetBox.by + insetBox.bh - 14}
+                      width={14}
+                      height={14}
+                      fill="transparent"
+                    />
+                    <path
+                      d={`M${insetBox.bx + insetBox.bw - 9},${insetBox.by + insetBox.bh - 3} L${insetBox.bx + insetBox.bw - 3},${insetBox.by + insetBox.bh - 9} M${insetBox.bx + insetBox.bw - 5.5},${insetBox.by + insetBox.bh - 3} L${insetBox.bx + insetBox.bw - 3},${insetBox.by + insetBox.bh - 5.5}`}
+                      stroke="currentColor"
+                      strokeWidth="1.2"
+                      strokeLinecap="round"
+                    />
+                  </g>
                 </g>
               </>
             )}

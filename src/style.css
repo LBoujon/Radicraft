@@ -1787,6 +1787,18 @@
   cursor: grabbing;
 }
 
+.nmr-inset-resize-handle {
+  cursor: nwse-resize;
+  color: var(--muted);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.nmr-inset-group:hover .nmr-inset-resize-handle,
+.nmr-inset-group.dragging .nmr-inset-resize-handle {
+  opacity: 0.9;
+}
+
 .nmr-inset-box {
   fill: var(--paper);
   stroke: var(--ink);
@@ -2359,6 +2371,30 @@
 .nmr-exp-drag-box:hover .nmr-exp-drag-tag,
 .nmr-exp-drag-box.dragging .nmr-exp-drag-tag {
   opacity: 1;
+}
+
+.nmr-exp-resize-handle {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  background: var(--indigo);
+  border: 1.5px solid var(--paper);
+  cursor: nwse-resize;
+  opacity: 0;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition: opacity 0.12s, transform 0.12s;
+}
+
+.nmr-exp-drag-box:hover .nmr-exp-resize-handle,
+.nmr-exp-drag-box.dragging .nmr-exp-resize-handle {
+  opacity: 1;
+}
+
+.nmr-exp-resize-handle:hover {
+  transform: scale(1.18);
 }
 
 .nmr-exp-hint-row {
