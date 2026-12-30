@@ -402,3 +402,57 @@ export function getDoubleBondLines(
     },
   };
 }
+
+export const DEFAULT_SPHERE_RADIUS = 14;
+
+export const SPHERE_COLOR_PRESETS: Array<{ value: string; es: string; en: string }> = [
+  { value: '#5b73b5', es: 'Azul', en: 'Blue' },
+  { value: '#c46464', es: 'Coral / Rojo', en: 'Coral / Red' },
+  { value: '#9aa3b2', es: 'Gris', en: 'Gray' },
+  { value: '#569c7e', es: 'Verde', en: 'Green' },
+  { value: '#cf954c', es: 'Ámbar', en: 'Amber' },
+  { value: '#8d72b8', es: 'Violeta', en: 'Violet' },
+];
+
+function parseHexRgb(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '');
+  const full = clean.length === 3
+    ? clean.split('').map((c) => c + c).join('')
+    : clean.padEnd(6, '0');
+  const r = parseInt(full.slice(0, 2), 16);
+  const g = parseInt(full.slice(2, 4), 16);
+  const b = parseInt(full.slice(4, 6), 16);
+  return [
+    Number.isFinite(r) ? r : 148,
+    Number.isFinite(g) ? g : 163,
+    Number.isFinite(b) ? b : 184,
+  ];
+}
+
+function mixHexColor(a: string, b: string, weightB: number): string {
+  const [r1, g1, b1] = parseHexRgb(a);
+  const [r2, g2, b2] = parseHexRgb(b);
+  const w = Math.max(0, Math.min(1, weightB));
+  const toHex = (n: number) => Math.round(n).toString(16).padStart(2, '0');
+  return `#${toHex(r1 + (r2 - r1) * w)}${toHex(g1 + (g2 - g1) * w)}${toHex(b1 + (b2 - b1) * w)}`;
+}
+
+/**
+ * Returns solid publication-grade hex colors for a substituent sphere:
+ * pastel fill + darker border (works identically in SVG, PNG, and vector PDF).
+ */
+export function getSphereColors(baseHex: string | undefined, darkCanvas: boolean): { fill: string; stroke: string; text: string } {
+  const base = /^#[0-9a-fA-F]{3,6}$/.test(baseHex ?? '') ? (baseHex as string) : SPHERE_COLOR_PRESETS[0].value;
+  if (darkCanvas) {
+    return {
+      fill: mixHexColor(base, '#1f2433', 0.56),
+      stroke: mixHexColor(base, '#ffffff', 0.28),
+      text: '#f1f5f9',
+    };
+  }
+  return {
+    fill: mixHexColor(base, '#ffffff', 0.72),
+    stroke: mixHexColor(base, '#000000', 0.22),
+    text: mixHexColor(base, '#000000', 0.48),
+  };
+}

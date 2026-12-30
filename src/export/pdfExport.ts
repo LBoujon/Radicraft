@@ -1,7 +1,7 @@
 import type { Atom, DocumentStyle, Drawing } from '../types';
 import { PX_PER_PT, getStyleMetrics } from '../appConfig';
 import { CPK_COLORS } from '../chemistry/elements';
-import { findBondRingCentroid, getAtomDisplayInfo, getDecoratorOffset, getDoubleBondLines } from '../chemistry/displayHelpers';
+import { DEFAULT_SPHERE_RADIUS, findBondRingCentroid, getAtomDisplayInfo, getDecoratorOffset, getDoubleBondLines, getSphereColors } from '../chemistry/displayHelpers';
 
 function hexToRgbPdf(hex: string): string {
   const clean = hex.replace('#', '');
@@ -60,6 +60,7 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
     drawing.atoms.map((a) => [a.id, getAtomDisplayInfo(a, drawing.bonds, atomMap, style.showMethyl)]),
   );
   const labelPad = (atom: Atom, bondLen: number) => {
+    if (atom.sphere) return Math.min(bondLen * 0.48, atom.sphereRadius ?? DEFAULT_SPHERE_RADIUS);
     const info = displayCache.get(atom.id);
     if (!info || info.hidden) return 0;
     return Math.min(bondLen * 0.37, Math.max(8, style.labelSize * 0.36 + metrics.marginWidth));
@@ -202,7 +203,26 @@ export function generateVectorPdf(drawing: Drawing, style: DocumentStyle, cpkMod
   // 3. Atoms & decorators
   for (const atom of drawing.atoms) {
     const info = displayCache.get(atom.id);
-    if (info && !info.hidden) {
+    if (atom.sphere) {
+      const sc = getSphereColors(atom.sphereColor ?? atom.color, Boolean(style.darkCanvas));
+      const r = (atom.sphereRadius ?? DEFAULT_SPHERE_RADIUS) * scale;
+      const cx = (atom.x - minX) * scale;
+      const cy = H - (atom.y - minY) * scale;
+      const k = r * 0.5523;
+      const sw = (Math.max(1.2, style.bondWidth * 0.95) * scale).toFixed(2);
+      ops.push(
+        `q ${sw} w ${hexToRgbPdf(sc.fill)} rg ${hexToRgbPdf(sc.stroke)} RG ` +
+        `${(cx + r).toFixed(2)} ${cy.toFixed(2)} m ` +
+        `${(cx + r).toFixed(2)} ${(cy + k).toFixed(2)} ${(cx + k).toFixed(2)} ${(cy + r).toFixed(2)} ${cx.toFixed(2)} ${(cy + r).toFixed(2)} c ` +
+        `${(cx - k).toFixed(2)} ${(cy + r).toFixed(2)} ${(cx - r).toFixed(2)} ${(cy + k).toFixed(2)} ${(cx - r).toFixed(2)} ${cy.toFixed(2)} c ` +
+        `${(cx - r).toFixed(2)} ${(cy - k).toFixed(2)} ${(cx - k).toFixed(2)} ${(cy - r).toFixed(2)} ${cx.toFixed(2)} ${(cy - r).toFixed(2)} c ` +
+        `${(cx + k).toFixed(2)} ${(cy - r).toFixed(2)} ${(cx + r).toFixed(2)} ${(cy - k).toFixed(2)} ${(cx + r).toFixed(2)} ${cy.toFixed(2)} c B Q`,
+      );
+      if (atom.showLabel && info && !info.hidden) {
+        const sFont = Math.min(fontSize, r * 0.92);
+        pushFormattedText(atom.element, atom.x, atom.y, sFont, sc.text, 'center');
+      }
+    } else if (info && !info.hidden) {
       const fillHex = atom.color ?? ((style.cpk || cpkMode) ? (CPK_COLORS[atom.element] ?? strokeHex) : strokeHex);
       const atomAlign = info.text.length <= 1 ? 'center' : info.hOnLeft ? 'right' : 'left';
       pushFormattedText(info.text, atom.x, atom.y, fontSize, fillHex, atomAlign);

@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import * as OCL from 'openchemlib';
 import type { Atom, Atom3D, Bond, DocumentStyle, Drawing, Note, NoteKind } from './types';
 import { ATOMIC_NUMBERS, STANDARD_ATOMIC_WEIGHT } from './chemistry/elements';
-import { type DetectedRing, findAllRings, findBondRingCentroid, getAtomDisplayInfo, getDecoratorOffset, getDoubleBondLines } from './chemistry/displayHelpers';
+import { DEFAULT_SPHERE_RADIUS, type DetectedRing, SPHERE_COLOR_PRESETS, findAllRings, findBondRingCentroid, getAtomDisplayInfo, getDecoratorOffset, getDoubleBondLines, getSphereColors } from './chemistry/displayHelpers';
 import { GROUP_DEFINITIONS, RING_LIBRARY, buildExpandedGroupSubstructure, buildTemplateFromSmiles, expandSuperatomsForEngine, normalizeGroupKey } from './chemistry/templates';
 import { calcElementalAnalysis, calcMsAdducts, calcPhysChemProperties, validateDrawingStructure } from './chemistry/properties';
 import { classifyFragmentsByArrow, type StoichEntry } from './chemistry/stoichiometry';
@@ -3060,35 +3060,38 @@ export default function App() {
       anchorY: number,
       align: 'start' | 'middle' | 'end',
     ) => {
+      const Lbond = activeBondLen;
+      const hx = Lbond * Math.cos(Math.PI / 6); // sqrt(3)/2 * L (pointy-top hex grid step)
+      const hy = Lbond * 0.5;                   // 1/2 * L
       const pts: Array<{ element: string; x: number; y: number }> = [];
       const edges: Array<[number, number, string]> = [];
       if (kind === 'ar_x') {
-        pts.push({ element: 'Ar', x: -17, y: 0 }, { element: 'X', x: 17, y: 0 });
+        pts.push({ element: 'Ar', x: -Lbond / 2, y: 0 }, { element: 'X', x: Lbond / 2, y: 0 });
         edges.push([0, 1, 'single']);
       } else if (kind === 'ar_r') {
-        pts.push({ element: 'Ar', x: -17, y: 0 }, { element: 'R', x: 17, y: 0 });
+        pts.push({ element: 'Ar', x: -Lbond / 2, y: 0 }, { element: 'R', x: Lbond / 2, y: 0 });
         edges.push([0, 1, 'single']);
       } else if (kind === 'r_boh2') {
         pts.push(
-          { element: 'R', x: -28, y: 0 },
+          { element: 'R', x: -Lbond, y: 0 },
           { element: 'B', x: 0, y: 0 },
-          { element: 'OH', x: 16, y: -22 },
-          { element: 'OH', x: 16, y: 22 },
+          { element: 'OH', x: hy, y: -hx },
+          { element: 'OH', x: hy, y: hx },
         );
         edges.push([0, 1, 'single'], [1, 2, 'single'], [1, 3, 'single']);
       } else if (kind === 'alkene_r') {
         pts.push(
-          { element: 'C', x: -22, y: 7 },
-          { element: 'C', x: 0, y: -6 },
-          { element: 'R', x: 24, y: 7 },
+          { element: 'C', x: -hx, y: hy / 2 },
+          { element: 'C', x: 0, y: -hy / 2 },
+          { element: 'R', x: hx, y: hy / 2 },
         );
         edges.push([0, 1, 'double'], [1, 2, 'single']);
       } else if (kind === 'trans_alkene') {
         pts.push(
-          { element: 'Ar', x: -34, y: -7 },
-          { element: 'C', x: -12, y: 6 },
-          { element: 'C', x: 12, y: -6 },
-          { element: 'R', x: 34, y: 7 },
+          { element: 'Ar', x: -1.5 * hx, y: -0.5 * hy },
+          { element: 'C', x: -0.5 * hx, y: 0.5 * hy },
+          { element: 'C', x: 0.5 * hx, y: -0.5 * hy },
+          { element: 'R', x: 1.5 * hx, y: 0.5 * hy },
         );
         edges.push([0, 1, 'single'], [1, 2, 'double'], [2, 3, 'single']);
       }
@@ -3156,10 +3159,11 @@ export default function App() {
 
       // Mizoroki-Heck pi-complex (node 2): add coordinated alkene + 2 curved electron-pushing arrows
       if (preset === 'heck' && i === 2) {
+        const Lbond = activeBondLen;
         const px = nodeAlign === 'start' ? nx + 34 : nodeAlign === 'end' ? nx - 34 : nx;
-        const c1: Atom = { id: id(), element: 'C', x: px - 12, y: ny + 26 };
-        const c2: Atom = { id: id(), element: 'C', x: px + 10, y: ny + 26 };
-        const rAtom: Atom = { id: id(), element: 'R', x: px + 26, y: ny + 39 };
+        const c1: Atom = { id: id(), element: 'C', x: px - Lbond / 2, y: ny + 26 };
+        const c2: Atom = { id: id(), element: 'C', x: px + Lbond / 2, y: ny + 26 };
+        const rAtom: Atom = { id: id(), element: 'R', x: px + Lbond, y: ny + 26 + Lbond * Math.sin(Math.PI / 3) };
         newAtoms.push(c1, c2, rAtom);
         newBonds.push(
           { id: id(), a: c1.id, b: c2.id, kind: 'double' },
@@ -5197,6 +5201,7 @@ export default function App() {
     const baseColor = bond.color ?? defaultBondCol;
     const color = (active && ctxHoverColor !== null) ? (ctxHoverColor || defaultBondCol) : active ? accentColor : baseColor;
     const labelPad = (atom: Atom) => {
+      if (atom.sphere) return Math.min(length * 0.48, atom.sphereRadius ?? DEFAULT_SPHERE_RADIUS);
       const info = atomDisplayMap.get(atom.id);
       if (!info || info.hidden) return 0;
       return Math.min(length * 0.37, Math.max(8, documentStyle.labelSize * 0.36 + styleMetrics.marginWidth));
@@ -6461,13 +6466,17 @@ export default function App() {
                 ? getDecoratorOffset(atom, drawing.bonds, atomMap, disp?.hidden ? '' : (disp?.text ?? ''))
                 : { x: 10, y: -10 };
               const isMultiChar = Boolean(disp && !disp.hidden && disp.text.length > 1);
-              const labelAnchor = !isMultiChar ? 'middle' : disp?.hOnLeft ? 'end' : 'start';
-              const labelShiftX = !isMultiChar ? 0 : (disp?.hOnLeft ? 1 : -1) * (documentStyle.labelSize * 0.35);
+              const labelAnchor = atom.sphere ? 'middle' : !isMultiChar ? 'middle' : disp?.hOnLeft ? 'end' : 'start';
+              const labelShiftX = atom.sphere ? 0 : !isMultiChar ? 0 : (disp?.hOnLeft ? 1 : -1) * (documentStyle.labelSize * 0.35);
+              const sphereR = atom.sphere ? (atom.sphereRadius ?? DEFAULT_SPHERE_RADIUS) : 0;
+              const sphereCols = atom.sphere ? getSphereColors(atom.sphereColor ?? atom.color, documentStyle.darkCanvas) : null;
+              const showSphereLabel = Boolean(atom.sphere && atom.showLabel && disp && !disp.hidden);
               return <g key={atom.id} data-export-id={atom.id} className={`atom ${selected.includes(atom.id) ? 'selected' : ''}`} transform={`translate(${atom.x} ${atom.y})`} onPointerDown={(e) => handlePointerDown(e, atom)} onDoubleClick={(e) => { e.stopPropagation(); setInlineLabel({ atomId: atom.id, value: atom.element === 'C' ? '' : atom.element }); }} onMouseEnter={() => setHovered(atom.id)} onMouseLeave={() => setHovered(null)}>
-              {atom.highlight && <circle r="17" fill={atom.highlight} fillOpacity="0.26" pointerEvents="none"/>}
-              {invalid && <rect x="-11" y="-11" width="22" height="22" rx="4" fill="none" stroke="#dc5a5a" strokeWidth="1.3"/>}
-              <circle className="atom-hit" r="13" fill="transparent"/><circle className="atom-focus" r="14" fill="none" stroke={selected.includes(atom.id) ? accentColor : hovered === atom.id ? `${accentColor}77` : 'transparent'} strokeWidth="1.5"/>
-              {disp && !disp.hidden && <text x={labelShiftX} className="element-label" style={{ fill: defaultAtomFill, fontFamily: documentStyle.font, fontSize: documentStyle.labelSize, fontWeight: styleMetrics.fontWeight }} textAnchor={labelAnchor} dominantBaseline="central">{renderColoredChemicalLabel(disp.text, cpkMode && !atom.color, defaultAtomFill)}</text>}
+              {atom.highlight && <circle r={atom.sphere ? sphereR + 5 : 17} fill={atom.highlight} fillOpacity="0.26" pointerEvents="none"/>}
+              {invalid && !atom.sphere && <rect x="-11" y="-11" width="22" height="22" rx="4" fill="none" stroke="#dc5a5a" strokeWidth="1.3"/>}
+              {atom.sphere && sphereCols && <circle className="substituent-sphere" r={sphereR} fill={sphereCols.fill} stroke={sphereCols.stroke} strokeWidth={Math.max(1.2, documentStyle.bondWidth * 0.95)}/>}
+              <circle className="atom-hit" r={atom.sphere ? Math.max(13, sphereR + 2) : 13} fill="transparent"/><circle className="atom-focus" r={atom.sphere ? sphereR + 3 : 14} fill="none" stroke={selected.includes(atom.id) ? accentColor : hovered === atom.id ? `${accentColor}77` : 'transparent'} strokeWidth="1.5"/>
+              {((!atom.sphere && disp && !disp.hidden) || showSphereLabel) && disp && <text x={labelShiftX} className="element-label" style={{ fill: atom.sphere && sphereCols ? sphereCols.text : defaultAtomFill, fontFamily: documentStyle.font, fontSize: atom.sphere ? Math.min(documentStyle.labelSize, sphereR * 0.92) : documentStyle.labelSize, fontWeight: styleMetrics.fontWeight }} textAnchor={labelAnchor} dominantBaseline="central">{renderColoredChemicalLabel(atom.sphere ? atom.element : disp.text, !atom.sphere && cpkMode && !atom.color, atom.sphere && sphereCols ? sphereCols.text : defaultAtomFill)}</text>}
               {cipEnabled && atom.cip && <text x="12" y="12" className="cip-label">({atom.cip})</text>}
               {atom.charge && (() => {
                 const isCircled = atom.chargeCircled !== undefined ? atom.chargeCircled : Boolean(documentStyle.circledCharges);
@@ -6502,7 +6511,7 @@ export default function App() {
               {atom.excited && <text x={dec.x} y={dec.y} textAnchor="middle" dominantBaseline="central" className="excited-star" style={{ fill: atom.color ?? defaultAtomFill, fontSize: getDefaultSymbolSize('excited_star'), fontWeight: 800 }}>*</text>}
               {atom.partialCharge && <text x={dec.x} y={dec.y} textAnchor="middle" dominantBaseline="central" className={`partial-charge ${atom.partialCharge === 'δ+' ? 'pos' : 'neg'}`} style={{ fontSize: getDefaultSymbolSize('partial_plus'), fontWeight: 700 }}>{atom.partialCharge}</text>}
               {atom.radical && <circle cx={dec.x} cy={dec.y} r={Math.max(2.5, getDefaultSymbolSize('radical'))} fill={defaultAtomFill}/>}{atom.lonePair && (() => { const lpSz = getDefaultSymbolSize('lone_pair'); const sp = Math.max(3, lpSz * 0.5); const dr = Math.max(1.8, lpSz * 0.27); return <><circle cx={dec.x - sp} cy={dec.y} r={dr} fill={defaultAtomFill}/><circle cx={dec.x + sp} cy={dec.y} r={dr} fill={defaultAtomFill}/></>; })()}
-              {inlineLabel?.atomId === atom.id && <foreignObject x="-48" y="-14" width="96" height="28"><input className="inline-atom-label" value={inlineLabel.value} autoFocus onChange={(e) => setInlineLabel({ atomId: atom.id, value: e.target.value })} onBlur={() => { const value = inlineLabel.value.trim(); if (value) commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === atom.id ? { ...a, element: value, showLabel: value === 'C' ? true : undefined } : a) }); else if (atom.element === 'C' && atom.showLabel) commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === atom.id ? { ...a, showLabel: false } : a) }); setInlineLabel(null); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur(); }}/></foreignObject>}
+              {inlineLabel?.atomId === atom.id && <foreignObject x="-48" y="-14" width="96" height="28"><input className="inline-atom-label" value={inlineLabel.value} autoFocus onChange={(e) => setInlineLabel({ atomId: atom.id, value: e.target.value })} onBlur={() => { const value = inlineLabel.value.trim(); if (value) commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === atom.id ? { ...a, element: value, showLabel: (value === 'C' || a.sphere) ? true : undefined } : a) }); else if (atom.element === 'C' && atom.showLabel) commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === atom.id ? { ...a, showLabel: false } : a) }); else if (atom.sphere && atom.showLabel) commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === atom.id ? { ...a, showLabel: false } : a) }); setInlineLabel(null); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur(); }}/></foreignObject>}
             </g>;
             })}
             {selectionBounds && (tool === 'select' || tool === 'lasso') && (
@@ -7345,6 +7354,74 @@ export default function App() {
                   <button type="button" onClick={() => { setInlineLabel({ atomId: hitAt.id, value: hitAt.element === 'C' ? '' : hitAt.element }); setContextMenu(null); }}>
                     ✎ {L('Editar etiqueta / grupo…', 'Edit atom / group label…')}
                   </button>
+                )}
+                {hitAt && (
+                  <>
+                    <button
+                      type="button"
+                      className={hitAt.sphere ? 'active' : undefined}
+                      onClick={() => {
+                        commit({
+                          ...drawing,
+                          atoms: drawing.atoms.map((a) => a.id === hitAt.id
+                            ? (a.sphere
+                              ? { ...a, sphere: undefined, sphereColor: undefined, sphereRadius: undefined }
+                              : { ...a, sphere: true, sphereColor: a.sphereColor ?? SPHERE_COLOR_PRESETS[0].value, sphereRadius: a.sphereRadius ?? DEFAULT_SPHERE_RADIUS, showLabel: false })
+                            : a),
+                        });
+                      }}
+                    >
+                      {hitAt.sphere ? '◉' : '◯'} {L(hitAt.sphere ? 'Quitar esfera de sustituyente' : 'Mostrar como esfera R', hitAt.sphere ? 'Remove substituent sphere' : 'Show as R-sphere')}
+                    </button>
+                    {hitAt.sphere && (
+                      <div className="ctx-sphere-panel">
+                        <div className="ctx-sphere-colors">
+                          {SPHERE_COLOR_PRESETS.map((p) => {
+                            const sc = getSphereColors(p.value, documentStyle.darkCanvas);
+                            const isAct = (hitAt.sphereColor ?? SPHERE_COLOR_PRESETS[0].value).toLowerCase() === p.value.toLowerCase();
+                            return (
+                              <button
+                                key={p.value}
+                                type="button"
+                                className={`ctx-sphere-dot ${isAct ? 'active' : ''}`}
+                                style={{ background: sc.fill, borderColor: sc.stroke }}
+                                title={L(p.es, p.en)}
+                                onClick={() => commit({
+                                  ...drawing,
+                                  atoms: drawing.atoms.map((a) => a.id === hitAt.id ? { ...a, sphereColor: p.value } : a),
+                                })}
+                              />
+                            );
+                          })}
+                          <label className="ctx-color-dot ctx-color-custom" title={L('Color de esfera personalizado…', 'Custom sphere color…')}>
+                            +
+                            <input
+                              type="color"
+                              value={/^#[0-9a-fA-F]{6}$/.test(hitAt.sphereColor ?? '') ? (hitAt.sphereColor as string) : SPHERE_COLOR_PRESETS[0].value}
+                              onChange={(e) => commit({
+                                ...drawing,
+                                atoms: drawing.atoms.map((a) => a.id === hitAt.id ? { ...a, sphereColor: e.target.value } : a),
+                              })}
+                            />
+                          </label>
+                        </div>
+                        <div className="ctx-sphere-size">
+                          <span className="ctx-sphere-lbl">{L('Radio', 'Size')}</span>
+                          <button type="button" onClick={() => commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === hitAt.id ? { ...a, sphereRadius: Math.max(8, (a.sphereRadius ?? DEFAULT_SPHERE_RADIUS) - 2) } : a) })}>−</button>
+                          <span className="ctx-sphere-val">{hitAt.sphereRadius ?? DEFAULT_SPHERE_RADIUS}</span>
+                          <button type="button" onClick={() => commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === hitAt.id ? { ...a, sphereRadius: Math.min(28, (a.sphereRadius ?? DEFAULT_SPHERE_RADIUS) + 2) } : a) })}>+</button>
+                          <button
+                            type="button"
+                            className={`ctx-sphere-txt ${hitAt.showLabel ? 'active' : ''}`}
+                            title={L('Mostrar/ocultar texto dentro de la esfera', 'Toggle text inside sphere')}
+                            onClick={() => commit({ ...drawing, atoms: drawing.atoms.map((a) => a.id === hitAt.id ? { ...a, showLabel: !a.showLabel } : a) })}
+                          >
+                            R
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </>
                 )}
                 {hitBond && (
                   <div className="ctx-bond-row">

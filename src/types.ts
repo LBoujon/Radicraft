@@ -13,6 +13,9 @@ export type Atom = {
   highlight?: string;
   partialCharge?: 'δ+' | 'δ−';
   excited?: boolean;
+  sphere?: boolean;
+  sphereColor?: string;
+  sphereRadius?: number;
 };
 
 export type Bond = {
