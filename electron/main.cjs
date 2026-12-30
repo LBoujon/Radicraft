@@ -90,7 +90,7 @@ function createWindow() {
     ...(saved.x !== undefined && saved.y !== undefined ? { x: saved.x, y: saved.y } : {}),
     minWidth: 960,
     minHeight: 640,
-    title: 'Radicraft — Libre como un radical',
+    title: 'Radicraft — Free as a radical',
     ...(appIcon ? { icon: appIcon } : {}),
     autoHideMenuBar: true,
     backgroundColor: '#12151e',
