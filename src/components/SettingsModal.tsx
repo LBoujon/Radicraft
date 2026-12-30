@@ -80,6 +80,8 @@ type Props = {
   onChangeAutoLookupIupac: (enabled: boolean) => void;
   offlineMode: boolean;
   onChangeOfflineMode: (enabled: boolean) => void;
+  stickyGraphicTool?: boolean;
+  onChangeStickyGraphicTool?: (enabled: boolean) => void;
   customShortcuts: Record<string, string>;
   onChangeCustomShortcuts: (shortcuts: Record<string, string>) => void;
   onExportSettings: () => void;
@@ -115,6 +117,7 @@ export function SettingsModal(props: Props) {
     restoreSession, onChangeRestoreSession,
     autoLookupIupac, onChangeAutoLookupIupac,
     offlineMode, onChangeOfflineMode,
+    stickyGraphicTool = false, onChangeStickyGraphicTool,
     customShortcuts, onChangeCustomShortcuts,
     onExportSettings, onImportSettings, onResetDefaults,
     onClose,
@@ -592,6 +595,18 @@ export function SettingsModal(props: Props) {
                   <input type="checkbox" checked={autoLookupIupac} onChange={(e) => onChangeAutoLookupIupac(e.target.checked)} />
                 </label>
               </div>
+
+              {onChangeStickyGraphicTool && (
+                <div className="settings-card">
+                  <label className="settings-toggle-row">
+                    <div>
+                      <strong>{bi(lang, 'Colocación continua de flechas, símbolos y formas', 'Continuous placement for arrows, symbols & shapes')}</strong>
+                      <span>{bi(lang, 'Desactivado (recomendado): tras colocar una flecha o símbolo cambia a Selección para ajustarlo al instante. Activado: mantiene la herramienta lista para colocar varios seguidos (p. ej. cargas).', 'Off (recommended): switches to Select right after placing an arrow or symbol so you can edit it immediately. On: keeps the tool armed for stamping multiple items in a row (e.g. charges).')}</span>
+                    </div>
+                    <input type="checkbox" checked={stickyGraphicTool} onChange={(e) => onChangeStickyGraphicTool(e.target.checked)} />
+                  </label>
+                </div>
+              )}
 
               <div className="settings-card">
                 <div className="settings-card-title">{bi(lang, 'Copia de seguridad y restablecimiento', 'Backup & reset')}</div>

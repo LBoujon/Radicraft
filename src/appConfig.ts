@@ -261,6 +261,7 @@ export type StoredUserPrefs = {
   restoreSession: boolean;
   autoLookupIupac: boolean;
   offlineMode?: boolean;
+  stickyGraphicTool?: boolean;
   customShortcuts?: Record<string, string>;
 };
 
@@ -292,6 +293,7 @@ export function loadUserPrefs(): StoredUserPrefs {
     restoreSession: true,
     autoLookupIupac: false,
     offlineMode: false,
+    stickyGraphicTool: false,
     customShortcuts: {},
   };
   try {
@@ -334,6 +336,7 @@ export function loadUserPrefs(): StoredUserPrefs {
       restoreSession: typeof p.restoreSession === 'boolean' ? p.restoreSession : defaults.restoreSession,
       autoLookupIupac: typeof p.autoLookupIupac === 'boolean' ? p.autoLookupIupac : defaults.autoLookupIupac,
       offlineMode: typeof p.offlineMode === 'boolean' ? p.offlineMode : false,
+      stickyGraphicTool: typeof p.stickyGraphicTool === 'boolean' ? p.stickyGraphicTool : false,
       customShortcuts: p.customShortcuts && typeof p.customShortcuts === 'object' ? { ...p.customShortcuts } : {},
     };
   } catch {

@@ -97,6 +97,7 @@ export const SHORTCUT_CATALOG: ShortcutDef[] = [
   { id: 'action_new_tab', category: 'extra', labelEs: 'Nueva pestaña', labelEn: 'New tab', defaultKey: '' },
   { id: 'action_toggle_left_panel', category: 'extra', labelEs: 'Mostrar / ocultar barra izquierda', labelEn: 'Toggle left sidebar', defaultKey: 'q' },
   { id: 'action_toggle_right_panel', category: 'extra', labelEs: 'Mostrar / ocultar barra derecha', labelEn: 'Toggle right sidebar', defaultKey: 'e' },
+  { id: 'action_toggle_continuous', category: 'extra', labelEs: 'Alternar colocación continua (flechas/símbolos)', labelEn: 'Toggle continuous placement (arrows/symbols)', defaultKey: 'alt+c' },
 ];
 
 export const DEFAULT_SHORTCUTS: Record<string, string> = Object.fromEntries(

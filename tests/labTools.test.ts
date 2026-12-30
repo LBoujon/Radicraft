@@ -15,6 +15,7 @@ import {
 } from '../src/chemistry/stoichiometry.ts';
 import { parsePeptideSequence } from '../src/chemistry/peptideBuilder.ts';
 import { predictNmrOffline } from '../src/chemistry/nmrPredictor.ts';
+import { alignCleaned2DCoordinates } from '../src/chemistry/align2d.ts';
 import type { Drawing, Note } from '../src/types.ts';
 
 function makeMinimalPng(): Uint8Array {
@@ -40,6 +41,45 @@ const sampleDrawing: Drawing = {
   bonds: [{ id: 'b1', a: 'a1', b: 'a2', kind: 'single' }],
   notes: [{ id: 'n1', x: 120, y: 140, kind: 'text', text: 'MeOH' }],
 };
+
+describe('Robust 2D Clean Alignment (IRLS Procrustes)', () => {
+  it('keeps molecule orientation and core fixed when one atom is dragged far away', () => {
+    const bondLen = 54;
+    const ids = ['a0', 'a1', 'a2', 'a3', 'a4', 'a5'];
+    // Ideal regular hexagon rotated by 23 degrees at (300, 200)
+    const rot = (23 * Math.PI) / 180;
+    const ideal = new Map<string, { x: number; y: number }>();
+    const cleaned = new Map<string, { x: number; y: number }>();
+    ids.forEach((id, i) => {
+      const ang = (i * Math.PI) / 3;
+      const cx = Math.cos(ang);
+      const cy = Math.sin(ang);
+      // Cleaned coordinates in OCL arbitrary frame (different rotation & scale)
+      cleaned.set(id, { x: cx * 1.5, y: cy * 1.5 });
+      // Original canvas coordinates
+      ideal.set(id, {
+        x: 300 + (cx * Math.cos(rot) - cy * Math.sin(rot)) * bondLen,
+        y: 200 + (cx * Math.sin(rot) + cy * Math.cos(rot)) * bondLen,
+      });
+    });
+    const originals = new Map(ideal);
+    // Drag atom a0 320 px far away
+    originals.set('a0', { x: ideal.get('a0')!.x + 320, y: ideal.get('a0')!.y - 180 });
+    const bonds = ids.map((id, i) => ({ a: id, b: ids[(i + 1) % ids.length] }));
+
+    const aligned = alignCleaned2DCoordinates(ids, originals, cleaned, bonds, bondLen);
+    // All 5 untouched ring atoms must stay within < 0.5 px of their original positions (no rotation!)
+    for (const id of ids.slice(1)) {
+      const got = aligned.get(id)!;
+      const exp = ideal.get(id)!;
+      assert.ok(Math.hypot(got.x - exp.x, got.y - exp.y) < 0.5, `atom ${id} drifted too far`);
+    }
+    // Dragged atom a0 must snap back to its ideal ring position
+    const got0 = aligned.get('a0')!;
+    const exp0 = ideal.get('a0')!;
+    assert.ok(Math.hypot(got0.x - exp0.x, got0.y - exp0.y) < 0.5, 'dragged atom did not snap back');
+  });
+});
 
 describe('Editable PNG & SVG metadata roundtrip', () => {
   it('embeds and recovers a Drawing from PNG iTXt chunk', () => {

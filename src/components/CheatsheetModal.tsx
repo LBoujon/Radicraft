@@ -29,6 +29,7 @@ export function CheatsheetModal({ lang, onClose }: Props) {
             <div className="cs-row"><span><kbd>R</kbd> / <kbd>[</kbd> <kbd>]</kbd></span><span>{L('Rotar anillo, flecha, ciclo, orbital o espejo (+30° · Shift 15°)', 'Rotate ring, arrow, cycle, orbital or mirror (+30° · Shift 15°)')}</span></div>
             <div className="cs-row"><span><kbd>F</kbd></span><span>{L('Invertir flecha catalítica (lado/curvatura) o cis/trans', 'Flip catalytic arrow side/curvature or chain cis/trans')}</span></div>
             <div className="cs-row"><span><kbd>Tab</kbd></span><span>{L('Ángulo personalizado (anillo, flecha, orbital, espejo o selección)', 'Custom angle dialog (ring, arrow, orbital, mirror or selection)')}</span></div>
+            <div className="cs-row"><span><kbd>Alt+C</kbd></span><span>{L('Alternar colocación continua (repetir flechas/símbolos)', 'Toggle continuous placement (repeat arrows/symbols)')}</span></div>
           </div>
           <div className="cs-section">
             <h3>{L('Sobre átomo o enlace (Hover)', 'Hover atom or bond')}</h3>
