@@ -181,3 +181,26 @@ export function extractSvgDrawing(svgText: string): Drawing | null {
   if (!raw) return null;
   return parseDrawingPayload(unescapeXmlText(raw));
 }
+
+/**
+ * Embed an editable Radicraft Drawing JSON inside a CDXML XML comment.
+ * Comments are ignored by ChemDraw / DTD validators while remaining 100% lossless in Radicraft.
+ * Escapes "--" as "\u002d\u002d" so the JSON is always valid inside XML comments.
+ */
+export function injectCdxmlDrawing(cdxmlText: string, drawing: Drawing): string {
+  const { json } = serializeDrawingPayload(drawing);
+  const safeJson = json.replace(/--/g, '\\u002d\\u002d');
+  const comment = `<!-- radicraft-drawing:${safeJson} -->`;
+  const closeIdx = cdxmlText.lastIndexOf('</CDXML>');
+  if (closeIdx === -1) return `${cdxmlText}\n${comment}\n`;
+  return `${cdxmlText.slice(0, closeIdx)}${comment}\n${cdxmlText.slice(closeIdx)}`;
+}
+
+/** Extract an embedded Radicraft Drawing JSON from a CDXML XML comment. */
+export function extractCdxmlDrawing(cdxmlText: string): Drawing | null {
+  const m = cdxmlText.match(/<!--\s*radicraft-drawing:([\s\S]*?)-->/);
+  if (!m) return null;
+  const raw = m[1].trim();
+  if (!raw) return null;
+  return parseDrawingPayload(raw);
+}

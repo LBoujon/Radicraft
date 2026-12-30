@@ -1,6 +1,7 @@
 import type { DocumentStyle, Drawing, Note } from '../types';
 import { ATOMIC_NUMBERS } from '../chemistry/elements';
 import { PX_PER_PT, documentPresets, getStyleMetrics, pxToPt } from '../appConfig';
+import { injectCdxmlDrawing } from './radicraftMeta';
 
 function resolveCdxmlFontName(fontCss: string): string {
   const lower = fontCss.toLowerCase();
@@ -105,7 +106,10 @@ export function exportCdxml(drawing: Drawing, style: DocumentStyle = documentPre
       const face = ((n.bold ? 1 : 0) | (n.italic ? 2 : 0)) || 0;
       const faceAttr = face ? ` face="${face}"` : '';
       const kindAttr = n.kind === 'plus' ? ' RadicraftKind="plus"' : '';
-      return `    <t id="${tid}" p="${x} ${y}"${kindAttr}><s font="3" size="${noteSize}"${faceAttr}>${escapeXml(rawText)}</s></t>`;
+      const alignAttr = n.textAlign ? ` Justification="${n.textAlign === 'middle' ? 'Center' : n.textAlign === 'end' ? 'Right' : 'Left'}"` : '';
+      const colorAttr = n.color ? ` RadicraftColor="${escapeXml(n.color)}"` : '';
+      const sizeAttr = n.fontSize ? ` RadicraftFontSize="${n.fontSize}"` : '';
+      return `    <t id="${tid}" p="${x} ${y}"${alignAttr}${kindAttr}${colorAttr}${sizeAttr}><s font="3" size="${noteSize}"${faceAttr}>${escapeXml(rawText)}</s></t>`;
     }).join('\n');
 
   const arrowsXml = drawing.notes
@@ -141,7 +145,7 @@ export function exportCdxml(drawing: Drawing, style: DocumentStyle = documentPre
       return `    <graphic id="${gid}" BoundingBox="${x1} ${y1} ${x2} ${y2}" GraphicType="Bracket" BracketType="SquarePair" BracketUsage="${usage}"${labelAttr} RadicraftKind="${n.kind}"/>`;
     }).join('\n');
 
-  return `<?xml version="1.0" encoding="UTF-8" ?>
+  const cdxml = `<?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE CDXML SYSTEM "http://www.cambridgesoft.com/xml/cdxml.dtd" >
 <CDXML CreationProgram="Radicraft" BondLength="${bondLenPt}" LineWidth="${lineWidthPt}" BoldWidth="${boldWidthPt}" BondSpacing="${bondSpacingPct}" HashSpacing="${hashSpacingPt}" MarginWidth="${marginWidthPt}" ChainAngle="120" LabelFont="3" LabelSize="${labelSizePt}" LabelFace="${labelFace}" CaptionFont="3" CaptionSize="${labelSizePt}">
   <colortable>
@@ -162,4 +166,5 @@ ${bracketsXml}
   </page>
 </CDXML>
 `;
+  return injectCdxmlDrawing(cdxml, drawing);
 }

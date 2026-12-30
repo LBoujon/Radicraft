@@ -463,8 +463,11 @@ export function NmrModal({
     const maxBx = Math.max(minBx, SVG_W - PAD_R - bw - 4);
     const minBy = PAD_T + 4;
     const maxBy = Math.max(minBy, PAD_T + PLOT_H - bh - 4);
+    const defaultBy = (nucleus === '1H' && showIntegrals)
+      ? Math.round(PAD_T + PLOT_H * 0.30)
+      : PAD_T + 6;
     const bx = Math.max(minBx, Math.min(maxBx, insetPos?.x ?? PAD_L + 14));
-    const by = Math.max(minBy, Math.min(maxBy, insetPos?.y ?? PAD_T + 6));
+    const by = Math.max(minBy, Math.min(maxBy, insetPos?.y ?? defaultBy));
     const innerL = bx + 10;
     const innerR = bx + bw - 10;
     const innerT = by + 16;
@@ -799,14 +802,46 @@ export function NmrModal({
           </label>
 
           {nucleus === '1H' && (
-            <label className="nmr-check">
-              <input
-                type="checkbox"
-                checked={showIntegrals}
-                onChange={(e) => setShowIntegrals(e.target.checked)}
-              />
-              <span>{bi(lang, 'Integrales', 'Integrals')}</span>
-            </label>
+            <>
+              <label className="nmr-check">
+                <input
+                  type="checkbox"
+                  checked={showIntegrals}
+                  onChange={(e) => setShowIntegrals(e.target.checked)}
+                />
+                <span>{bi(lang, 'Integrales', 'Integrals')}</span>
+              </label>
+              {(effectiveEngine === 'offline' || prediction?.source === 'offline') && (
+                <>
+                  <label
+                    className="nmr-check"
+                    title={bi(lang, 'Incluir protones lábiles intercambiables (OH, NH, SH) en el modo local', 'Include labile exchangeable protons (OH, NH, SH) in local mode')}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={showExchangeable}
+                      onChange={(e) => setShowExchangeable(e.target.checked)}
+                    />
+                    <span>OH/NH</span>
+                  </label>
+                  <label
+                    className="nmr-check"
+                    title={bi(
+                      lang,
+                      'Aproximación de primer orden (regla n+1): trata los protones CH₂ diastereotópicos como equivalentes (sin desdoblamiento geminal ²J), unifica constantes ³J casi iguales y desactiva el efecto roofing AB. Útil para comparar con predicciones simplificadas como nmrdb.org; desactivada muestra el desdoblamiento AB/ABX real.',
+                      'First-order approximation (n+1 rule): treats diastereotopic CH₂ protons as equivalent (no geminal ²J splitting), merges near-equal ³J couplings, and disables AB roofing. Useful to compare with simplified predictions like nmrdb.org; disabled shows realistic AB/ABX splitting.',
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={firstOrderOnly}
+                      onChange={(e) => setFirstOrderOnly(e.target.checked)}
+                    />
+                    <span>{bi(lang, '1.ᵉʳ orden', '1st order')}</span>
+                  </label>
+                </>
+              )}
+            </>
           )}
           {nucleus === '13C' && (
             <>
@@ -882,37 +917,6 @@ export function NmrModal({
                 {bi(lang, 'Offline (local)', 'Offline (local)')}
               </button>
             </div>
-
-            {nucleus === '1H' && (effectiveEngine === 'offline' || prediction?.source === 'offline') && (
-              <>
-                <label
-                  className="nmr-check"
-                  title={bi(lang, 'Incluir protones lábiles intercambiables (OH, NH, SH) en el modo local', 'Include labile exchangeable protons (OH, NH, SH) in local mode')}
-                >
-                  <input
-                    type="checkbox"
-                    checked={showExchangeable}
-                    onChange={(e) => setShowExchangeable(e.target.checked)}
-                  />
-                  <span>OH/NH</span>
-                </label>
-                <label
-                  className="nmr-check"
-                  title={bi(
-                    lang,
-                    'Aproximación de primer orden (regla n+1): trata los protones CH₂ diastereotópicos como equivalentes (sin desdoblamiento geminal ²J), unifica constantes ³J casi iguales y desactiva el efecto roofing AB. Útil para comparar con predicciones simplificadas como nmrdb.org; desactivada muestra el desdoblamiento AB/ABX real.',
-                    'First-order approximation (n+1 rule): treats diastereotopic CH₂ protons as equivalent (no geminal ²J splitting), merges near-equal ³J couplings, and disables AB roofing. Useful to compare with simplified predictions like nmrdb.org; disabled shows realistic AB/ABX splitting.',
-                  )}
-                >
-                  <input
-                    type="checkbox"
-                    checked={firstOrderOnly}
-                    onChange={(e) => setFirstOrderOnly(e.target.checked)}
-                  />
-                  <span>{bi(lang, '1.ᵉʳ orden', '1st order')}</span>
-                </label>
-              </>
-            )}
 
             <div className="nmr-actions">
               <button type="button" className="outline-btn" onClick={handleCopyAcs} disabled={signals.length === 0}>

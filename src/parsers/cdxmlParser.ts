@@ -1,5 +1,6 @@
 import type { Atom, Bond, Drawing, Note, NoteKind } from '../types';
 import { Z_TO_ELEMENT } from '../chemistry/elements.ts';
+import { extractCdxmlDrawing } from '../export/radicraftMeta.ts';
 
 interface SimpleTag {
   attrs: Record<string, string>;
@@ -179,7 +180,31 @@ function extractTagsFromXml(xmlText: string): {
   };
 }
 
+function remapDrawingIds(drawing: Drawing): Drawing {
+  const nonce = Math.random().toString(36).slice(2, 6);
+  const atomIdMap = new Map<string, string>();
+  const atoms: Atom[] = drawing.atoms.map((a, i) => {
+    const nid = `cdx_a_${i}_${nonce}`;
+    atomIdMap.set(a.id, nid);
+    return { ...a, id: nid };
+  });
+  const bonds: Bond[] = drawing.bonds.flatMap((b, i) => {
+    const a = atomIdMap.get(b.a);
+    const end = atomIdMap.get(b.b);
+    if (!a || !end) return [];
+    return [{ ...b, id: `cdx_b_${i}_${nonce}`, a, b: end }];
+  });
+  const notes: Note[] = drawing.notes.map((n, i) => ({
+    ...n,
+    id: `cdx_n_${i}_${nonce}`,
+  }));
+  return { atoms, bonds, notes };
+}
+
 export function parseCdxml(xmlText: string): Drawing {
+  const embedded = extractCdxmlDrawing(xmlText);
+  if (embedded) return remapDrawingIds(embedded);
+
   const { nodes: rawNodes, bonds: rawBonds, texts: rawTexts, arrows: rawArrows, graphics: rawGraphics } =
     extractTagsFromXml(xmlText);
   if (!rawNodes.length) throw new Error('No se encontraron átomos en el archivo CDXML.');
@@ -230,12 +255,19 @@ export function parseCdxml(xmlText: string): Drawing {
     const tx = parseFloat(xs);
     const ty = parseFloat(ys);
     if (!Number.isFinite(tx) || !Number.isFinite(ty)) return;
+    const justification = t.attrs.Justification;
+    const textAlign: Note['textAlign'] =
+      justification === 'Center' ? 'middle' : justification === 'Right' ? 'end' : justification === 'Left' ? 'start' : undefined;
+    const fontSize = t.attrs.RadicraftFontSize ? Number(t.attrs.RadicraftFontSize) : undefined;
     notes.push({
       id: `cdxt_${i}_${Math.random().toString(36).slice(2, 6)}`,
       x: 450 + (tx - cx) * scale,
       y: 270 + (ty - cy) * scale,
       kind: t.attrs.RadicraftKind === 'plus' || txt === '+' ? 'plus' : 'text',
       text: txt,
+      ...(Number.isFinite(fontSize) && fontSize! > 0 ? { fontSize } : {}),
+      ...(textAlign ? { textAlign } : {}),
+      ...(t.attrs.RadicraftColor ? { color: t.attrs.RadicraftColor } : {}),
     });
   });
 

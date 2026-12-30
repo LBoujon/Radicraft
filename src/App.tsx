@@ -3028,7 +3028,14 @@ export default function App() {
     setNotice(`Perfil de energía (${states.length} estados) insertado en el lienzo`);
   };
   const buildCatalyticCycleNotes = (cx: number, cy: number, cfg = cycleConfig): { atoms: Atom[]; bonds: Bond[]; notes: Note[] } => {
-    const { steps, radius: R, preset, angle: rotOffset } = cfg;
+    const { steps, preset, angle: rotOffset } = cfg;
+    const sc = activeBondLen / 34;
+    const R = Math.round(cfg.radius * sc);
+    const nodeFont = Math.max(13, Math.round(documentStyle.labelSize * 0.72));
+    const titleFont = Math.max(14, Math.round(documentStyle.labelSize * 0.78));
+    const sideFont = Math.max(12, Math.round(documentStyle.labelSize * 0.64));
+    const stepFont = Math.max(10, Math.round(documentStyle.labelSize * 0.42));
+    const cycStroke = Math.max(arrowWidth, Number((documentStyle.bondWidth * 1.05).toFixed(2)));
     const color = '#4f46e5';
     const sideColor = '#0ea5e9';
     const gapDeg = steps <= 3 ? 34 : steps === 4 ? 28 : 22;
@@ -3037,7 +3044,7 @@ export default function App() {
       ? 'Suzuki–Miyaura'
       : preset === 'heck'
         ? 'Mizoroki–Heck'
-        : L(`Ciclo (${steps})`, `Cycle (${steps})`);
+        : `Cycle (${steps})`;
     const newAtoms: Atom[] = [];
     const newBonds: Bond[] = [];
     const newNotes: Note[] = [
@@ -3047,7 +3054,7 @@ export default function App() {
         y: cy,
         kind: 'text',
         text: titleText,
-        fontSize: 13,
+        fontSize: titleFont,
         bold: true,
         textAlign: 'middle',
         color,
@@ -3120,17 +3127,17 @@ export default function App() {
     };
     const stepSpecs: StepSpec[] = preset === 'suzuki'
       ? [
-          { name: L('Adición oxidativa', 'Oxidative addition'), arrowKind: 'converge', inStruct: 'ar_x' },
-          { name: L('Transmetalación', 'Transmetallation'), arrowKind: 'inout', inStruct: 'r_boh2', inLabel: '+ Base', outLabel: '[X–B(OH)₂]' },
-          { name: L('Elim. reductora', 'Reductive elim.'), arrowKind: 'diverge', outStruct: 'ar_r' },
+          { name: 'Oxidative addition', arrowKind: 'converge', inStruct: 'ar_x' },
+          { name: 'Transmetallation', arrowKind: 'inout', inStruct: 'r_boh2', inLabel: '+ Base', outLabel: '[X–B(OH)₂]' },
+          { name: 'Reductive elim.', arrowKind: 'diverge', outStruct: 'ar_r' },
         ]
       : preset === 'heck'
         ? [
-            { name: L('Adición oxidativa', 'Oxidative addition'), arrowKind: 'converge', inStruct: 'ar_x' },
-            { name: L('Coordinación', 'Coordination'), arrowKind: 'converge', inStruct: 'alkene_r' },
-            { name: L('Inserción migratoria', 'Migratory insertion'), arrowKind: 'none' },
-            { name: L('β-Eliminación de H', 'β-Hydride elim.'), arrowKind: 'diverge', outStruct: 'trans_alkene' },
-            { name: L('Elim. reductora', 'Reductive elim.'), arrowKind: 'inout', inLabel: 'Base', outLabel: 'Base–HX' },
+            { name: 'Oxidative addition', arrowKind: 'converge', inStruct: 'ar_x' },
+            { name: 'Coordination', arrowKind: 'converge', inStruct: 'alkene_r' },
+            { name: 'Migratory insertion', arrowKind: 'none' },
+            { name: 'β-Hydride elim.', arrowKind: 'diverge', outStruct: 'trans_alkene' },
+            { name: 'Reductive elim.', arrowKind: 'inout', inLabel: 'Base', outLabel: 'Base–HX' },
           ]
         : [];
 
@@ -3142,9 +3149,9 @@ export default function App() {
       const aNodeDeg = -90 + rotOffset + (360 / steps) * i;
       const aNode = (aNodeDeg * Math.PI) / 180;
       const cosN = Math.cos(aNode), sinN = Math.sin(aNode);
-      const nodePad = preset ? (Math.abs(cosN) < 0.35 ? (sinN > 0 ? 22 : 18) : 14) : 6;
+      const nodePad = (preset ? (Math.abs(cosN) < 0.35 ? (sinN > 0 ? 22 : 18) : 14) : 6) * sc;
       const nx = cx + cosN * (R + nodePad);
-      const ny = cy + sinN * (R + nodePad) + (Math.abs(cosN) >= 0.35 ? 4 : 0);
+      const ny = cy + sinN * (R + nodePad) + (Math.abs(cosN) >= 0.35 ? 4 * sc : 0);
       const nodeAlign = preset ? alignForX(cosN * 100) : 'middle';
       newNotes.push({
         id: id(),
@@ -3152,7 +3159,7 @@ export default function App() {
         y: ny,
         kind: 'text',
         text: nodeLabels[i],
-        fontSize: 13,
+        fontSize: nodeFont,
         bold: true,
         textAlign: nodeAlign,
       });
@@ -3160,10 +3167,11 @@ export default function App() {
       // Mizoroki-Heck pi-complex (node 2): add coordinated alkene + 2 curved electron-pushing arrows
       if (preset === 'heck' && i === 2) {
         const Lbond = activeBondLen;
-        const px = nodeAlign === 'start' ? nx + 34 : nodeAlign === 'end' ? nx - 34 : nx;
-        const c1: Atom = { id: id(), element: 'C', x: px - Lbond / 2, y: ny + 26 };
-        const c2: Atom = { id: id(), element: 'C', x: px + Lbond / 2, y: ny + 26 };
-        const rAtom: Atom = { id: id(), element: 'R', x: px + Lbond, y: ny + 26 + Lbond * Math.sin(Math.PI / 3) };
+        const px = nodeAlign === 'start' ? nx + 34 * sc : nodeAlign === 'end' ? nx - 34 * sc : nx;
+        const alkY = ny + 28 * sc;
+        const c1: Atom = { id: id(), element: 'C', x: px - Lbond / 2, y: alkY };
+        const c2: Atom = { id: id(), element: 'C', x: px + Lbond / 2, y: alkY };
+        const rAtom: Atom = { id: id(), element: 'R', x: px + Lbond, y: alkY + Lbond * Math.sin(Math.PI / 3) };
         newAtoms.push(c1, c2, rAtom);
         newBonds.push(
           { id: id(), a: c1.id, b: c2.id, kind: 'double' },
@@ -3172,28 +3180,28 @@ export default function App() {
         // Electron-pushing arrow 1: Ar–Pd bond -> C1 of alkene
         newNotes.push({
           id: id(),
-          x: px - 18,
-          y: ny + 14,
+          x: px - 18 * sc,
+          y: ny + 15 * sc,
           kind: 'curved',
-          length: 22,
+          length: Math.round(22 * sc),
           angle: 78,
           flip: true,
-          cy: 13,
-          strokeWidth: 1.5,
-          color: '#2563eb',
+          cy: Math.round(13 * sc),
+          strokeWidth: Math.max(1.5, Number((documentStyle.bondWidth * 0.9).toFixed(2))),
+          color: '#dc2626',
         });
         // Electron-pushing arrow 2: alkene pi-bond -> Pd(II)
         newNotes.push({
           id: id(),
-          x: px + 9,
-          y: ny + 14,
+          x: px + 9 * sc,
+          y: ny + 15 * sc,
           kind: 'curved',
-          length: 20,
+          length: Math.round(20 * sc),
           angle: -108,
           flip: true,
-          cy: 12,
-          strokeWidth: 1.5,
-          color: '#2563eb',
+          cy: Math.round(12 * sc),
+          strokeWidth: Math.max(1.5, Number((documentStyle.bondWidth * 0.9).toFixed(2))),
+          color: '#dc2626',
         });
       }
 
@@ -3213,43 +3221,43 @@ export default function App() {
         kind: 'arc_arrow',
         radius: R,
         sweepDeg,
-        strokeWidth: arrowWidth,
+        strokeWidth: cycStroke,
         angle: tangentDeg,
         color,
       });
 
       const spec = stepSpecs[i];
       if (spec) {
-        // Step name neatly inside the cycle arc
-        const innerR = Math.max(46, R - 34);
+        // Step name neatly inside the cycle arc with generous clearance from arcs
+        const innerR = Math.max(44 * sc, R - 52 * sc);
         newNotes.push({
           id: id(),
           x: cx + ox * innerR,
           y: cy + oy * innerR,
           kind: 'text',
           text: spec.name,
-          fontSize: 10.5,
+          fontSize: stepFont,
           textAlign: 'middle',
           color: '#64748b',
         });
 
         if (spec.arrowKind === 'converge') {
-          const len = 68;
+          const len = Math.round(68 * sc);
           newNotes.push({
             id: id(),
             x: mx,
             y: my,
             kind: 'arc_converge',
             length: len,
-            strokeWidth: arrowWidth,
+            strokeWidth: cycStroke,
             angle: tangentDeg,
             flip: false,
             color: sideColor,
           });
           const tailX = mx - len * 0.82 * tx + len * 0.56 * ox;
           const tailY = my - len * 0.82 * ty + len * 0.56 * oy;
-          const lx = tailX + ox * 18 - tx * 10;
-          const ly = tailY + oy * 18 - ty * 10;
+          const lx = tailX + ox * 18 * sc - tx * 10 * sc;
+          const ly = tailY + oy * 18 * sc - ty * 10 * sc;
           const align = alignForX(lx - cx);
           if (spec.inStruct) {
             placeGenericStructure(spec.inStruct, lx, ly, align);
@@ -3260,14 +3268,14 @@ export default function App() {
               y: ly,
               kind: 'text',
               text: spec.inLabel,
-              fontSize: 12,
+              fontSize: sideFont,
               bold: true,
               textAlign: align,
               color: sideColor,
             });
           }
         } else if (spec.arrowKind === 'inout') {
-          const len = 84;
+          const len = Math.round(84 * sc);
           const g = getArcInOutGeometry(len, false);
           newNotes.push({
             id: id(),
@@ -3275,7 +3283,7 @@ export default function App() {
             y: my,
             kind: 'arc_inout',
             length: len,
-            strokeWidth: arrowWidth,
+            strokeWidth: cycStroke,
             angle: tangentDeg,
             flip: false,
             color: sideColor,
@@ -3283,19 +3291,19 @@ export default function App() {
           const outDist = Math.abs(g.y1);
           const span = Math.abs(g.x1);
           if (spec.inStruct || spec.inLabel) {
-            const lx = mx - (span + 14) * tx + (outDist + 18) * ox;
-            const ly = my - (span + 14) * ty + (outDist + 18) * oy;
+            const lx = mx - (span + 14 * sc) * tx + (outDist + 18 * sc) * ox;
+            const ly = my - (span + 14 * sc) * ty + (outDist + 18 * sc) * oy;
             const align = smartAlign(lx, mx);
             if (spec.inStruct) {
-              placeGenericStructure(spec.inStruct, lx, ly + 6, align);
+              placeGenericStructure(spec.inStruct, lx, ly + 6 * sc, align);
               if (spec.inLabel) {
                 newNotes.push({
                   id: id(),
                   x: lx,
-                  y: ly + 42,
+                  y: ly + 42 * sc,
                   kind: 'text',
                   text: spec.inLabel,
-                  fontSize: 11,
+                  fontSize: sideFont,
                   bold: true,
                   textAlign: align,
                   color: sideColor,
@@ -3308,7 +3316,7 @@ export default function App() {
                 y: ly,
                 kind: 'text',
                 text: spec.inLabel,
-                fontSize: 11.5,
+                fontSize: sideFont,
                 bold: true,
                 textAlign: align,
                 color: sideColor,
@@ -3316,8 +3324,8 @@ export default function App() {
             }
           }
           if (spec.outStruct || spec.outLabel) {
-            const lx = mx + (span + 14) * tx + (outDist + 18) * ox;
-            const ly = my + (span + 14) * ty + (outDist + 18) * oy;
+            const lx = mx + (span + 14 * sc) * tx + (outDist + 18 * sc) * ox;
+            const ly = my + (span + 14 * sc) * ty + (outDist + 18 * sc) * oy;
             const align = smartAlign(lx, mx);
             if (spec.outStruct) {
               placeGenericStructure(spec.outStruct, lx, ly, align);
@@ -3328,7 +3336,7 @@ export default function App() {
                 y: ly,
                 kind: 'text',
                 text: spec.outLabel,
-                fontSize: 11.5,
+                fontSize: sideFont,
                 bold: true,
                 textAlign: align,
                 color: '#10b981',
@@ -3336,7 +3344,7 @@ export default function App() {
             }
           }
         } else if (spec.arrowKind === 'diverge') {
-          const rDiv = 66;
+          const rDiv = Math.round(66 * sc);
           const sDiv = 68;
           const hDiv = ((sDiv / 2) * Math.PI) / 180;
           const x1 = -rDiv * Math.sin(hDiv);
@@ -3354,7 +3362,7 @@ export default function App() {
             kind: 'arc_arrow',
             radius: rDiv,
             sweepDeg: sDiv,
-            strokeWidth: arrowWidth,
+            strokeWidth: cycStroke,
             angle: rotDeg,
             flip: true,
             color: '#10b981',
@@ -3362,8 +3370,8 @@ export default function App() {
           if (spec.outStruct || spec.outLabel) {
             const tipX = px + (-x1 * Math.cos(rot) - y1 * Math.sin(rot));
             const tipY = py + (-x1 * Math.sin(rot) + y1 * Math.cos(rot));
-            const lx = tipX + ox * 18 + tx * 12;
-            const ly = tipY + oy * 18 + ty * 12;
+            const lx = tipX + ox * 18 * sc + tx * 12 * sc;
+            const ly = tipY + oy * 18 * sc + ty * 12 * sc;
             const align = alignForX(lx - cx);
             if (spec.outStruct) {
               placeGenericStructure(spec.outStruct, lx, ly, align);
@@ -3374,7 +3382,7 @@ export default function App() {
                 y: ly,
                 kind: 'text',
                 text: spec.outLabel,
-                fontSize: 12,
+                fontSize: sideFont,
                 bold: true,
                 textAlign: align,
                 color: '#10b981',
@@ -4408,11 +4416,45 @@ export default function App() {
       setNotice(error instanceof Error ? error.message : 'No se pudo exportar PNG.');
     }
   };
+  const writeTextToClipboard = async (text: string): Promise<boolean> => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // Fallback below for non-HTTPS or browsers denying async clipboard write
+    }
+    try {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.setAttribute('readonly', '');
+      textarea.style.position = 'fixed';
+      textarea.style.top = '-9999px';
+      textarea.style.left = '-9999px';
+      document.body.appendChild(textarea);
+      textarea.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(textarea);
+      return ok;
+    } catch {
+      return false;
+    }
+  };
   const copyCdxmlToClipboard = async () => {
     try {
-      const cdxml = exportCdxml(drawing, documentStyle);
-      await navigator.clipboard.writeText(cdxml);
-      setNotice(L('CDXML copiado al portapapeles (compatible con ChemDraw)', 'CDXML copied to clipboard (ChemDraw compatible)'));
+      const target = getExportDrawing();
+      const cdxml = exportCdxml(target, documentStyle);
+      const ok = await writeTextToClipboard(cdxml);
+      if (ok) {
+        setNotice(
+          target === drawing
+            ? L('CDXML copiado al portapapeles (compatible con ChemDraw)', 'CDXML copied to clipboard (ChemDraw compatible)')
+            : L('CDXML de la selección copiado al portapapeles', 'Selection CDXML copied to clipboard')
+        );
+      } else {
+        setNotice(L('No se pudo copiar CDXML al portapapeles', 'Could not copy CDXML to clipboard'));
+      }
     } catch {
       setNotice(L('No se pudo copiar CDXML al portapapeles', 'Could not copy CDXML to clipboard'));
     }
@@ -4420,8 +4462,8 @@ export default function App() {
   const copySvgToClipboard = async () => {
     try {
       const { svg } = makeExportSvg();
-      await navigator.clipboard.writeText(new XMLSerializer().serializeToString(svg));
-      setNotice('SVG copiado al portapapeles');
+      const ok = await writeTextToClipboard(new XMLSerializer().serializeToString(svg));
+      setNotice(ok ? L('SVG copiado al portapapeles', 'SVG copied to clipboard') : L('No se pudo copiar el SVG.', 'Could not copy SVG.'));
     } catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo copiar el SVG.'); }
   };
   const copyPngToClipboard = async () => {
@@ -4544,7 +4586,8 @@ export default function App() {
       }
       let imported: Drawing;
       if (name.endsWith('.cdxml')) {
-        imported = kekulizeAromatic(parseCdxml(text));
+        const parsed = parseCdxml(text);
+        imported = /<!--\s*radicraft-drawing:/i.test(text) ? parsed : kekulizeAromatic(parsed);
       } else if (name.endsWith('.xyz')) {
         const mol = OCL.Molecule.fromMolfile(parseXyzToMolfile(text));
         readCall(mol, 'inventCoordinates', [{ keepHydrogens: false, seed: 1 }]);
@@ -4699,8 +4742,13 @@ export default function App() {
     if (physChem.cLogP !== undefined || physChem.tpsa !== undefined) {
       parts.push(`cLogP: ${physChem.cLogP?.toFixed(2) ?? '—'} | TPSA: ${physChem.tpsa?.toFixed(1) ?? '—'} A² | HBD/HBA: ${physChem.hbd ?? 0}/${physChem.hba ?? 0}`);
     }
-    navigator.clipboard?.writeText(parts.join('\n'));
-    setNotice(L('Ficha completa copiada al portapapeles', 'Full summary copied to clipboard'));
+    void writeTextToClipboard(parts.join('\n')).then((ok) => {
+      setNotice(
+        ok
+          ? L('Ficha completa copiada al portapapeles', 'Full summary copied to clipboard')
+          : L('No se pudo copiar al portapapeles', 'Could not copy to clipboard')
+      );
+    });
   };
   const addTab = () => {
     const nextNum = tabs.length + 1;
@@ -4774,44 +4822,21 @@ export default function App() {
         const atoms = drawing.atoms.filter((a) => selected.includes(a.id));
         const bonds = drawing.bonds.filter((b) => selected.includes(b.a) && selected.includes(b.b));
         const notes = drawing.notes.filter((n) => selected.includes(n.id));
-        setInternalClipboard({ atoms, bonds, notes });
-        if (activeCanonicalSmiles) navigator.clipboard?.writeText(activeCanonicalSmiles).catch(() => {});
-        setNotice('Selección copiada');
+        const selectionDrawing: Drawing = { atoms, bonds, notes };
+        setInternalClipboard(selectionDrawing);
+        try {
+          const cdxml = exportCdxml(selectionDrawing, documentStyle);
+          void writeTextToClipboard(cdxml);
+        } catch {
+          if (activeCanonicalSmiles) void writeTextToClipboard(activeCanonicalSmiles);
+        }
+        setNotice(L('Selección copiada', 'Selection copied'));
       }
       return;
     }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v') {
-      event.preventDefault();
-      navigator.clipboard.readText().then((text) => {
-        const value = text.trim();
-        if (value && value !== activeCanonicalSmiles) {
-          try {
-            const imported = value.includes('<CDXML')
-              ? parseCdxml(value)
-              : value.includes('V2000') || value.includes('M  END')
-                ? drawingFromMolecule(OCL.Molecule.fromMolfile(value))
-                : (() => {
-                    const mol = OCL.Molecule.fromSmiles(value);
-                    readCall(mol, 'inventCoordinates', [{ keepHydrogens: false, seed: 1 }]);
-                    return drawingFromMolecule(mol);
-                  })();
-            appendOrReplaceDrawing(kekulizeAromatic(imported), drawing.atoms.length ? 'append' : 'replace');
-            setNotice('Estructura añadida desde el portapapeles');
-            return;
-          } catch { /* fall through to internal clipboard */ }
-        }
-        if (internalClipboard && (internalClipboard.atoms.length || internalClipboard.notes.length)) {
-          const copies = internalClipboard.atoms.map((a) => ({ ...a, id: id(), x: a.x + 32, y: a.y + 32 }));
-          const map = new Map(internalClipboard.atoms.map((a, i) => [a.id, copies[i].id]));
-          const bonds = internalClipboard.bonds.map((b) => ({ ...b, id: id(), a: map.get(b.a)!, b: map.get(b.b)! }));
-          const notes = internalClipboard.notes.map((n) => ({ ...n, id: id(), x: n.x + 32, y: n.y + 32 }));
-          commit({ ...drawing, atoms: [...drawing.atoms, ...copies], bonds: [...drawing.bonds, ...bonds], notes: [...drawing.notes, ...notes] });
-          setSelected([...copies.map((a) => a.id), ...notes.map((n) => n.id)]);
-          setNotice('Fragmento pegado');
-        } else {
-          setNotice('El portapapeles no contiene un SMILES o MOL válido');
-        }
-      }).catch(() => setNotice('No se pudo leer el portapapeles'));
+      // Handled by the native window 'paste' listener below so it works reliably
+      // across browsers (Chrome, Firefox, Safari) and without clipboard permission prompts.
       return;
     }
     if (event.key === 'Delete' || event.key === 'Backspace') {
@@ -5052,13 +5077,89 @@ export default function App() {
       if (event.key === '-') { setTool('bond'); return; }
       if (event.key === '=') { setTool('double'); return; }
     }
-  }, [activeCanonicalSmiles, appendOrReplaceDrawing, arrowAngle, atomMap, commit, drawing, duplicateSelection, hovered, internalClipboard, mirrorAngle, orbitalAngle, redo, removeSelection, ringAngle, rotateSelectionByDegrees, selected, settingsOpen, shortcutByCombo, tool, undo]);
+  }, [L, activeCanonicalSmiles, arrowAngle, atomMap, commit, documentStyle, drawing, duplicateSelection, hovered, mirrorAngle, orbitalAngle, redo, removeSelection, ringAngle, rotateSelectionByDegrees, selected, settingsOpen, shortcutByCombo, tool, undo]);
+  const handlePaste = useCallback((event: ClipboardEvent) => {
+    const target = event.target;
+    if (
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      (target instanceof HTMLElement && target.isContentEditable)
+    ) {
+      return;
+    }
+    if (settingsOpen) return;
+
+    const clipboardData = event.clipboardData;
+    const files = clipboardData?.files;
+    if (files && files.length > 0) {
+      const chemFile = Array.from(files).find((f) =>
+        /\.(cdxml|mol|sdf|xyz|cif|pdb|com|gjf|inp|json)$/i.test(f.name)
+      );
+      if (chemFile) {
+        event.preventDefault();
+        openMolFile(chemFile, drawing.atoms.length ? 'append' : 'replace');
+        return;
+      }
+    }
+
+    const rawText =
+      clipboardData?.getData('chemical/x-cdxml') ||
+      clipboardData?.getData('text/plain') ||
+      clipboardData?.getData('text/xml') ||
+      clipboardData?.getData('application/xml') ||
+      '';
+    const value = rawText.trim();
+    event.preventDefault();
+
+    if (value && value !== activeCanonicalSmiles) {
+      const isCdxml = /<cdxml\b/i.test(value);
+      const isRadicraftCdxml = isCdxml && /<!--\s*radicraft-drawing:/i.test(value);
+      try {
+        const imported = isCdxml
+          ? parseCdxml(value)
+          : value.includes('V2000') || value.includes('M  END')
+            ? drawingFromMolecule(OCL.Molecule.fromMolfile(value))
+            : (() => {
+                const mol = OCL.Molecule.fromSmiles(value);
+                readCall(mol, 'inventCoordinates', [{ keepHydrogens: false, seed: 1 }]);
+                return drawingFromMolecule(mol);
+              })();
+        const finalDrawing = isRadicraftCdxml ? imported : kekulizeAromatic(imported);
+        appendOrReplaceDrawing(finalDrawing, drawing.atoms.length || drawing.notes.length ? 'append' : 'replace');
+        setNotice(isCdxml ? L('CDXML pegado desde el portapapeles', 'CDXML pasted from clipboard') : L('Estructura añadida desde el portapapeles', 'Structure added from clipboard'));
+        return;
+      } catch (error) {
+        if (isCdxml) {
+          setNotice(error instanceof Error ? error.message : L('Archivo CDXML inválido.', 'Invalid CDXML file.'));
+          return;
+        }
+        /* fall through to internal clipboard */
+      }
+    }
+
+    if (internalClipboard && (internalClipboard.atoms.length || internalClipboard.notes.length)) {
+      const copies = internalClipboard.atoms.map((a) => ({ ...a, id: id(), x: a.x + 32, y: a.y + 32 }));
+      const map = new Map(internalClipboard.atoms.map((a, i) => [a.id, copies[i].id]));
+      const bonds = internalClipboard.bonds.map((b) => ({ ...b, id: id(), a: map.get(b.a)!, b: map.get(b.b)! }));
+      const notes = internalClipboard.notes.map((n) => ({ ...n, id: id(), x: n.x + 32, y: n.y + 32 }));
+      commit({ ...drawing, atoms: [...drawing.atoms, ...copies], bonds: [...drawing.bonds, ...bonds], notes: [...drawing.notes, ...notes] });
+      setSelected([...copies.map((a) => a.id), ...notes.map((n) => n.id)]);
+      setNotice(L('Fragmento pegado', 'Fragment pasted'));
+    } else {
+      setNotice(L('El portapapeles no contiene un CDXML, SMILES o MOL válido', 'Clipboard does not contain valid CDXML, SMILES, or MOL'));
+    }
+  }, [L, activeCanonicalSmiles, appendOrReplaceDrawing, commit, drawing, internalClipboard, openMolFile, settingsOpen]);
   useEffect(() => {
     const onKeyUp = (e: KeyboardEvent) => { if (e.code === 'Space') setSpacePanning(false); };
     window.addEventListener('keydown', handleKey);
     window.addEventListener('keyup', onKeyUp);
-    return () => { window.removeEventListener('keydown', handleKey); window.removeEventListener('keyup', onKeyUp); };
-  }, [handleKey]);
+    window.addEventListener('paste', handlePaste);
+    return () => {
+      window.removeEventListener('keydown', handleKey);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('paste', handlePaste);
+    };
+  }, [handleKey, handlePaste]);
   useEffect(() => { if (!notice) return; const timer = window.setTimeout(() => setNotice(''), 3500); return () => window.clearTimeout(timer); }, [notice]);
 
 
@@ -6132,10 +6233,52 @@ export default function App() {
     const step = e.deltaY < 0 ? 1 : -1;
     const factor = step > 0 ? 1.1 : 1 / 1.1;
     const widthOnly = e.altKey && !e.shiftKey;
-    // Scale selected notes ONLY in select/lasso mode so already-placed items are never modified while a placement tool is armed
+    // Scale selected items ONLY in select/lasso mode so already-placed items are never modified while a placement tool is armed
     if (tool === 'select' || tool === 'lasso') {
+      const selAtoms = drawing.atoms.filter((a) => selected.includes(a.id));
       const selNotes = drawing.notes.filter((n) => selected.includes(n.id));
-      if (selNotes.length > 0) {
+      const isMultiOrGroup = selAtoms.length > 0 || selNotes.length > 1;
+      if (isMultiOrGroup) {
+        // Group / cycle uniform scaling around selection centroid: Shift + wheel only (ignore Alt + wheel so cycles are never stretched)
+        if (!widthOnly) {
+          e.preventDefault();
+          const pts = [...selAtoms, ...selNotes];
+          const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
+          const cy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
+          commit({
+            ...drawing,
+            atoms: drawing.atoms.map((a) => selected.includes(a.id)
+              ? {
+                  ...a,
+                  x: cx + (a.x - cx) * factor,
+                  y: cy + (a.y - cy) * factor,
+                  ...(a.sphereRadius !== undefined ? { sphereRadius: Math.max(8, Math.min(36, Math.round(a.sphereRadius * factor * 10) / 10)) } : {}),
+                }
+              : a),
+            notes: drawing.notes.map((n) => {
+              if (!selected.includes(n.id)) return n;
+              const baseLen = n.length ?? (ARROW_TOOL_SET.has(n.kind) || n.kind === 'energy_level' ? 92 : undefined);
+              const baseStroke = n.strokeWidth ?? (ARROW_TOOL_SET.has(n.kind) ? 1.8 : n.kind === 'energy_level' ? 2.8 : undefined);
+              const baseSize = n.size ?? (n.kind === 'plus' ? 9 : n.kind === 'newman_circle' ? 24 : ORBITAL_KIND_SET.has(n.kind) ? getDefaultSymbolSize(n.kind, 28) : undefined);
+              return {
+                ...n,
+                x: cx + (n.x - cx) * factor,
+                y: cy + (n.y - cy) * factor,
+                ...(baseLen !== undefined ? { length: Math.max(18, Math.min(480, Math.round(baseLen * factor))) } : {}),
+                ...(baseStroke !== undefined ? { strokeWidth: Math.max(1, Math.min(8, Math.round(baseStroke * factor * 10) / 10)) } : {}),
+                ...(n.width !== undefined ? { width: Math.max(16, Math.min(600, Math.round(n.width * factor))) } : {}),
+                ...(n.height !== undefined ? { height: Math.max(14, Math.min(480, Math.round(n.height * factor))) } : {}),
+                ...(n.radius !== undefined ? { radius: Math.max(18, Math.min(420, Math.round(n.radius * factor))) } : {}),
+                ...(n.cy !== undefined ? { cy: Math.max(8, Math.min(220, Math.round(n.cy * factor))) } : {}),
+                ...(baseSize !== undefined ? { size: Math.max(3, Math.min(120, Math.round(baseSize * factor * 10) / 10)) } : {}),
+                ...(n.fontSize !== undefined ? { fontSize: Math.max(7, Math.min(72, Math.round(n.fontSize * factor * 10) / 10)) } : {}),
+              };
+            }),
+          });
+        }
+        return;
+      }
+      if (selNotes.length === 1) {
         e.preventDefault();
         commit({
           ...drawing,
@@ -6204,6 +6347,14 @@ export default function App() {
       setBracketSize((c) => ({
         w: Math.max(24, Math.min(360, Math.round(c.w * factor))),
         h: widthOnly ? c.h : Math.max(24, Math.min(360, Math.round(c.h * factor))),
+      }));
+      return;
+    }
+    if (tool === 'catalytic_cycle' && !widthOnly) {
+      e.preventDefault();
+      setCycleConfig((c) => ({
+        ...c,
+        radius: Math.max(70, Math.min(280, Math.round(c.radius * factor))),
       }));
       return;
     }
@@ -6800,7 +6951,8 @@ export default function App() {
               );
             })()}
             {tool === 'catalytic_cycle' && cycleCursor && (() => {
-              const R = cycleConfig.radius;
+              const sc = activeBondLen / 34;
+              const R = Math.round(cycleConfig.radius * sc);
               const steps = cycleConfig.steps;
               const gapDeg = steps <= 3 ? 34 : steps === 4 ? 28 : 22;
               const S = Math.max(24, 360 / steps - gapDeg);
