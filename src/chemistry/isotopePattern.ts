@@ -304,3 +304,141 @@ export function isotopePatternToCsv(peaks: IsotopePeak[], baseMz: number, charge
   }
   return lines.join('\n');
 }
+
+function escapeXml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+export interface IsotopeSvgOptions {
+  formula: string;
+  result: AdductIsotopeResult;
+  plotMode: 'stick' | 'profile';
+  width?: number;
+  height?: number;
+  accentColor?: string;
+  transparent?: boolean;
+}
+
+/** Build a standalone, publication-ready SVG of the MS isotopic stick or profile spectrum. */
+export function buildIsotopePatternSvg(opts: IsotopeSvgOptions): string {
+  const {
+    formula,
+    result,
+    plotMode,
+    width = 640,
+    height = 316,
+    accentColor = '#4f46e5',
+    transparent = false,
+  } = opts;
+  const peaks = result.peaks;
+  const padL = 56;
+  const padR = 24;
+  const padT = 62;
+  const padB = 46;
+  const plotW = width - padL - padR;
+  const plotH = height - padT - padB;
+
+  const minMz = peaks.length ? Math.floor(peaks[0].mz) - 0.8 : 0;
+  const maxMz = peaks.length ? Math.ceil(peaks[peaks.length - 1].mz) + 0.8 : 10;
+  const span = Math.max(2, maxMz - minMz);
+  const xOf = (mz: number) => padL + ((mz - minMz) / span) * plotW;
+  const yOf = (rel: number) => padT + plotH - (rel / 100) * plotH;
+
+  const lines: string[] = [];
+  lines.push(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
+  );
+  if (!transparent) {
+    lines.push(`  <rect width="${width}" height="${height}" fill="#ffffff"/>`);
+  }
+
+  const font = 'Arial, Helvetica, sans-serif';
+  const titleText = `${formula} · ${result.adduct.label} (${plotMode === 'profile' ? 'Profile' : 'Stick'})`;
+  const subText = `Monoisotopic m/z ${result.monoisotopicMz.toFixed(4)} · Avg ${result.averageMz.toFixed(4)} · Base ${result.basePeakMz.toFixed(4)}`;
+  lines.push(
+    `  <text x="${padL}" y="20" font-family="${font}" font-size="13" font-weight="700" fill="#1e293b">${escapeXml(titleText)}</text>`,
+  );
+  lines.push(
+    `  <text x="${padL}" y="34" font-family="${font}" font-size="10" fill="#64748b">${escapeXml(subText)}</text>`,
+  );
+
+  // Horizontal gridlines & Y ticks
+  for (const tick of [0, 25, 50, 75, 100]) {
+    const y = yOf(tick).toFixed(2);
+    if (tick > 0) {
+      lines.push(
+        `  <line x1="${padL}" y1="${y}" x2="${width - padR}" y2="${y}" stroke="#e2e8f0" stroke-width="0.9"/>`,
+      );
+    }
+    lines.push(
+      `  <line x1="${padL - 4}" y1="${y}" x2="${padL}" y2="${y}" stroke="#475569" stroke-width="1.1"/>`,
+    );
+    lines.push(
+      `  <text x="${padL - 8}" y="${(yOf(tick) + 3.5).toFixed(2)}" text-anchor="end" font-family="${font}" font-size="10" fill="#475569">${tick}</text>`,
+    );
+  }
+
+  // Axes
+  lines.push(
+    `  <line x1="${padL}" y1="${(padT + plotH).toFixed(2)}" x2="${width - padR}" y2="${(padT + plotH).toFixed(2)}" stroke="#334155" stroke-width="1.3"/>`,
+  );
+  lines.push(
+    `  <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${(padT + plotH).toFixed(2)}" stroke="#334155" stroke-width="1.3"/>`,
+  );
+
+  // X ticks (integer m/z marks)
+  const tickStep = span > 18 ? 4 : span > 10 ? 2 : 1;
+  const firstTick = Math.ceil(minMz / tickStep) * tickStep;
+  for (let mz = firstTick; mz <= maxMz; mz += tickStep) {
+    const x = xOf(mz).toFixed(2);
+    lines.push(
+      `  <line x1="${x}" y1="${(padT + plotH).toFixed(2)}" x2="${x}" y2="${(padT + plotH + 4).toFixed(2)}" stroke="#475569" stroke-width="1.1"/>`,
+    );
+    lines.push(
+      `  <text x="${x}" y="${(padT + plotH + 16).toFixed(2)}" text-anchor="middle" font-family="${font}" font-size="10" fill="#475569">${mz}</text>`,
+    );
+  }
+
+  // Profile curve
+  if (plotMode === 'profile' && peaks.length > 0) {
+    const fwhm = result.adduct.charge > 1 ? 0.08 : 0.14;
+    const pts = buildIsotopeProfile(peaks, minMz, maxMz, fwhm, 420);
+    const d = pts
+      .map((pt, i) => `${i === 0 ? 'M' : 'L'}${xOf(pt.mz).toFixed(2)},${yOf(pt.rel).toFixed(2)}`)
+      .join(' ');
+    if (d) {
+      lines.push(
+        `  <path d="${d}" fill="none" stroke="${escapeXml(accentColor)}" stroke-width="2" stroke-linejoin="round"/>`,
+      );
+    }
+  }
+
+  // Stick bars + m/z labels
+  for (const p of peaks) {
+    const x = xOf(p.mz);
+    const y = yOf(p.rel);
+    const opacity = plotMode === 'profile' ? '0.28' : '1';
+    lines.push(
+      `  <line x1="${x.toFixed(2)}" y1="${(padT + plotH).toFixed(2)}" x2="${x.toFixed(2)}" y2="${y.toFixed(2)}" stroke="${escapeXml(accentColor)}" stroke-opacity="${opacity}" stroke-width="${plotMode === 'profile' ? '1.4' : '2.4'}" stroke-linecap="round"/>`,
+    );
+    if (p.rel >= 5) {
+      lines.push(
+        `  <text x="${x.toFixed(2)}" y="${(y - 6).toFixed(2)}" text-anchor="middle" font-family="${font}" font-size="9.5" font-weight="600" fill="#1e293b">${p.mz.toFixed(2)}</text>`,
+      );
+    }
+  }
+
+  // Axis titles
+  lines.push(
+    `  <text x="${(padL + plotW / 2).toFixed(2)}" y="${height - 10}" text-anchor="middle" font-family="${font}" font-size="11" font-weight="600" fill="#334155">${escapeXml(`m/z (${result.adduct.label})`)}</text>`,
+  );
+  lines.push(
+    `  <text x="16" y="${(padT + plotH / 2).toFixed(2)}" text-anchor="middle" font-family="${font}" font-size="11" font-weight="600" fill="#334155" transform="rotate(-90 16 ${(padT + plotH / 2).toFixed(2)})">Rel. Intensity (%)</text>`,
+  );
+  lines.push('</svg>');
+  return lines.join('\n');
+}

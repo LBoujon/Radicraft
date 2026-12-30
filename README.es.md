@@ -45,7 +45,7 @@ Radicraft es open source y ligero, con una interfaz moderna e intuitiva. La pant
 
 ### Figuras listas para publicar
 
-Radicraft trae estilos calibrados con las métricas oficiales de las revistas: **ACS Document 1996**, **RSC**, **Wiley** y **Nature Portfolio**, además de **Presentación**, **Oscuro**, **Compacto** y **Libro de texto**. Las longitudes de enlace, los grosores de línea y de cuña y el peso de la tipografía se fijan en `pt` físicos exactos. Sobre tus estructuras puedes añadir anotaciones LaTeX (`\ce{}`), cargas y símbolos, y orbitales atómicos o moleculares (incluidos orbitales *p* y *sp*³ con pares solitarios).
+Radicraft trae estilos calibrados con las métricas oficiales de las revistas: **ACS Document 1996**, **RSC**, **Wiley** y **Nature Portfolio**, además de **Presentación**, **Oscuro**, **Compacto** y **Libro de texto**, y también puedes guardar tus propios presets de estilo personalizados. Las longitudes de enlace, los grosores de línea y de cuña y el peso de la tipografía se fijan en `pt` físicos exactos. Sobre tus estructuras puedes añadir anotaciones LaTeX (`\ce{}`), cargas y símbolos, y orbitales atómicos o moleculares (incluidos orbitales *p* y *sp*³ con pares solitarios).
 
 No hace falta dibujarlo todo desde cero. Hay 182 plantillas integradas, desde los 20 L-aminoácidos hasta organometálicos y ligandos, fullerenos y otros nanocarbonos, o macromoléculas. También puedes guardar tus propios esqueletos.
 
@@ -59,7 +59,7 @@ Pulsa `Ctrl+K` para buscar un compuesto por nombre, número CAS, SMILES o InChI 
 
 ### Propiedades, MS, estequiometría y estereoquímica
 
-Mientras dibujas, Radicraft actualiza en local la fórmula, la masa exacta, los aductos ESI-MS y las etiquetas CIP (*R*/*S*, *E*/*Z*). También puedes abrir el **simulador de patrón isotópico de MS** (con selección de aductos `[M+H]⁺`, `[M+Na]⁺`, `[M+K]⁺`, `[M−H]⁻`, `[M+Cl]⁻` y `[M+2H]²⁺`, vista de barras o perfil gaussiano y copia en CSV) o consultar el nombre IUPAC y el InChIKey en PubChem bajo demanda.
+Mientras dibujas, Radicraft actualiza en local la fórmula, la masa exacta, los aductos ESI-MS y las etiquetas CIP (*R*/*S*, *E*/*Z*). También puedes abrir el **simulador de patrón isotópico de MS** (con selección de aductos `[M+H]⁺`, `[M+Na]⁺`, `[M+K]⁺`, `[M−H]⁻`, `[M+Cl]⁻` y `[M+2H]²⁺`, vista de barras o perfil gaussiano y exportación en CSV, SVG y PNG) o consultar el nombre IUPAC y el InChIKey en PubChem bajo demanda.
 
 Para esquemas de reacción, la **tabla de estequiometría** clasifica automáticamente reactivos y productos alrededor de una flecha, identifica el reactivo limitante, calcula `mmol`, `mg` y `mL` teniendo en cuenta pureza (`%`), densidad y rendimiento esperado, y exporta a Markdown o CSV.
 
@@ -77,9 +77,7 @@ El **estudio de exportación de figuras de RMN** convierte el resultado en una f
 
 ### Del boceto al cálculo
 
-Tu dibujo 2D puede convertirse en un input de Gaussian 16 (`.com`) u ORCA 5/6 (`.inp`). Los métodos van desde DFT hasta post-HF y *coupled-cluster* (`HF`, `MP2`/`SCS-MP2`, `B2PLYP`, `CCSD`/`CCSD(T)`/`DLPNO-CCSD(T)`), con dispersión, solvatación, TD-DFT y corrección BSSE por fragmentos. Para revisar la geometría de partida, puedes inspeccionar los confórmeros 3D MMFF94 y las matrices Z que se generan en segundo plano.
-
-Para analizar resultados cuánticos (`.log`, `.out`) y archivos volumétricos `.cube`, te recomendamos [**Eigenblick**](https://github.com/LBoujon/eigenblick).
+Tu dibujo 2D puede convertirse en un input de Gaussian 16 (`.com`) u ORCA 5/6 (`.inp`). Los métodos van desde DFT hasta post-HF y *coupled-cluster* (`HF`, `MP2`/`SCS-MP2`, `B2PLYP`, `CCSD`/`CCSD(T)`/`DLPNO-CCSD(T)`), con dispersión, solvatación, TD-DFT y corrección BSSE por fragmentos. Para revisar la geometría de partida, puedes inspeccionar los confórmeros 3D MMFF94 y las matrices Z que se generan en segundo plano, o enviar la estructura directamente a [**Eigenblick**](https://lboujon.github.io/Eigenblick/) en un clic.
 
 ### Fotoquímica y perfiles de energía
 

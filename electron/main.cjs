@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, nativeImage, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, nativeImage, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
 
@@ -191,6 +191,50 @@ function getWindowStatePayload(win) {
   };
 }
 
+ipcMain.handle('radicraft:open-file-dialog', async () => {
+  if (!mainWin || mainWin.isDestroyed()) return null;
+  const res = await dialog.showOpenDialog(mainWin, {
+    title: 'Radicraft',
+    properties: ['openFile'],
+    filters: [
+      {
+        name: 'Chemistry & Project Files',
+        extensions: ['radicraft', 'json', 'cdxml', 'mol', 'sdf', 'xyz', 'pdb', 'cif', 'com', 'inp'],
+      },
+      { name: 'All Files', extensions: ['*'] },
+    ],
+  });
+  if (res.canceled || res.filePaths.length === 0) return null;
+  const filePath = res.filePaths[0];
+  try {
+    const content = fs.readFileSync(filePath, 'utf8');
+    return { name: path.basename(filePath), content };
+  } catch (err) {
+    dialog.showErrorBox('Error', String(err));
+    return null;
+  }
+});
+
+ipcMain.handle('radicraft:save-and-close', (_e, payload) => {
+  if (!mainWin || mainWin.isDestroyed()) return false;
+  const fileName = payload && typeof payload.fileName === 'string' ? payload.fileName : 'radicraft.json';
+  const content = payload && typeof payload.content === 'string' ? payload.content : '';
+  const savePath = dialog.showSaveDialogSync(mainWin, {
+    title: 'Radicraft — Save',
+    defaultPath: fileName,
+  });
+  if (!savePath) return false;
+  try {
+    fs.writeFileSync(savePath, content, 'utf8');
+    saveWindowState(mainWin);
+    mainWin.destroy();
+    return true;
+  } catch (err) {
+    dialog.showErrorBox('Error', String(err));
+    return false;
+  }
+});
+
 ipcMain.handle('radicraft:get-window-state', () => getWindowStatePayload(mainWin));
 
 ipcMain.handle('radicraft:set-window-size', (_e, { width, height }) => {
@@ -228,6 +272,9 @@ ipcMain.handle('radicraft:set-always-on-top', (_e, flag) => {
 });
 
 app.whenReady().then(() => {
+  try {
+    app.setAsDefaultProtocolClient('radicraft');
+  } catch { /* ignore in unpackaged dev */ }
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

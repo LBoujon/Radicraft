@@ -2,6 +2,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const desktopApi = {
   isDesktop: true,
+  openFileDialog: () => ipcRenderer.invoke('radicraft:open-file-dialog'),
+  saveAndClose: (fileName, content) => ipcRenderer.invoke('radicraft:save-and-close', { fileName, content }),
   getWindowState: () => ipcRenderer.invoke('radicraft:get-window-state'),
   setWindowSize: (width, height) => ipcRenderer.invoke('radicraft:set-window-size', { width, height }),
   setWindowMode: (mode) => ipcRenderer.invoke('radicraft:set-window-mode', mode),

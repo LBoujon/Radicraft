@@ -23,6 +23,12 @@
     "directories": {
       "output": "release"
     },
+    "fileAssociations": [
+      { "ext": "radicraft", "name": "Radicraft Project", "role": "Editor" },
+      { "ext": "cdxml", "name": "ChemDraw XML", "role": "Editor" },
+      { "ext": "mol", "name": "MDL Molfile", "role": "Editor" },
+      { "ext": "sdf", "name": "Structure-Data File", "role": "Editor" }
+    ],
     "files": [
       "dist/**/*",
       "electron/**/*",

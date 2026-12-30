@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   ISOTOPE_ADDUCTS,
+  buildIsotopePatternSvg,
   buildIsotopeProfile,
   calcAdductIsotopePattern,
   isotopePatternToCsv,
@@ -69,6 +70,54 @@ export function IsotopePatternModal({ lang, formula, onClose, onCopy }: Props) {
     }
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1600);
+  };
+
+  const safeSlug = () =>
+    `${formula.replace(/[^a-zA-Z0-9]+/g, '') || 'molecule'}_${adduct}_${plotMode}`;
+
+  const handleExportSvg = () => {
+    if (!result.valid || !peaks.length) return;
+    const svg = buildIsotopePatternSvg({ formula, result, plotMode });
+    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `isotope_${safeSlug()}.svg`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleExportPng = () => {
+    if (!result.valid || !peaks.length) return;
+    const svgWExp = 640;
+    const svgHExp = 316;
+    const scale = 4;
+    const svg = buildIsotopePatternSvg({ formula, result, plotMode, width: svgWExp, height: svgHExp });
+    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = svgWExp * scale;
+      canvas.height = svgHExp * scale;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.scale(scale, scale);
+        ctx.drawImage(img, 0, 0, svgWExp, svgHExp);
+        canvas.toBlob((pngBlob) => {
+          if (!pngBlob) return;
+          const pngUrl = URL.createObjectURL(pngBlob);
+          const a = document.createElement('a');
+          a.href = pngUrl;
+          a.download = `isotope_${safeSlug()}.png`;
+          a.click();
+          window.setTimeout(() => URL.revokeObjectURL(pngUrl), 1000);
+        }, 'image/png');
+      }
+      URL.revokeObjectURL(url);
+    };
+    img.onerror = () => URL.revokeObjectURL(url);
+    img.src = url;
   };
 
   return (
@@ -244,16 +293,19 @@ export function IsotopePatternModal({ lang, formula, onClose, onCopy }: Props) {
           </>
         )}
 
-        <div className="dialog-actions">
-          {result.valid && peaks.length > 0 && (
+        {result.valid && peaks.length > 0 && (
+          <div className="dialog-actions">
             <button type="button" className="outline-btn" onClick={handleCopyCsv}>
               {copied ? bi(lang, '✓ Copiado', '✓ Copied') : bi(lang, 'Copiar CSV', 'Copy CSV')}
             </button>
-          )}
-          <button type="button" className="primary-btn" onClick={onClose}>
-            {bi(lang, 'Cerrar', 'Close')}
-          </button>
-        </div>
+            <button type="button" className="outline-btn" onClick={handleExportSvg} title={bi(lang, 'Descargar gráfico vectorial (.svg)', 'Download vector plot (.svg)')}>
+              {bi(lang, 'Exportar SVG', 'Export SVG')}
+            </button>
+            <button type="button" className="primary-btn" onClick={handleExportPng} title={bi(lang, 'Descargar gráfico en alta resolución (.png 4×)', 'Download high-res plot (.png 4×)')}>
+              {bi(lang, 'Exportar PNG', 'Export PNG')}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

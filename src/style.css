@@ -1467,13 +1467,20 @@
 
 .nmr-toolbar {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
+  flex-direction: column;
+  gap: 8px;
   padding: 9px 11px;
   border: 1px solid var(--line);
   border-radius: 9px;
   background: var(--soft);
+}
+
+.nmr-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  width: 100%;
 }
 
 .nmr-seg {

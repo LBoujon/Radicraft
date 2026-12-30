@@ -727,36 +727,37 @@ export function NmrModal({
           <button type="button" onClick={onClose} aria-label={bi(lang, 'Cerrar', 'Close')}>×</button>
         </div>
 
-        {/* Control Toolbar */}
+        {/* Control Toolbar (2 stable rows so Online/Offline never jumps) */}
         <div className="nmr-toolbar">
-          <div className="nmr-seg">
-            <button
-              type="button"
-              className={view2dMode === '1d' && nucleus === '1H' ? 'active' : ''}
-              onClick={() => { setView2dMode('1d'); handleNucleusChange('1H'); }}
-            >
-              {bi(lang, '¹H RMN', '¹H NMR')}
-            </button>
-            <button
-              type="button"
-              className={view2dMode === '1d' && nucleus === '13C' ? 'active' : ''}
-              onClick={() => { setView2dMode('1d'); handleNucleusChange('13C'); }}
-            >
-              {bi(lang, '¹³C RMN', '¹³C NMR')}
-            </button>
-            <button
-              type="button"
-              className={view2dMode !== '1d' ? 'active' : ''}
-              title={bi(
-                lang,
-                'Mapas 2D esquemáticos — COSY: ¹H–¹H vecinos; HSQC: ¹H–¹³C directo (¹J); HMBC: ¹H–¹³C larga distancia (²J/³J)',
-                'Schematic 2D maps — COSY: neighbor ¹H–¹H; HSQC: direct ¹H–¹³C (¹J); HMBC: long-range ¹H–¹³C (²J/³J)',
-              )}
-              onClick={() => { setHovered2dAtoms([]); setView2dMode((m) => (m === '1d' ? 'hsqc' : '1d')); }}
-            >
-              2D
-            </button>
-          </div>
+          <div className="nmr-toolbar-row">
+            <div className="nmr-seg">
+              <button
+                type="button"
+                className={view2dMode === '1d' && nucleus === '1H' ? 'active' : ''}
+                onClick={() => { setView2dMode('1d'); handleNucleusChange('1H'); }}
+              >
+                {bi(lang, '¹H RMN', '¹H NMR')}
+              </button>
+              <button
+                type="button"
+                className={view2dMode === '1d' && nucleus === '13C' ? 'active' : ''}
+                onClick={() => { setView2dMode('1d'); handleNucleusChange('13C'); }}
+              >
+                {bi(lang, '¹³C RMN', '¹³C NMR')}
+              </button>
+              <button
+                type="button"
+                className={view2dMode !== '1d' ? 'active' : ''}
+                title={bi(
+                  lang,
+                  'Mapas 2D esquemáticos — COSY: ¹H–¹H vecinos; HSQC: ¹H–¹³C directo (¹J); HMBC: ¹H–¹³C larga distancia (²J/³J)',
+                  'Schematic 2D maps — COSY: neighbor ¹H–¹H; HSQC: direct ¹H–¹³C (¹J); HMBC: long-range ¹H–¹³C (²J/³J)',
+                )}
+                onClick={() => { setHovered2dAtoms([]); setView2dMode((m) => (m === '1d' ? 'hsqc' : '1d')); }}
+              >
+                2D
+              </button>
+            </div>
 
           <label className="nmr-ctrl">
             <span>{bi(lang, 'Frecuencia', 'Frequency')}</span>
@@ -858,71 +859,75 @@ export function NmrModal({
               )}
             </>
           )}
-          {nucleus === '1H' && (effectiveEngine === 'offline' || prediction?.source === 'offline') && (
-            <>
-              <label
-                className="nmr-check"
-                title={bi(lang, 'Incluir protones lábiles intercambiables (OH, NH, SH) en el modo local', 'Include labile exchangeable protons (OH, NH, SH) in local mode')}
-              >
-                <input
-                  type="checkbox"
-                  checked={showExchangeable}
-                  onChange={(e) => setShowExchangeable(e.target.checked)}
-                />
-                <span>OH/NH</span>
-              </label>
-              <label
-                className="nmr-check"
-                title={bi(
-                  lang,
-                  'Aproximación de primer orden (regla n+1): trata los protones CH₂ diastereotópicos como equivalentes (sin desdoblamiento geminal ²J), unifica constantes ³J casi iguales y desactiva el efecto roofing AB. Útil para comparar con predicciones simplificadas como nmrdb.org; desactivada muestra el desdoblamiento AB/ABX real.',
-                  'First-order approximation (n+1 rule): treats diastereotopic CH₂ protons as equivalent (no geminal ²J splitting), merges near-equal ³J couplings, and disables AB roofing. Useful to compare with simplified predictions like nmrdb.org; disabled shows realistic AB/ABX splitting.',
-                )}
-              >
-                <input
-                  type="checkbox"
-                  checked={firstOrderOnly}
-                  onChange={(e) => setFirstOrderOnly(e.target.checked)}
-                />
-                <span>{bi(lang, '1.ᵉʳ orden', '1st order')}</span>
-              </label>
-            </>
-          )}
-
-          <div
-            className="nmr-seg nmr-engine"
-            title={offlineMode ? bi(lang, 'Bloqueado en local porque el modo avión está activo', 'Locked to local while airplane mode is active') : undefined}
-          >
-            <button
-              type="button"
-              className={effectiveEngine === 'online' ? 'active' : ''}
-              disabled={offlineMode}
-              onClick={() => setEngine('online')}
-            >
-              Online (nmrdb)
-            </button>
-            <button
-              type="button"
-              className={effectiveEngine === 'offline' ? 'active' : ''}
-              onClick={() => setEngine('offline')}
-            >
-              {bi(lang, 'Offline (local)', 'Offline (local)')}
-            </button>
           </div>
 
-          <div className="nmr-actions">
-            <button type="button" className="outline-btn" onClick={handleCopyAcs} disabled={signals.length === 0}>
-              {copiedKey === 'acs' ? bi(lang, '✓ Copiado', '✓ Copied') : bi(lang, 'Copiar ACS', 'Copy ACS')}
-            </button>
-            <button
-              type="button"
-              className="primary-btn"
-              onClick={() => setShowExportPreview(true)}
-              disabled={signals.length === 0}
-              title={bi(lang, 'Abrir vista previa con estilos de publicación (ACS, Nature/RSC, MestReNova…) y personalización', 'Open publication preview with journal presets (ACS, Nature/RSC, MestReNova…) and styling')}
+          <div className="nmr-toolbar-row">
+            <div
+              className="nmr-seg nmr-engine"
+              title={offlineMode ? bi(lang, 'Bloqueado en local porque el modo avión está activo', 'Locked to local while airplane mode is active') : undefined}
             >
-              {bi(lang, 'Exportar figura…', 'Export figure…')}
-            </button>
+              <button
+                type="button"
+                className={effectiveEngine === 'online' ? 'active' : ''}
+                disabled={offlineMode}
+                onClick={() => setEngine('online')}
+              >
+                Online (nmrdb)
+              </button>
+              <button
+                type="button"
+                className={effectiveEngine === 'offline' ? 'active' : ''}
+                onClick={() => setEngine('offline')}
+              >
+                {bi(lang, 'Offline (local)', 'Offline (local)')}
+              </button>
+            </div>
+
+            {nucleus === '1H' && (effectiveEngine === 'offline' || prediction?.source === 'offline') && (
+              <>
+                <label
+                  className="nmr-check"
+                  title={bi(lang, 'Incluir protones lábiles intercambiables (OH, NH, SH) en el modo local', 'Include labile exchangeable protons (OH, NH, SH) in local mode')}
+                >
+                  <input
+                    type="checkbox"
+                    checked={showExchangeable}
+                    onChange={(e) => setShowExchangeable(e.target.checked)}
+                  />
+                  <span>OH/NH</span>
+                </label>
+                <label
+                  className="nmr-check"
+                  title={bi(
+                    lang,
+                    'Aproximación de primer orden (regla n+1): trata los protones CH₂ diastereotópicos como equivalentes (sin desdoblamiento geminal ²J), unifica constantes ³J casi iguales y desactiva el efecto roofing AB. Útil para comparar con predicciones simplificadas como nmrdb.org; desactivada muestra el desdoblamiento AB/ABX real.',
+                    'First-order approximation (n+1 rule): treats diastereotopic CH₂ protons as equivalent (no geminal ²J splitting), merges near-equal ³J couplings, and disables AB roofing. Useful to compare with simplified predictions like nmrdb.org; disabled shows realistic AB/ABX splitting.',
+                  )}
+                >
+                  <input
+                    type="checkbox"
+                    checked={firstOrderOnly}
+                    onChange={(e) => setFirstOrderOnly(e.target.checked)}
+                  />
+                  <span>{bi(lang, '1.ᵉʳ orden', '1st order')}</span>
+                </label>
+              </>
+            )}
+
+            <div className="nmr-actions">
+              <button type="button" className="outline-btn" onClick={handleCopyAcs} disabled={signals.length === 0}>
+                {copiedKey === 'acs' ? bi(lang, '✓ Copiado', '✓ Copied') : bi(lang, 'Copiar ACS', 'Copy ACS')}
+              </button>
+              <button
+                type="button"
+                className="primary-btn"
+                onClick={() => setShowExportPreview(true)}
+                disabled={signals.length === 0}
+                title={bi(lang, 'Abrir vista previa con estilos de publicación (ACS, Nature/RSC, MestReNova…) y personalización', 'Open publication preview with journal presets (ACS, Nature/RSC, MestReNova…) and styling')}
+              >
+                {bi(lang, 'Exportar figura…', 'Export figure…')}
+              </button>
+            </div>
           </div>
         </div>
 

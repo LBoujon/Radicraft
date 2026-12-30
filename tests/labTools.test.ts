@@ -6,7 +6,7 @@ import {
   injectPngDrawingBytes,
   injectSvgDrawing,
 } from '../src/export/radicraftMeta.ts';
-import { calcAdductIsotopePattern, calcIsotopePattern, parseFormulaCounts } from '../src/chemistry/isotopePattern.ts';
+import { buildIsotopePatternSvg, calcAdductIsotopePattern, calcIsotopePattern, parseFormulaCounts } from '../src/chemistry/isotopePattern.ts';
 import {
   classifyFragmentsByArrow,
   computeStoichiometry,
@@ -68,6 +68,11 @@ describe('MS Isotopic Pattern Calculator', () => {
     assert.ok(peaks.length >= 3);
     const m = peaks[0];
     const m2 = peaks.find((p) => Math.abs(p.mz - (m.mz + 2)) < 0.15);
+    const adductRes = calcAdductIsotopePattern(counts, 'MH+');
+    const stickSvg = buildIsotopePatternSvg({ formula: 'C₆H₅Br', result: adductRes, plotMode: 'stick' });
+    const profileSvg = buildIsotopePatternSvg({ formula: 'C₆H₅Br', result: adductRes, plotMode: 'profile' });
+    assert.ok(stickSvg.startsWith('<svg ') && stickSvg.includes('Stick') && stickSvg.includes('<line '));
+    assert.ok(profileSvg.includes('Profile') && profileSvg.includes('<path d="M'));
     assert.ok(m2);
     assert.ok(m2.rel > 95 && m2.rel <= 100, `Expected ~97-100% M+2, got ${m2.rel}`);
   });

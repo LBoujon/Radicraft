@@ -45,7 +45,7 @@ Radicraft is open source and lightweight, with a modern, intuitive interface. Th
 
 ### Drawing figures for publication
 
-Radicraft ships with presets calibrated to official journal metrics: **ACS Document 1996**, **RSC**, **Wiley** and **Nature Portfolio**, plus **Slides**, **Dark**, **Compact** and **Classic Textbook**. Bond lengths, line and wedge widths, and font weights are set in exact physical `pt`. On top of your structures you can add LaTeX (`\ce{}`) annotations, charges and symbols, and atomic or molecular orbitals (including *p* and *sp*³ lone-pair orbitals).
+Radicraft ships with presets calibrated to official journal metrics: **ACS Document 1996**, **RSC**, **Wiley** and **Nature Portfolio**, plus **Slides**, **Dark**, **Compact** and **Classic Textbook**—and you can save your own custom style presets too. Bond lengths, line and wedge widths, and font weights are set in exact physical `pt`. On top of your structures you can add LaTeX (`\ce{}`) annotations, charges and symbols, and atomic or molecular orbitals (including *p* and *sp*³ lone-pair orbitals).
 
 You don't have to draw everything from scratch. There are 182 built-in templates, from the 20 L-amino acids to organometallics and ligands, fullerenes and other nanocarbons, and macromolecules. You can save your own scaffolds too.
 
@@ -59,7 +59,7 @@ Need to redraw a blurry scheme from an old paper, or a photo of a whiteboard? Us
 
 ### Properties, MS, stoichiometry and stereochemistry
 
-As you draw, Radicraft updates the formula, exact mass, ESI-MS adducts, and CIP labels (*R*/*S*, *E*/*Z*) locally. You can also open the **MS isotopic pattern simulator** (supporting `[M+H]⁺`, `[M+Na]⁺`, `[M+K]⁺`, `[M−H]⁻`, `[M+Cl]⁻` and `[M+2H]²⁺` adducts, stick or Gaussian profile views, and CSV export) or look up the IUPAC name and InChIKey via PubChem on demand.
+As you draw, Radicraft updates the formula, exact mass, ESI-MS adducts, and CIP labels (*R*/*S*, *E*/*Z*) locally. You can also open the **MS isotopic pattern simulator** (supporting `[M+H]⁺`, `[M+Na]⁺`, `[M+K]⁺`, `[M−H]⁻`, `[M+Cl]⁻` and `[M+2H]²⁺` adducts, stick or Gaussian profile views, and CSV, SVG and PNG export) or look up the IUPAC name and InChIKey via PubChem on demand.
 
 For reaction schemes, the **stoichiometry table** automatically classifies reactants and products around an arrow, highlights the limiting reagent, computes `mmol`, `mg` and `mL` accounting for purity (`%`), density and expected yield, and exports to Markdown or CSV.
 
@@ -77,9 +77,7 @@ Curious about the equations, the data sources, or where the engine falls short? 
 
 ### From sketch to calculation
 
-Your 2D drawing can become a Gaussian 16 (`.com`) or ORCA 5/6 (`.inp`) input file. Methods range from DFT to post-HF and coupled-cluster (`HF`, `MP2`/`SCS-MP2`, `B2PLYP`, `CCSD`/`CCSD(T)`/`DLPNO-CCSD(T)`), with dispersion, solvation, TD-DFT and fragment-based BSSE correction. To check the starting geometry, inspect the MMFF94 3D conformers and Z-matrices generated in the background.
-
-For analyzing quantum chemistry outputs (`.log`, `.out`) and volumetric `.cube` files, we recommend [**Eigenblick**](https://github.com/LBoujon/eigenblick).
+Your 2D drawing can become a Gaussian 16 (`.com`) or ORCA 5/6 (`.inp`) input file. Methods range from DFT to post-HF and coupled-cluster (`HF`, `MP2`/`SCS-MP2`, `B2PLYP`, `CCSD`/`CCSD(T)`/`DLPNO-CCSD(T)`), with dispersion, solvation, TD-DFT and fragment-based BSSE correction. To check the starting geometry, inspect the MMFF94 3D conformers and Z-matrices generated in the background, or send the structure directly to [**Eigenblick**](https://lboujon.github.io/Eigenblick/) with one click.
 
 ### Photochemistry and energy profiles
 

@@ -53,6 +53,14 @@ export function Viewer3DModal({
   useEffect(() => () => {
     if (copyFeedbackTimer.current) window.clearTimeout(copyFeedbackTimer.current);
   }, []);
+  const handleOpenInEigenblick = () => {
+    const bytes = new TextEncoder().encode(resolvedXyzText);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+    const b64url = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+    window.open(`https://lboujon.github.io/Eigenblick/#open-xyz=${b64url}`, '_blank', 'noopener,noreferrer');
+  };
+
   const handleCopyCoords = async () => {
     try {
       if (onCopyCoords) {
@@ -324,6 +332,9 @@ export function Viewer3DModal({
           ) : (
             onDownloadGaussian && <button className="outline-btn" onClick={() => onDownloadGaussian(buildGaussianCom(atoms, totalCharge, title))}>{bi(lang, 'Descargar .com', 'Download .com')}</button>
           )}
+          <button type="button" className="outline-btn" onClick={handleOpenInEigenblick} title={bi(lang, 'Enviar esta geometría 3D a Eigenblick para UFF, orbitales, ESP y ELF', 'Send this 3D geometry to Eigenblick for UFF, orbitals, ESP & ELF')}>
+            {bi(lang, 'Eigenblick 3D ↗', 'Eigenblick 3D ↗')}
+          </button>
           {viewMode === 'coords' ? (
             coordFormat === 'zmat'
               ? onDownloadZmat && <button className="primary-btn" onClick={() => onDownloadZmat(zmatText)}>{bi(lang, 'Descargar .zmat', 'Download .zmat')}</button>
