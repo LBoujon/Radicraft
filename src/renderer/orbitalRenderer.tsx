@@ -67,6 +67,7 @@ export function renderOrbitalSvg(
   strokeCol: string,
   size = 28,
   showSigns = false,
+  bondWidth?: number,
 ): ReactNode {
   const r = size;
   const shadedFill = strokeCol;
@@ -239,11 +240,12 @@ export function renderOrbitalSvg(
       );
     }
     case 'aromatic_ring': {
-      const ar = Math.max(10, size);
+      const ar = Math.max(6, size);
+      const arSw = Math.max(0.8, bondWidth ?? 1.6);
       return (
         <>
           <circle cx="0" cy="0" r={ar} fill="none" stroke="transparent" strokeWidth="10" />
-          <circle cx="0" cy="0" r={ar} fill="none" stroke={strokeCol} strokeWidth="1.6" />
+          <circle cx="0" cy="0" r={ar} fill="none" stroke={strokeCol} strokeWidth={arSw} />
         </>
       );
     }

@@ -267,13 +267,30 @@ export default function App() {
         });
       }
       if (scaledMap.size > 0) {
-        setDrawing((d) => ({
-          ...d,
-          atoms: d.atoms.map((a) => {
+        setDrawing((d) => {
+          const nextAtoms = d.atoms.map((a) => {
             const p = scaledMap.get(a.id);
             return p ? { ...a, x: p.x, y: p.y } : a;
-          }),
-        }));
+          });
+          const hasAromatic = d.notes.some((n) => n.kind === 'aromatic_ring');
+          if (!hasAromatic) return { ...d, atoms: nextAtoms };
+          const oldRings = findAllRings(d.atoms, d.bonds);
+          const newRings = findAllRings(nextAtoms, d.bonds);
+          const fallbackRatio = prevLen > 0.01 ? nextLen / prevLen : 1;
+          const nextNotes = d.notes.map((n) => {
+            if (n.kind !== 'aromatic_ring') return n;
+            const ringIdx = oldRings.findIndex(
+              (r) => Math.hypot(n.x - r.cx, n.y - r.cy) <= Math.max(16, r.inradius * 0.85),
+            );
+            if (ringIdx >= 0 && newRings[ringIdx]) {
+              const nr = newRings[ringIdx];
+              return { ...n, x: nr.cx, y: nr.cy, size: nr.circleRadius };
+            }
+            const curSize = n.size ?? Math.max(6, Math.round(prevLen * 0.54));
+            return { ...n, size: Math.max(6, Math.round(curSize * fallbackRatio * 10) / 10) };
+          });
+          return { ...d, atoms: nextAtoms, notes: nextNotes };
+        });
       }
     }
     setDocumentStyle(next);
@@ -6390,7 +6407,7 @@ export default function App() {
                       return <><path d={g.arcD} fill="none" stroke="transparent" strokeWidth="14"/><path d={g.arcD} fill="none"/><path d={g.headD} fill="none"/></>;
                     })()}
                     {note.kind === 'newman_circle' && <circle cx="0" cy="0" r={note.size ?? 24} fill="none" strokeWidth={documentStyle.bondWidth}/>}
-                    {ORBITAL_KIND_SET.has(note.kind) && renderOrbitalSvg(note.kind, strokeCol, note.size ?? 28, Boolean(note.showSigns))}
+                    {ORBITAL_KIND_SET.has(note.kind) && renderOrbitalSvg(note.kind, strokeCol, note.size ?? 28, Boolean(note.showSigns), documentStyle.bondWidth)}
                   </g>
                   {note.kind === 'energy_level' && note.text && (() => {
                     const onLeft = note.labelPos === 'left';
@@ -6638,9 +6655,10 @@ export default function App() {
                       tool as NoteKind,
                       snapped.snapRing ? '#10b981' : previewColor,
                       tool === 'aromatic_ring'
-                        ? (snapped.snapRing?.circleRadius ?? Math.max(10, Math.round(activeBondLen * 0.54)))
+                        ? (snapped.snapRing?.circleRadius ?? Math.max(6, Math.round(activeBondLen * 0.54)))
                         : getArmedSymbolSize(tool),
                       orbitalShowSigns,
+                      documentStyle.bondWidth,
                     )}
                   </g>
                 </g>
