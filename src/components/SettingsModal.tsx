@@ -3,30 +3,19 @@ import type { DocumentStyle } from '../types';
 import { ColorPickerRow } from './ColorPickerRow';
 import { EditableNumber } from './EditableNumber';
 import { type AppLang, tr, bi, trPresetName } from '../i18n';
-import { DEFAULT_SHORTCUTS, SHORTCUT_CATALOG, SHORTCUT_CATEGORIES, eventToShortcutCombo, formatShortcutCombo } from '../shortcuts';
+import { DEFAULT_SHORTCUTS, SHORTCUT_CATALOG, SHORTCUT_CATEGORIES, eventToShortcutCombo, formatShortcutCombo, rebindCustomShortcuts } from '../shortcuts';
 
 import {
   DARK_DEFAULTS,
+  DARK_THEME_PRESETS,
   LIGHT_DEFAULTS,
-  SHARED_DARK_THEME_PRESETS,
-  SHARED_LIGHT_THEME_PRESETS,
+  LIGHT_THEME_PRESETS,
   type CustomThemes,
+  type ThemeMode,
   type ThemePalette,
-} from 'chem-core/themes';
+} from '../themes';
 
-export type ThemeMode = 'dark' | 'light' | 'system';
-
-export type { CustomThemes, ThemePalette };
-
-const DARK_THEME_PRESETS: Array<{ nameEs: string; nameEn: string; palette: ThemePalette }> = [
-  { nameEs: 'Radicraft Índigo', nameEn: 'Radicraft Indigo', palette: {} },
-  ...SHARED_DARK_THEME_PRESETS,
-];
-
-const LIGHT_THEME_PRESETS: Array<{ nameEs: string; nameEn: string; palette: ThemePalette }> = [
-  { nameEs: 'Radicraft Claro', nameEn: 'Radicraft Light', palette: {} },
-  ...SHARED_LIGHT_THEME_PRESETS,
-];
+export type { CustomThemes, ThemeMode, ThemePalette };
 
 type DesktopWindowState = {
   width: number;
@@ -136,18 +125,7 @@ export function SettingsModal(props: Props) {
   const [shortcutFilter, setShortcutFilter] = useState('');
   const resolvedShortcuts: Record<string, string> = { ...DEFAULT_SHORTCUTS, ...customShortcuts };
   const assignShortcut = (actionId: string, combo: string) => {
-    const next: Record<string, string> = { ...customShortcuts };
-    if (combo) {
-      // Prevent duplicate bindings: unbind any other action using the same combo
-      for (const def of SHORTCUT_CATALOG) {
-        if (def.id === actionId) continue;
-        const cur = next[def.id] !== undefined ? next[def.id] : def.defaultKey;
-        if (cur === combo) next[def.id] = '';
-      }
-    }
-    if (combo === DEFAULT_SHORTCUTS[actionId]) delete next[actionId];
-    else next[actionId] = combo;
-    onChangeCustomShortcuts(next);
+    onChangeCustomShortcuts(rebindCustomShortcuts(customShortcuts, actionId, combo));
   };
   const bridge = typeof window !== 'undefined' ? (window.radicraftDesktop ?? window.chemrawDesktop) : undefined;
   const [winState, setWinState] = useState<DesktopWindowState>({

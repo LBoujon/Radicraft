@@ -103,20 +103,69 @@ export const DEFAULT_SHORTCUTS: Record<string, string> = Object.fromEntries(
   SHORTCUT_CATALOG.map((d) => [d.id, d.defaultKey]),
 );
 
-const MODIFIER_KEYS = new Set(['control', 'shift', 'alt', 'meta', 'os', 'altgraph']);
+const MODIFIER_KEYS = new Set([
+  'control',
+  'shift',
+  'alt',
+  'meta',
+  'os',
+  'altgraph',
+  'capslock',
+  'numlock',
+  'scrolllock',
+]);
 
 export function eventToShortcutCombo(e: KeyboardEvent): string | null {
   const raw = e.key.toLowerCase();
   if (MODIFIER_KEYS.has(raw)) return null;
-  if (raw === 'escape' || raw === 'tab' || raw === 'enter' || raw === ' ') return null;
-  const parts: string[] = [];
-  if (e.ctrlKey || e.metaKey) parts.push('ctrl');
-  if (e.altKey) parts.push('alt');
-  if (e.shiftKey && (parts.length > 0 || raw.length > 1 || /^[a-z0-9]$/.test(raw))) {
-    parts.push('shift');
+  if (raw === 'escape' || raw === 'tab' || raw === 'enter' || raw === ' ' || raw === 'backspace' || raw === 'delete') {
+    return null;
   }
+  if (e.key.length !== 1) return null;
+
+  const isAltGraph = typeof e.getModifierState === 'function' && e.getModifierState('AltGraph');
+  const ctrl = e.ctrlKey || e.metaKey;
+  const alt = e.altKey;
+  const shift = e.shiftKey;
+
+  if (raw === '?' && !ctrl && !alt) return null;
+
+  const isAlphaNum = /^[a-z0-9]$/.test(raw);
+  // On Spanish/ISO layouts, AltGr produces symbols like '[' and ']' with synthetic ctrl+alt flags
+  const treatAsPlainSymbol = isAltGraph && !isAlphaNum;
+  const includeCtrl = treatAsPlainSymbol ? false : ctrl;
+  const includeAlt = treatAsPlainSymbol ? false : alt;
+  const includeShift = shift && isAlphaNum;
+
+  const parts: string[] = [];
+  if (includeCtrl) parts.push('ctrl');
+  if (includeAlt) parts.push('alt');
+  if (includeShift) parts.push('shift');
   parts.push(raw);
   return parts.join('+');
+}
+
+export function rebindCustomShortcuts(
+  customShortcuts: Record<string, string>,
+  actionId: string,
+  combo: string,
+): Record<string, string> {
+  const next: Record<string, string> = { ...customShortcuts };
+  const prevCombo = next[actionId] !== undefined ? next[actionId] : (DEFAULT_SHORTCUTS[actionId] ?? '');
+  if (combo) {
+    // Swap with any other action currently using this combo instead of silently unbinding it
+    for (const def of SHORTCUT_CATALOG) {
+      if (def.id === actionId) continue;
+      const cur = next[def.id] !== undefined ? next[def.id] : def.defaultKey;
+      if (cur === combo) {
+        if (prevCombo === def.defaultKey) delete next[def.id];
+        else next[def.id] = prevCombo;
+      }
+    }
+  }
+  if (combo === (DEFAULT_SHORTCUTS[actionId] ?? '')) delete next[actionId];
+  else next[actionId] = combo;
+  return next;
 }
 
 export function formatShortcutCombo(combo: string): string {

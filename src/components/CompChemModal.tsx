@@ -5,8 +5,11 @@ import {
   BASIS_SETS,
   type Engine,
   type FragmentChargeMult,
+  type IrcDirection,
   type JobType,
+  METAL_BASIS_SETS,
   METHOD_GROUPS,
+  type MetalBasis,
   NO_DISP_METHODS,
   ORCA_ONLY_METHODS,
   SOLVENTS,
@@ -17,7 +20,10 @@ import {
   detect3DFragments,
   isMethodSupportedByEngine,
 } from '../chemistry/compChemBuilder';
+import { buildZMatrix } from '../chemistry/zmatrix';
 import { type AppLang, bi } from '../i18n';
+
+type PreviewTab = 'gaussian' | 'orca' | 'xyz' | 'zmatrix';
 
 type Props = {
   lang?: AppLang;
@@ -41,7 +47,8 @@ function loadCompChemPrefs() {
 
 export function CompChemModal({ lang = 'es', atoms, defaultCharge, title, onClose, onDownload, onCopy }: Props) {
   const savedPrefs = useMemo(loadCompChemPrefs, []);
-  const [engine, setEngine] = useState<Engine>(savedPrefs.engine ?? 'gaussian');
+  const [activeTab, setActiveTab] = useState<PreviewTab>(savedPrefs.engine ?? 'gaussian');
+  const engine: Engine = activeTab === 'orca' ? 'orca' : 'gaussian';
   const [jobType, setJobType] = useState<JobType>('tddft');
   const [functional, setFunctional] = useState(savedPrefs.functional ?? 'CAM-B3LYP');
   const [engineNotice, setEngineNotice] = useState<string | null>(null);
@@ -60,7 +67,13 @@ export function CompChemModal({ lang = 'es', atoms, defaultCharge, title, onClos
   const [mult, setMult] = useState(() => calcDefaultMultiplicity(atoms, defaultCharge));
   const [nprocs, setNprocs] = useState(savedPrefs.nprocs ?? 8);
   const [memGb, setMemGb] = useState(savedPrefs.memGb ?? 16);
+  const [ircDirection, setIrcDirection] = useState<IrcDirection>('both');
+  const [ircMaxPoints, setIrcMaxPoints] = useState(30);
+  const [ircStepSize, setIrcStepSize] = useState(10);
+  const [useMixedBasis, setUseMixedBasis] = useState(false);
+  const [metalBasis, setMetalBasis] = useState<MetalBasis>('SDD');
   const [extraKeywords, setExtraKeywords] = useState('');
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [customText, setCustomText] = useState<string | null>(null);
 
   useEffect(() => {
@@ -92,10 +105,10 @@ export function CompChemModal({ lang = 'es', atoms, defaultCharge, title, onClos
     setFragmentStates(buildDefaultFragmentStates(atoms, fragIds));
   }, [atoms, fragIds]);
 
-  const handleEngineSwitch = (nextEngine: Engine) => {
-    setEngine(nextEngine);
+  const handleTabSwitch = (nextTab: PreviewTab) => {
+    setActiveTab(nextTab);
     setCustomText(null);
-    if (nextEngine === 'gaussian' && ORCA_ONLY_METHODS.has(functional)) {
+    if (nextTab === 'gaussian' && ORCA_ONLY_METHODS.has(functional)) {
       const fallback = functional === 'DLPNO-CCSD(T)' ? 'CCSD(T)' : 'MP2';
       setEngineNotice(
         bi(
@@ -137,39 +150,62 @@ export function CompChemModal({ lang = 'es', atoms, defaultCharge, title, onClos
   const built = useMemo(() => buildCompChemInput({
     engine, jobType, functional, basis, dispersion, counterpoise,
     solventModel, solventIdx, nstates, root, spinStates, useTda, wantNto, wantSoc,
-    charge, mult, nprocs, memGb, title, atoms, fragmentStates, extraKeywords,
+    charge, mult, nprocs, memGb, title, atoms, fragmentStates,
+    ircDirection, ircMaxPoints, ircStepSize, useMixedBasis, metalBasis, extraKeywords,
   }), [
     engine, jobType, functional, basis, dispersion, counterpoise,
     solventModel, solventIdx, nstates, root, spinStates, useTda, wantNto, wantSoc,
-    charge, mult, nprocs, memGb, title, atoms, fragmentStates, extraKeywords,
+    charge, mult, nprocs, memGb, title, atoms, fragmentStates,
+    ircDirection, ircMaxPoints, ircStepSize, useMixedBasis, metalBasis, extraKeywords,
   ]);
 
-  const textValue = customText ?? built.input;
-  const ext = engine === 'gaussian' ? 'com' : 'inp';
+  const generatedText = useMemo(() => {
+    if (activeTab === 'xyz') {
+      const rows = atoms.map((a) => `${a.element.padEnd(2, ' ')}  ${a.x.toFixed(6).padStart(11)}  ${a.y.toFixed(6).padStart(11)}  ${a.z.toFixed(6).padStart(11)}`);
+      return `${atoms.length}\n${title || 'Radicraft'}\n${rows.join('\n')}\n`;
+    }
+    if (activeTab === 'zmatrix') return buildZMatrix(atoms);
+    return built.input;
+  }, [activeTab, atoms, title, built.input]);
+
+  const isInputTab = activeTab === 'gaussian' || activeTab === 'orca';
+  const eCheck = built.electronCheck;
+  const textValue = customText ?? generatedText;
+  const ext = activeTab === 'gaussian' ? 'com' : activeTab === 'orca' ? 'inp' : activeTab === 'xyz' ? 'xyz' : 'zmat';
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="dialog compchem-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="dialog-head">
           <div>
-            <span className="eyebrow">{bi(lang, `QUÍMICA COMPUTACIONAL · ${atoms.length} ÁTOMOS (MMFF94 3D)`, `COMPUTATIONAL CHEMISTRY · ${atoms.length} ATOMS (MMFF94 3D)`)}</span>
+            <span className="eyebrow">
+              {bi(
+                lang,
+                `QUÍMICA COMPUTACIONAL · ${atoms.length} ÁTOMOS · ${eCheck.totalElectrons} e⁻`,
+                `COMPUTATIONAL CHEMISTRY · ${atoms.length} ATOMS · ${eCheck.totalElectrons} e⁻`,
+              )}
+            </span>
             <h2>{bi(lang, 'Constructor de inputs Gaussian / ORCA', 'Gaussian / ORCA Input Builder')}</h2>
           </div>
           <button onClick={onClose}>×</button>
         </div>
 
-        <div className="cc-tabs">
-          <button className={engine === 'gaussian' ? 'active' : ''} onClick={() => handleEngineSwitch('gaussian')}>Gaussian 16 (.com)</button>
-          <button className={engine === 'orca' ? 'active' : ''} onClick={() => handleEngineSwitch('orca')}>ORCA 5/6 (.inp)</button>
+        <div className="cc-tabs" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
+          <button className={activeTab === 'gaussian' ? 'active' : ''} onClick={() => handleTabSwitch('gaussian')}>Gaussian 16 (.com)</button>
+          <button className={activeTab === 'orca' ? 'active' : ''} onClick={() => handleTabSwitch('orca')}>ORCA 5/6 (.inp)</button>
+          <button className={activeTab === 'xyz' ? 'active' : ''} onClick={() => handleTabSwitch('xyz')}>XYZ (.xyz)</button>
+          <button className={activeTab === 'zmatrix' ? 'active' : ''} onClick={() => handleTabSwitch('zmatrix')}>Z-Matrix (.zmat)</button>
         </div>
 
-        {engineNotice && (
+        {isInputTab && engineNotice && (
           <div className="struct-warn-box" style={{ marginBottom: 10 }}>
             <strong>{bi(lang, 'Aviso de compatibilidad de método', 'Method compatibility notice')}</strong>
             <span>{engineNotice}</span>
           </div>
         )}
 
+        {isInputTab && (
+        <>
         <div className="cc-grid">
           <label>
             {bi(lang, 'Tipo de cálculo', 'Job type')}
@@ -177,6 +213,7 @@ export function CompChemModal({ lang = 'es', atoms, defaultCharge, title, onClos
               <option value="opt_freq">{bi(lang, 'Optimización + Frecuencias (S₀)', 'Optimization + Frequencies (S₀)')}</option>
               <option value="opt">{bi(lang, 'Solo Optimización (S₀)', 'Optimization only (S₀)')}</option>
               <option value="opt_ts">{bi(lang, 'Estado de transición (TS‡ + Freq)', 'Transition State (TS‡ + Freq)')}</option>
+              <option value="irc">{bi(lang, 'IRC (Coordenada de reacción)', 'IRC (Reaction path)')}</option>
               <option value="sp">{bi(lang, 'Single Point (Energía)', 'Single Point (Energy)')}</option>
               <option value="tddft">{bi(lang, 'TD-DFT (Absorción / Estados excitados)', 'TD-DFT (Absorption / Excited states)')}</option>
               <option value="opt_s1">{bi(lang, 'Optimización estado excitado (S₁ / Emisión)', 'Excited-state Optimization (S₁ / Emission)')}</option>
@@ -267,17 +304,69 @@ export function CompChemModal({ lang = 'es', atoms, defaultCharge, title, onClos
             </label>
           </div>
 
-          <label style={{ gridColumn: '1 / -1' }}>
-            {bi(lang, 'Keywords adicionales (opcional)', 'Extra keywords (optional)')}
-            <input
-              type="text"
-              className="text-input"
-              style={{ height: 32, padding: '0 9px' }}
-              value={extraKeywords}
-              placeholder={engine === 'gaussian' ? 'TightOpt Int=UltraFine IRC=(CalcFC)' : 'TightOpt VeryTightSCF DefGrid3'}
-              onChange={(e) => { setExtraKeywords(e.target.value); setCustomText(null); }}
-            />
-          </label>
+          {eCheck.hasMetals && (
+            <div className="cc-inline-pair">
+              <label className="cc-check">
+                <input type="checkbox" checked={useMixedBasis} onChange={(e) => { setUseMixedBasis(e.target.checked); setCustomText(null); }} />
+                {bi(lang, `Base mixta GenECP (${eCheck.metalElements.join(', ')})`, `Mixed GenECP (${eCheck.metalElements.join(', ')})`)}
+              </label>
+              {useMixedBasis && (
+                <label>
+                  {bi(lang, 'Base para metal', 'Metal basis')}
+                  <select value={metalBasis} onChange={(e) => { setMetalBasis(e.target.value as MetalBasis); setCustomText(null); }}>
+                    {METAL_BASIS_SETS.map((mb) => <option key={mb} value={mb}>{mb}</option>)}
+                  </select>
+                </label>
+              )}
+            </div>
+          )}
+
+          {jobType === 'irc' && (
+            <div className="cc-inline-pair" style={{ gridColumn: '1 / -1', gridTemplateColumns: '1fr 1fr 1fr' }}>
+              <label>
+                {bi(lang, 'Dirección IRC', 'IRC Direction')}
+                <select value={ircDirection} onChange={(e) => { setIrcDirection(e.target.value as IrcDirection); setCustomText(null); }}>
+                  <option value="both">{bi(lang, 'Ambas (Forward + Reverse)', 'Both (Forward + Reverse)')}</option>
+                  <option value="forward">{bi(lang, 'Solo Forward', 'Forward only')}</option>
+                  <option value="reverse">{bi(lang, 'Solo Reverse', 'Reverse only')}</option>
+                </select>
+              </label>
+              <label>
+                {bi(lang, 'Puntos máx.', 'Max points')}
+                <input type="number" min={5} max={200} value={ircMaxPoints} onChange={(e) => { setIrcMaxPoints(Math.max(5, Number(e.target.value) || 30)); setCustomText(null); }} />
+              </label>
+              <label>
+                StepSize
+                <input type="number" min={1} max={50} value={ircStepSize} onChange={(e) => { setIrcStepSize(Math.max(1, Number(e.target.value) || 10)); setCustomText(null); }} />
+              </label>
+            </div>
+          )}
+
+          <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-start' }}>
+            <button
+              type="button"
+              className="outline-btn"
+              style={{ height: 26, fontSize: 10, padding: '0 9px' }}
+              onClick={() => setShowAdvanced((v) => !v)}
+            >
+              {showAdvanced ? '▾ ' : '▸ '}
+              {bi(lang, 'Opciones avanzadas (keywords extra)', 'Advanced options (extra keywords)')}
+            </button>
+          </div>
+
+          {showAdvanced && (
+            <label style={{ gridColumn: '1 / -1' }}>
+              {bi(lang, 'Keywords adicionales (opcional)', 'Extra keywords (optional)')}
+              <input
+                type="text"
+                className="text-input"
+                style={{ height: 32, padding: '0 9px' }}
+                value={extraKeywords}
+                placeholder={engine === 'gaussian' ? 'TightOpt Int=UltraFine MaxDisk=50GB' : 'TightOpt VeryTightSCF DefGrid3'}
+                onChange={(e) => { setExtraKeywords(e.target.value); setCustomText(null); }}
+              />
+            </label>
+          )}
         </div>
 
         {counterpoise && (
@@ -353,8 +442,24 @@ export function CompChemModal({ lang = 'es', atoms, defaultCharge, title, onClos
         {built.warnings.length > 0 && (
           <div className="struct-warn-box" style={{ marginBottom: 10 }}>
             <strong>{bi(lang, 'Avisos de validación del input', 'Input validation warnings')}</strong>
-            {built.warnings.map((w, i) => <span key={i}>• {w}</span>)}
+            {built.warnings.map((w, i) => (
+              <span key={i} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <span>• {w}</span>
+                {!eCheck.isParityValid && i === 0 && (
+                  <button
+                    type="button"
+                    className="outline-btn"
+                    style={{ height: 22, padding: '0 8px', fontSize: 10, flex: 'none' }}
+                    onClick={() => { setMult(eCheck.suggestedMult); setCustomText(null); }}
+                  >
+                    {bi(lang, `Corregir mult. → ${eCheck.suggestedMult}`, `Fix mult. → ${eCheck.suggestedMult}`)}
+                  </button>
+                )}
+              </span>
+            ))}
           </div>
+        )}
+        </>
         )}
 
         <textarea
@@ -370,7 +475,7 @@ export function CompChemModal({ lang = 'es', atoms, defaultCharge, title, onClos
             <button className="outline-btn" onClick={() => setCustomText(null)}>{bi(lang, 'Regenerar', 'Regenerate')}</button>
           )}
           <button className="outline-btn" onClick={() => onCopy(textValue)}>{bi(lang, 'Copiar input', 'Copy input')}</button>
-          <button className="primary-btn" onClick={() => onDownload(`${safeTitle}_${jobType}.${ext}`, textValue)}>
+          <button className="primary-btn" onClick={() => onDownload(`${safeTitle}${isInputTab ? `_${jobType}` : ''}.${ext}`, textValue)}>
             {bi(lang, `Descargar .${ext}`, `Download .${ext}`)}
           </button>
         </div>
