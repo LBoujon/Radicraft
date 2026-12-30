@@ -11,6 +11,7 @@ type Props = {
   title: string;
   onClose: () => void;
   xyzText?: string;
+  mol3dText?: string;
   onDownloadXyz?: () => void;
   onDownloadZmat?: (zmatText: string) => void;
   onCopyCoords?: (text: string, format: 'xyz' | 'zmat') => void;
@@ -25,6 +26,7 @@ export function Viewer3DModal({
   title,
   onClose,
   xyzText,
+  mol3dText,
   onDownloadXyz,
   onDownloadZmat,
   onCopyCoords,
@@ -54,11 +56,14 @@ export function Viewer3DModal({
     if (copyFeedbackTimer.current) window.clearTimeout(copyFeedbackTimer.current);
   }, []);
   const handleOpenInEigenblick = () => {
-    const bytes = new TextEncoder().encode(resolvedXyzText);
+    const useMol = Boolean(mol3dText && mol3dText.includes('V2000'));
+    const payload = useMol ? mol3dText! : resolvedXyzText;
+    const bytes = new TextEncoder().encode(payload);
     let bin = '';
     for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
     const b64url = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
-    window.open(`https://lboujon.github.io/Eigenblick/#open-xyz=${b64url}`, '_blank', 'noopener,noreferrer');
+    const key = useMol ? 'open-mol' : 'open-xyz';
+    window.open(`https://lboujon.github.io/Eigenblick/#${key}=${b64url}`, '_blank', 'noopener,noreferrer');
   };
 
   const handleCopyCoords = async () => {

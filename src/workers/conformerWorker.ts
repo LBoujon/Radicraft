@@ -7,7 +7,7 @@ type WorkerRequest = {
 };
 
 type WorkerResponse =
-  | { ok: true; atoms: Atom3D[]; xyzText: string; totalCharge: number }
+  | { ok: true; atoms: Atom3D[]; xyzText: string; mol3dText?: string; totalCharge: number }
   | { ok: false; error: string };
 
 let resourcesReady: Promise<void> | null = null;
@@ -95,7 +95,8 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     }
 
     const xyzText = `${count}\nConformerGenerator + MMFF94 · OpenChemLib\n${rows.join('\n')}\n`;
-    const resp: WorkerResponse = { ok: true, atoms: atoms3D, xyzText, totalCharge };
+    const mol3dText = typeof molecule.toMolfile === 'function' ? String(molecule.toMolfile()) : undefined;
+    const resp: WorkerResponse = { ok: true, atoms: atoms3D, xyzText, mol3dText, totalCharge };
     self.postMessage(resp);
   } catch (err) {
     const resp: WorkerResponse = {

@@ -23,6 +23,9 @@
     "directories": {
       "output": "release"
     },
+    "protocols": [
+      { "name": "Radicraft", "schemes": ["radicraft"] }
+    ],
     "fileAssociations": [
       { "ext": "radicraft", "name": "Radicraft Project", "role": "Editor" },
       { "ext": "cdxml", "name": "ChemDraw XML", "role": "Editor" },

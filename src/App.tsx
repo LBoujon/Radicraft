@@ -472,7 +472,7 @@ export default function App() {
   const [dialogText, setDialogText] = useState('');
   const [textPosition, setTextPosition] = useState({ x: 460, y: 330 });
   const [notice, setNotice] = useState('');
-  const [viewer3D, setViewer3D] = useState<{ atoms: Atom3D[]; xyzText: string; totalCharge: number } | null>(null);
+  const [viewer3D, setViewer3D] = useState<{ atoms: Atom3D[]; xyzText: string; mol3dText?: string; totalCharge: number } | null>(null);
   const [compChemData, setCompChemData] = useState<{ atoms: Atom3D[]; totalCharge: number } | null>(null);
   const [nmrData, setNmrData] = useState<{ drawing: Drawing; molfile: string; nucleus: NmrNucleus; scopeLabel: string } | null>(null);
   const [energyProfileOpen, setEnergyProfileOpen] = useState(false);
@@ -4018,7 +4018,7 @@ export default function App() {
     }
   };
 
-  const generate3DConformer = async (busyLabel = 'Generando geometría 3D (MMFF94)…'): Promise<{ atoms: Atom3D[]; xyzText: string; totalCharge: number } | null> => {
+  const generate3DConformer = async (busyLabel = 'Generando geometría 3D (MMFF94)…'): Promise<{ atoms: Atom3D[]; xyzText: string; mol3dText?: string; totalCharge: number } | null> => {
     const selAtomIds = new Set(drawing.atoms.filter((a) => selected.includes(a.id)).map((a) => a.id));
     const targetDrawing: Drawing = selAtomIds.size > 0
       ? {
@@ -4604,18 +4604,24 @@ export default function App() {
     }
     void openMolFile(file, drawing.atoms.length ? 'append' : 'replace');
   };
-  // Receive geometry handed off from Eigenblick via URL hash (#open-xyz=<base64url>)
+  // Receive geometry handed off from Eigenblick via URL hash (#open-mol= or #open-xyz=<base64url>)
   useEffect(() => {
     const hash = window.location.hash || '';
-    if (!hash.startsWith('#open-xyz=')) return;
+    const isMol = hash.startsWith('#open-mol=');
+    const isXyz = hash.startsWith('#open-xyz=');
+    if (!isMol && !isXyz) return;
     try {
-      const b64url = hash.slice('#open-xyz='.length);
+      const b64url = hash.slice(isMol ? '#open-mol='.length : '#open-xyz='.length);
       const b64 = b64url.replace(/-/g, '+').replace(/_/g, '/');
       const pad = b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4));
       const bin = atob(b64 + pad);
       const bytes = Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
-      const xyzText = new TextDecoder().decode(bytes);
-      const file = new File([xyzText], 'from_eigenblick.xyz', { type: 'chemical/x-xyz' });
+      const content = new TextDecoder().decode(bytes);
+      const file = new File(
+        [content],
+        isMol ? 'from_eigenblick.mol' : 'from_eigenblick.xyz',
+        { type: isMol ? 'chemical/x-mdl-molfile' : 'chemical/x-xyz' },
+      );
       void openMolFile(file, 'replace');
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
     } catch {
@@ -7945,6 +7951,7 @@ export default function App() {
         onClose={() => setViewer3D(null)}
         onOpenCompChem={() => { setCompChemData({ atoms: viewer3D.atoms, totalCharge: viewer3D.totalCharge }); setViewer3D(null); }}
         xyzText={viewer3D.xyzText}
+        mol3dText={viewer3D.mol3dText}
         onDownloadXyz={viewer3D.xyzText ? () => { download(`${safeTabSlug()}.xyz`, viewer3D.xyzText, 'chemical/x-xyz'); setNotice(L('Archivo .xyz descargado', 'Downloaded .xyz file')); } : undefined}
         onDownloadZmat={(zmatText) => { download(`${safeTabSlug()}.zmat`, zmatText, 'text/plain'); setNotice(L('Archivo .zmat descargado', 'Downloaded .zmat file')); }}
         onCopyCoords={(text, format) => {
