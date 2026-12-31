@@ -6,7 +6,7 @@ import { DEFAULT_SPHERE_RADIUS, type DetectedRing, SPHERE_COLOR_PRESETS, findAll
 import { GROUP_DEFINITIONS, RING_LIBRARY, buildExpandedGroupSubstructure, buildTemplateFromSmiles, expandSuperatomsForEngine, normalizeGroupKey } from './chemistry/templates';
 import { calcElementalAnalysis, calcMsAdducts, calcPhysChemProperties, validateDrawingStructure } from './chemistry/properties';
 import { classifyFragmentsByArrow, type StoichEntry } from './chemistry/stoichiometry';
-import { parsePeptideSequence } from './chemistry/peptideBuilder';
+import { buildPeptideDrawing, parsePeptideSequence } from './chemistry/peptideBuilder';
 import { coords3DToMolfile } from './chemistry/zmatrix';
 import { alignCleaned2DCoordinates } from './chemistry/align2d';
 import { detectIsomerRelation } from './chemistry/isomerDetector';
@@ -385,7 +385,56 @@ export default function App() {
   const [arrowCursor, setArrowCursor] = useState<{ x: number; y: number; alt?: boolean } | null>(null);
   const [curvedDrag, setCurvedDrag] = useState<{ kind: 'curved' | 'fishhook'; x1: number; y1: number; x2: number; y2: number; s1: boolean; s2: boolean } | null>(null);
   const [curveEditDrag, setCurveEditDrag] = useState<{ noteId: string; handle: 'start' | 'end' | 'apex'; anchorX: number; anchorY: number } | null>(null);
-  const [cycleConfig, setCycleConfig] = useState<{ steps: 3 | 4 | 5 | 6; radius: number; preset?: 'suzuki' | 'heck'; angle: number }>({ steps: 3, radius: 115, angle: 0 });
+  const [cycleConfig, setCycleConfig] = useState<{ steps: 3 | 4 | 5 | 6; radius: number; preset?: 'suzuki' | 'heck'; customId?: string; angle: number }>({ steps: 3, radius: 115, angle: 0 });
+  type CustomCyclePreset = { id: string; name: string; atoms: Atom[]; bonds: Bond[]; notes: Note[] };
+  const [customCyclePresets, setCustomCyclePresets] = useState<CustomCyclePreset[]>(() => {
+    try {
+      const raw = localStorage.getItem('radicraft-custom-cycle-presets-v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed as CustomCyclePreset[];
+      }
+    } catch { /* ignore */ }
+    return [];
+  });
+  const saveSelectionAsCyclePreset = () => {
+    const selAtoms = drawing.atoms.filter((a) => selected.includes(a.id));
+    const selAtomIds = new Set(selAtoms.map((a) => a.id));
+    const selBonds = drawing.bonds.filter((b) => selAtomIds.has(b.a) && selAtomIds.has(b.b));
+    const selNotes = drawing.notes.filter((n) => selected.includes(n.id));
+    if (selAtoms.length === 0 && selNotes.length === 0) {
+      setNotice(L('Selecciona primero el ciclo que quieras guardar', 'Select the cycle you want to save first'));
+      return;
+    }
+    const defaultName = L(`Mi ciclo ${customCyclePresets.length + 1}`, `My cycle ${customCyclePresets.length + 1}`);
+    const name = window.prompt(L('Nombre del preset de ciclo:', 'Cycle preset name:'), defaultName)?.trim();
+    if (!name) return;
+    const xs = [...selAtoms.map((a) => a.x), ...selNotes.map((n) => n.x)];
+    const ys = [...selAtoms.map((a) => a.y), ...selNotes.map((n) => n.y)];
+    const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+    const relAtoms = selAtoms.map((a) => ({ ...a, x: Number((a.x - cx).toFixed(2)), y: Number((a.y - cy).toFixed(2)) }));
+    const relNotes = selNotes.map((n) => ({ ...n, x: Number((n.x - cx).toFixed(2)), y: Number((n.y - cy).toFixed(2)) }));
+    const nextPreset: CustomCyclePreset = {
+      id: `cycle-${Date.now().toString(36)}`,
+      name,
+      atoms: relAtoms,
+      bonds: selBonds.map((b) => ({ ...b })),
+      notes: relNotes,
+    };
+    const next = [...customCyclePresets, nextPreset];
+    setCustomCyclePresets(next);
+    try { localStorage.setItem('radicraft-custom-cycle-presets-v1', JSON.stringify(next)); } catch { /* ignore */ }
+    setNotice(L(`Preset de ciclo "${name}" guardado`, `Saved cycle preset "${name}"`));
+  };
+  const deleteCustomCyclePreset = (presetId: string) => {
+    const next = customCyclePresets.filter((p) => p.id !== presetId);
+    setCustomCyclePresets(next);
+    try { localStorage.setItem('radicraft-custom-cycle-presets-v1', JSON.stringify(next)); } catch { /* ignore */ }
+    if (cycleConfig.customId === presetId) {
+      setCycleConfig((prev) => ({ ...prev, customId: undefined }));
+    }
+  };
   const [cycleCursor, setCycleCursor] = useState<{ x: number; y: number } | null>(null);
   const [stereoProjKind, setStereoProjKind] = useState<'chair_ax_eq' | 'newman_stag' | 'newman_eclip'>('chair_ax_eq');
   const [projCursor, setProjCursor] = useState<{ x: number; y: number } | null>(null);
@@ -3031,15 +3080,17 @@ export default function App() {
     const { steps, preset, angle: rotOffset } = cfg;
     const sc = activeBondLen / 34;
     const R = Math.round(cfg.radius * sc);
-    const nodeFont = Math.max(13, Math.round(documentStyle.labelSize * 0.72));
-    const titleFont = Math.max(14, Math.round(documentStyle.labelSize * 0.78));
-    const sideFont = Math.max(12, Math.round(documentStyle.labelSize * 0.64));
-    const stepFont = Math.max(10, Math.round(documentStyle.labelSize * 0.42));
+    // Keep typography consistent with publication standards (2 sizes total: labelSize & step annotation)
+    const labelFont = documentStyle.labelSize;
+    const titleFont = documentStyle.labelSize;
+    const sideFont = documentStyle.labelSize;
+    const stepFont = Math.max(9, Math.round(documentStyle.labelSize * 0.85));
     const cycStroke = Math.max(arrowWidth, Number((documentStyle.bondWidth * 1.05).toFixed(2)));
-    const color = '#4f46e5';
-    const sideColor = '#0ea5e9';
-    const gapDeg = steps <= 3 ? 34 : steps === 4 ? 28 : 22;
-    const sweepDeg = Math.max(24, 360 / steps - gapDeg);
+    const color = '#000000';
+    const sideColor = '#000000';
+    const outColor = '#000000';
+    const gapDeg = preset === 'suzuki' ? 46 : preset === 'heck' ? 36 : steps <= 3 ? 34 : steps === 4 ? 28 : 22;
+    const sweepDeg = Math.max(20, 360 / steps - gapDeg);
     const titleText = preset === 'suzuki'
       ? 'Suzuki–Miyaura'
       : preset === 'heck'
@@ -3060,16 +3111,47 @@ export default function App() {
         color,
       },
     ];
-    type GenericStructKind = 'ar_x' | 'ar_r' | 'r_boh2' | 'alkene_r' | 'trans_alkene';
+    type GenericStructKind = 'ar_x' | 'ar_r' | 'r_boh2' | 'x_boh2' | 'alkene_r' | 'trans_alkene';
+    type ComplexKind = 'pd_l2' | 'ar_pd_l2_x' | 'ar_pd_l2_r_cis' | 'h_pd_l2_x' | 'heck_pi_complex' | 'heck_inserted';
+
+    const Lbond = activeBondLen;
+    const pdLen = Lbond * 1.25; // Extra breathing room around 2-letter Pd/Ar labels
+    const hx = Lbond * Math.cos(Math.PI / 6); // sqrt(3)/2 * L
+    const hy = Lbond * 0.5;                   // 1/2 * L
+
+    const placeAtomsEdges = (
+      pts: Array<{ element: string; x: number; y: number }>,
+      edges: Array<[number, number, string]>,
+      anchorX: number,
+      anchorY: number,
+      align: 'start' | 'middle' | 'end' = 'middle',
+      radialY = 0,
+    ): { atoms: Atom[]; centerX: number; centerY: number; maxX: number; maxY: number } => {
+      const minX = Math.min(...pts.map((p) => p.x));
+      const maxX = Math.max(...pts.map((p) => p.x));
+      const minY = Math.min(...pts.map((p) => p.y));
+      const maxY = Math.max(...pts.map((p) => p.y));
+      const midX = (minX + maxX) / 2;
+      const midY = (minY + maxY) / 2;
+      const halfH = (maxY - minY) / 2;
+      const extraY = radialY * Math.max(0, halfH - 6 * sc);
+      const dx = align === 'start' ? anchorX - minX : align === 'end' ? anchorX - maxX : anchorX - midX;
+      const dy = anchorY + extraY - midY;
+      const created: Atom[] = pts.map((p) => ({ id: id(), element: p.element, x: p.x + dx, y: p.y + dy }));
+      newAtoms.push(...created);
+      for (const [ia, ib, bKind] of edges) {
+        newBonds.push({ id: id(), a: created[ia].id, b: created[ib].id, kind: bKind });
+      }
+      return { atoms: created, centerX: midX + dx, centerY: midY + dy, maxX: maxX + dx, maxY: maxY + dy };
+    };
+
     const placeGenericStructure = (
       kind: GenericStructKind,
       anchorX: number,
       anchorY: number,
       align: 'start' | 'middle' | 'end',
-    ) => {
-      const Lbond = activeBondLen;
-      const hx = Lbond * Math.cos(Math.PI / 6); // sqrt(3)/2 * L (pointy-top hex grid step)
-      const hy = Lbond * 0.5;                   // 1/2 * L
+      radialY = 0,
+    ): { centerX: number; centerY: number; maxX: number; maxY: number } => {
       const pts: Array<{ element: string; x: number; y: number }> = [];
       const edges: Array<[number, number, string]> = [];
       if (kind === 'ar_x') {
@@ -3086,6 +3168,14 @@ export default function App() {
           { element: 'OH', x: hy, y: hx },
         );
         edges.push([0, 1, 'single'], [1, 2, 'single'], [1, 3, 'single']);
+      } else if (kind === 'x_boh2') {
+        pts.push(
+          { element: 'X', x: -Lbond, y: 0 },
+          { element: 'B', x: 0, y: 0 },
+          { element: 'OH', x: hy, y: -hx },
+          { element: 'OH', x: hy, y: hx },
+        );
+        edges.push([0, 1, 'single'], [1, 2, 'single'], [1, 3, 'single']);
       } else if (kind === 'alkene_r') {
         pts.push(
           { element: 'C', x: -hx, y: hy / 2 },
@@ -3094,6 +3184,7 @@ export default function App() {
         );
         edges.push([0, 1, 'double'], [1, 2, 'single']);
       } else if (kind === 'trans_alkene') {
+        // Explicit (E) / trans alkene geometry
         pts.push(
           { element: 'Ar', x: -1.5 * hx, y: -0.5 * hy },
           { element: 'C', x: -0.5 * hx, y: 0.5 * hy },
@@ -3102,42 +3193,163 @@ export default function App() {
         );
         edges.push([0, 1, 'single'], [1, 2, 'double'], [2, 3, 'single']);
       }
-      const minX = Math.min(...pts.map((p) => p.x));
-      const maxX = Math.max(...pts.map((p) => p.x));
-      const dx = align === 'start' ? anchorX - minX : align === 'end' ? anchorX - maxX : anchorX;
-      const created: Atom[] = pts.map((p) => ({ id: id(), element: p.element, x: p.x + dx, y: p.y + anchorY }));
-      newAtoms.push(...created);
-      for (const [ia, ib, bKind] of edges) {
-        newBonds.push({ id: id(), a: created[ia].id, b: created[ib].id, kind: bKind });
-      }
+      const res = placeAtomsEdges(pts, edges, anchorX, anchorY, align, radialY);
+      return { centerX: res.centerX, centerY: res.centerY, maxX: res.maxX, maxY: res.maxY };
     };
-    const nodeLabels = preset === 'suzuki'
-      ? ['Pd(0)L₂', 'Ar–Pd(II)–X', 'Ar–Pd(II)–R']
+
+    const placeComplexStructure = (kind: ComplexKind, centerX: number, centerY: number) => {
+      const pts: Array<{ element: string; x: number; y: number }> = [];
+      const edges: Array<[number, number, string]> = [];
+      if (kind === 'pd_l2') {
+        // Linear Pd(0)L₂
+        pts.push(
+          { element: 'L', x: -pdLen, y: 0 },
+          { element: 'Pd', x: 0, y: 0 },
+          { element: 'L', x: pdLen, y: 0 },
+        );
+        edges.push([0, 1, 'single'], [1, 2, 'single']);
+      } else if (kind === 'ar_pd_l2_x') {
+        // Square-planar trans-Ar–Pd(II)(L₂)–X
+        pts.push(
+          { element: 'Pd', x: 0, y: 0 },
+          { element: 'Ar', x: -pdLen, y: 0 },
+          { element: 'X', x: pdLen, y: 0 },
+          { element: 'L', x: 0, y: -pdLen },
+          { element: 'L', x: 0, y: pdLen },
+        );
+        edges.push([0, 1, 'single'], [0, 2, 'single'], [0, 3, 'single'], [0, 4, 'single']);
+      } else if (kind === 'ar_pd_l2_r_cis') {
+        // Square-planar cis-Ar–Pd(II)(L₂)–R (primed for reductive elimination)
+        pts.push(
+          { element: 'Pd', x: 0, y: 0 },
+          { element: 'Ar', x: -pdLen, y: 0 },
+          { element: 'R', x: 0, y: -pdLen },
+          { element: 'L', x: pdLen, y: 0 },
+          { element: 'L', x: 0, y: pdLen },
+        );
+        edges.push([0, 1, 'single'], [0, 2, 'single'], [0, 3, 'single'], [0, 4, 'single']);
+      } else if (kind === 'h_pd_l2_x') {
+        // Square-planar trans-H–Pd(II)(L₂)–X
+        pts.push(
+          { element: 'Pd', x: 0, y: 0 },
+          { element: 'H', x: -pdLen, y: 0 },
+          { element: 'X', x: pdLen, y: 0 },
+          { element: 'L', x: 0, y: -pdLen },
+          { element: 'L', x: 0, y: pdLen },
+        );
+        edges.push([0, 1, 'single'], [0, 2, 'single'], [0, 3, 'single'], [0, 4, 'single']);
+      } else if (kind === 'heck_pi_complex') {
+        // 4-coordinate η²-alkene π-complex: [Ar–Pd(L)(X)(η²-CH₂=CHR)]
+        pts.push(
+          { element: 'Pd', x: 0, y: 0 },                  // 0
+          { element: 'Ar', x: -pdLen, y: 0 },             // 1
+          { element: 'X', x: pdLen, y: 0 },               // 2
+          { element: 'L', x: 0, y: -pdLen },              // 3
+          { element: 'C', x: -0.5 * Lbond, y: pdLen },    // 4
+          { element: 'C', x: 0.5 * Lbond, y: pdLen },     // 5
+          { element: 'R', x: 0.5 * Lbond + hy, y: pdLen + hx }, // 6
+        );
+        edges.push(
+          [0, 1, 'single'],
+          [0, 2, 'single'],
+          [0, 3, 'single'],
+          [4, 5, 'double'],
+          [5, 6, 'single'],
+          [0, 4, 'partial_0_5'],
+          [0, 5, 'partial_0_5'],
+        );
+        const { atoms: created } = placeAtomsEdges(pts, edges, centerX, centerY, 'middle');
+        const pd = created[0];
+        const c1 = created[4];
+        const c2 = created[5];
+        // Electron-pushing arrows for concerted syn migratory insertion (Ar–Pd -> C1, C=C -> Pd)
+        newNotes.push({
+          id: id(),
+          x: (pd.x - pdLen * 0.5 + c1.x) / 2 - 10 * sc,
+          y: (pd.y + c1.y) / 2,
+          kind: 'curved',
+          length: Math.round(Lbond * 0.72),
+          angle: 96,
+          flip: true,
+          cy: Math.round(10 * sc),
+          strokeWidth: Math.max(1.3, Number((documentStyle.bondWidth * 0.85).toFixed(2))),
+          color: '#dc2626',
+        });
+        newNotes.push({
+          id: id(),
+          x: (c1.x + c2.x) / 2 + 11 * sc,
+          y: (pd.y + c1.y) / 2 + 2 * sc,
+          kind: 'curved',
+          length: Math.round(Lbond * 0.68),
+          angle: -98,
+          flip: true,
+          cy: Math.round(9 * sc),
+          strokeWidth: Math.max(1.3, Number((documentStyle.bondWidth * 0.85).toFixed(2))),
+          color: '#dc2626',
+        });
+        return;
+      } else if (kind === 'heck_inserted') {
+        // 3-coordinate / β-agostic Pd(II) intermediate [Pd(L)(X)(CH(R)–CH₂Ar)] after syn insertion & Cα–Cβ rotation:
+        // - 1 L ligand (open cis coordination site above Pd ready for syn β-H transfer)
+        // - Pd and β-H syn-coplanar (in-plane single bonds on the same side of Cα–Cβ)
+        // - Ar (wedge, front) and R (hash, back) anti to each other -> yields (E)-alkene
+        const hAng = (220 * Math.PI) / 180;
+        const cBetaX = pdLen + hy;
+        const cBetaY = -hx;
+        pts.push(
+          { element: 'Pd', x: 0, y: 0 },                                          // 0
+          { element: 'L', x: -pdLen, y: 0 },                                      // 1
+          { element: 'X', x: 0, y: pdLen },                                       // 2
+          { element: 'C', x: pdLen, y: 0 },                                       // 3 (Cα)
+          { element: 'C', x: cBetaX, y: cBetaY },                                 // 4 (Cβ)
+          { element: 'H', x: cBetaX + Lbond * Math.cos(hAng), y: cBetaY + Lbond * Math.sin(hAng) }, // 5 (syn β-H, in-plane)
+          { element: 'Ar', x: cBetaX + Lbond, y: cBetaY },                        // 6 (Ar on Cβ, wedge)
+          { element: 'R', x: pdLen + hy, y: hx },                                 // 7 (R on Cα, hash)
+        );
+        edges.push(
+          [0, 1, 'single'],
+          [0, 2, 'single'],
+          [0, 3, 'single'],
+          [3, 4, 'single'],
+          [4, 5, 'single'],
+          [4, 6, 'wedge'],
+          [3, 7, 'hash'],
+        );
+      }
+      placeAtomsEdges(pts, edges, centerX, centerY, 'middle');
+    };
+
+    const nodeComplexes: ComplexKind[] = preset === 'suzuki'
+      ? ['pd_l2', 'ar_pd_l2_x', 'ar_pd_l2_r_cis']
       : preset === 'heck'
-        ? ['Pd(0)', 'Ar–Pd(II)–X', 'Ar–Pd(II)–X', 'ArCH₂–CH(R)–Pd–X', 'H–Pd–X']
-        : Array.from({ length: steps }, (_, i) => (i === 0 ? 'Cat' : `Int ${i}`));
+        ? ['pd_l2', 'ar_pd_l2_x', 'heck_pi_complex', 'heck_inserted', 'h_pd_l2_x']
+        : [];
+    const nodeLabels = preset
+      ? []
+      : Array.from({ length: steps }, (_, i) => (i === 0 ? 'Cat' : `Int ${i}`));
 
     type StepSpec = {
       name: string;
       arrowKind: 'converge' | 'inout' | 'diverge' | 'none';
       inStruct?: GenericStructKind;
       inLabel?: string;
+      inLabelSide?: 'below' | 'right';
       outStruct?: GenericStructKind;
       outLabel?: string;
     };
     const stepSpecs: StepSpec[] = preset === 'suzuki'
       ? [
-          { name: 'Oxidative addition', arrowKind: 'converge', inStruct: 'ar_x' },
-          { name: 'Transmetallation', arrowKind: 'inout', inStruct: 'r_boh2', inLabel: '+ Base', outLabel: '[X–B(OH)₂]' },
-          { name: 'Reductive elim.', arrowKind: 'diverge', outStruct: 'ar_r' },
+          { name: 'Oxidative\naddition', arrowKind: 'converge', inStruct: 'ar_x' },
+          { name: 'Trans-\nmetallation', arrowKind: 'inout', inStruct: 'r_boh2', inLabel: '+ OH^−', inLabelSide: 'right', outLabel: 'B(OH)_3 + X^−' },
+          { name: 'Reductive\nelimination', arrowKind: 'diverge', outStruct: 'ar_r' },
         ]
       : preset === 'heck'
         ? [
-            { name: 'Oxidative addition', arrowKind: 'converge', inStruct: 'ar_x' },
-            { name: 'Coordination', arrowKind: 'converge', inStruct: 'alkene_r' },
-            { name: 'Migratory insertion', arrowKind: 'none' },
-            { name: 'β-Hydride elim.', arrowKind: 'diverge', outStruct: 'trans_alkene' },
-            { name: 'Reductive elim.', arrowKind: 'inout', inLabel: 'Base', outLabel: 'Base–HX' },
+            { name: 'Oxidative\naddition', arrowKind: 'converge', inStruct: 'ar_x' },
+            { name: 'Coordination', arrowKind: 'inout', inStruct: 'alkene_r', outLabel: 'L' },
+            { name: 'syn insertion\n& rotation', arrowKind: 'none' },
+            { name: 'syn β-H\nelimination', arrowKind: 'inout', inLabel: 'L', outStruct: 'trans_alkene', outLabel: '(E)' },
+            { name: 'Reductive\nelimination', arrowKind: 'inout', inLabel: 'Base', outLabel: '[BaseH]^+ X^−' },
           ]
         : [];
 
@@ -3149,59 +3361,22 @@ export default function App() {
       const aNodeDeg = -90 + rotOffset + (360 / steps) * i;
       const aNode = (aNodeDeg * Math.PI) / 180;
       const cosN = Math.cos(aNode), sinN = Math.sin(aNode);
-      const nodePad = (preset ? (Math.abs(cosN) < 0.35 ? (sinN > 0 ? 22 : 18) : 14) : 6) * sc;
-      const nx = cx + cosN * (R + nodePad);
-      const ny = cy + sinN * (R + nodePad) + (Math.abs(cosN) >= 0.35 ? 4 * sc : 0);
-      const nodeAlign = preset ? alignForX(cosN * 100) : 'middle';
-      newNotes.push({
-        id: id(),
-        x: nx,
-        y: ny,
-        kind: 'text',
-        text: nodeLabels[i],
-        fontSize: nodeFont,
-        bold: true,
-        textAlign: nodeAlign,
-      });
+      // Every catalytic species sits directly ON the circle (radius R)
+      const nx = cx + cosN * R;
+      const ny = cy + sinN * R;
 
-      // Mizoroki-Heck pi-complex (node 2): add coordinated alkene + 2 curved electron-pushing arrows
-      if (preset === 'heck' && i === 2) {
-        const Lbond = activeBondLen;
-        const px = nodeAlign === 'start' ? nx + 34 * sc : nodeAlign === 'end' ? nx - 34 * sc : nx;
-        const alkY = ny + 28 * sc;
-        const c1: Atom = { id: id(), element: 'C', x: px - Lbond / 2, y: alkY };
-        const c2: Atom = { id: id(), element: 'C', x: px + Lbond / 2, y: alkY };
-        const rAtom: Atom = { id: id(), element: 'R', x: px + Lbond, y: alkY + Lbond * Math.sin(Math.PI / 3) };
-        newAtoms.push(c1, c2, rAtom);
-        newBonds.push(
-          { id: id(), a: c1.id, b: c2.id, kind: 'double' },
-          { id: id(), a: c2.id, b: rAtom.id, kind: 'single' },
-        );
-        // Electron-pushing arrow 1: Ar–Pd bond -> C1 of alkene
+      if (preset && nodeComplexes[i]) {
+        placeComplexStructure(nodeComplexes[i], nx, ny);
+      } else {
         newNotes.push({
           id: id(),
-          x: px - 18 * sc,
-          y: ny + 15 * sc,
-          kind: 'curved',
-          length: Math.round(22 * sc),
-          angle: 78,
-          flip: true,
-          cy: Math.round(13 * sc),
-          strokeWidth: Math.max(1.5, Number((documentStyle.bondWidth * 0.9).toFixed(2))),
-          color: '#dc2626',
-        });
-        // Electron-pushing arrow 2: alkene pi-bond -> Pd(II)
-        newNotes.push({
-          id: id(),
-          x: px + 9 * sc,
-          y: ny + 15 * sc,
-          kind: 'curved',
-          length: Math.round(20 * sc),
-          angle: -108,
-          flip: true,
-          cy: Math.round(12 * sc),
-          strokeWidth: Math.max(1.5, Number((documentStyle.bondWidth * 0.9).toFixed(2))),
-          color: '#dc2626',
+          x: nx,
+          y: ny,
+          kind: 'text',
+          text: nodeLabels[i],
+          fontSize: labelFont,
+          bold: true,
+          textAlign: 'middle',
         });
       }
 
@@ -3228,17 +3403,19 @@ export default function App() {
 
       const spec = stepSpecs[i];
       if (spec) {
-        // Step name neatly inside the cycle arc with generous clearance from arcs
-        const innerR = Math.max(44 * sc, R - 52 * sc);
+        // Step name neatly inside the cycle arc with generous clearance from complexes & arcs
+        const innerR = Math.max(48 * sc, R - (preset === 'heck' ? 84 : 68) * sc);
+        // Multi-line labels grow downward from y: shift up by half the extra height to keep them centred
+        const nameLines = spec.name.split('\n').length;
         newNotes.push({
           id: id(),
           x: cx + ox * innerR,
-          y: cy + oy * innerR,
+          y: cy + oy * innerR - ((nameLines - 1) * stepFont * 1.35) / 2,
           kind: 'text',
           text: spec.name,
           fontSize: stepFont,
           textAlign: 'middle',
-          color: '#64748b',
+          color: '#000000',
         });
 
         if (spec.arrowKind === 'converge') {
@@ -3260,7 +3437,20 @@ export default function App() {
           const ly = tailY + oy * 18 * sc - ty * 10 * sc;
           const align = alignForX(lx - cx);
           if (spec.inStruct) {
-            placeGenericStructure(spec.inStruct, lx, ly, align);
+            const box = placeGenericStructure(spec.inStruct, lx, ly, align, oy);
+            if (spec.inLabel) {
+              newNotes.push({
+                id: id(),
+                x: box.centerX,
+                y: box.maxY + Math.round(documentStyle.labelSize * 0.75 + sideFont * 1.25),
+                kind: 'text',
+                text: spec.inLabel,
+                fontSize: sideFont,
+                bold: true,
+                textAlign: 'middle',
+                color: sideColor,
+              });
+            }
           } else if (spec.inLabel) {
             newNotes.push({
               id: id(),
@@ -3295,19 +3485,33 @@ export default function App() {
             const ly = my - (span + 14 * sc) * ty + (outDist + 18 * sc) * oy;
             const align = smartAlign(lx, mx);
             if (spec.inStruct) {
-              placeGenericStructure(spec.inStruct, lx, ly + 6 * sc, align);
+              const box = placeGenericStructure(spec.inStruct, lx, ly, align, oy);
               if (spec.inLabel) {
-                newNotes.push({
-                  id: id(),
-                  x: lx,
-                  y: ly + 42 * sc,
-                  kind: 'text',
-                  text: spec.inLabel,
-                  fontSize: sideFont,
-                  bold: true,
-                  textAlign: align,
-                  color: sideColor,
-                });
+                if (spec.inLabelSide === 'right') {
+                  newNotes.push({
+                    id: id(),
+                    x: box.maxX + Math.round(documentStyle.labelSize * 1.15),
+                    y: box.centerY + Math.round(sideFont * 0.34),
+                    kind: 'text',
+                    text: spec.inLabel,
+                    fontSize: sideFont,
+                    bold: true,
+                    textAlign: 'start',
+                    color: sideColor,
+                  });
+                } else {
+                  newNotes.push({
+                    id: id(),
+                    x: box.centerX,
+                    y: box.maxY + Math.round(documentStyle.labelSize * 0.75 + sideFont * 1.25),
+                    kind: 'text',
+                    text: spec.inLabel,
+                    fontSize: sideFont,
+                    bold: true,
+                    textAlign: 'middle',
+                    color: sideColor,
+                  });
+                }
               }
             } else if (spec.inLabel) {
               newNotes.push({
@@ -3328,18 +3532,35 @@ export default function App() {
             const ly = my + (span + 14 * sc) * ty + (outDist + 18 * sc) * oy;
             const align = smartAlign(lx, mx);
             if (spec.outStruct) {
-              placeGenericStructure(spec.outStruct, lx, ly, align);
+              const box = placeGenericStructure(spec.outStruct, lx, ly, align, oy);
+              if (spec.outLabel) {
+                newNotes.push({
+                  id: id(),
+                  x: box.centerX,
+                  y: box.maxY + Math.round(documentStyle.labelSize * 0.65 + stepFont * 1.15),
+                  kind: 'text',
+                  text: spec.outLabel,
+                  fontSize: stepFont,
+                  bold: true,
+                  textAlign: 'middle',
+                  color: outColor,
+                });
+              }
             } else if (spec.outLabel) {
+              // Position text-only exit labels (e.g. [BaseH]+ X-) cleanly over the exit arrow tip, away from adjacent Pd complexes
+              const isUpperExit = oy < -0.2;
+              const oxLabel = isUpperExit ? mx + (span * 0.32) * tx + (outDist + 24 * sc) * ox : lx;
+              const oyLabel = isUpperExit ? my + (span * 0.32) * ty + (outDist + 24 * sc) * oy : ly;
               newNotes.push({
                 id: id(),
-                x: lx,
-                y: ly,
+                x: oxLabel,
+                y: oyLabel,
                 kind: 'text',
                 text: spec.outLabel,
                 fontSize: sideFont,
                 bold: true,
-                textAlign: align,
-                color: '#10b981',
+                textAlign: isUpperExit ? 'middle' : align,
+                color: outColor,
               });
             }
           }
@@ -3365,7 +3586,7 @@ export default function App() {
             strokeWidth: cycStroke,
             angle: rotDeg,
             flip: true,
-            color: '#10b981',
+            color: '#000000',
           });
           if (spec.outStruct || spec.outLabel) {
             const tipX = px + (-x1 * Math.cos(rot) - y1 * Math.sin(rot));
@@ -3374,7 +3595,20 @@ export default function App() {
             const ly = tipY + oy * 18 * sc + ty * 12 * sc;
             const align = alignForX(lx - cx);
             if (spec.outStruct) {
-              placeGenericStructure(spec.outStruct, lx, ly, align);
+              const box = placeGenericStructure(spec.outStruct, lx, ly, align, oy);
+              if (spec.outLabel) {
+                newNotes.push({
+                  id: id(),
+                  x: box.centerX,
+                  y: box.maxY + Math.round(documentStyle.labelSize * 0.65 + stepFont * 1.15),
+                  kind: 'text',
+                  text: spec.outLabel,
+                  fontSize: stepFont,
+                  bold: true,
+                  textAlign: 'middle',
+                  color: outColor,
+                });
+              }
             } else if (spec.outLabel) {
               newNotes.push({
                 id: id(),
@@ -3385,7 +3619,7 @@ export default function App() {
                 fontSize: sideFont,
                 bold: true,
                 textAlign: align,
-                color: '#10b981',
+                color: outColor,
               });
             }
           }
@@ -3629,6 +3863,32 @@ export default function App() {
     setContextMenu({ x: mx, y: my, canvasPt: p });
   };
   const placeCatalyticCycleAt = (p: { x: number; y: number }) => {
+    if (cycleConfig.customId) {
+      const cp = customCyclePresets.find((c) => c.id === cycleConfig.customId);
+      if (cp) {
+        const atomIdMap = new Map<string, string>();
+        const newAtoms: Atom[] = cp.atoms.map((a) => {
+          const nid = id();
+          atomIdMap.set(a.id, nid);
+          return { ...a, id: nid, x: a.x + p.x, y: a.y + p.y };
+        });
+        const newBonds: Bond[] = cp.bonds
+          .filter((b) => atomIdMap.has(b.a) && atomIdMap.has(b.b))
+          .map((b) => ({ ...b, id: id(), a: atomIdMap.get(b.a)!, b: atomIdMap.get(b.b)! }));
+        const newNotes: Note[] = cp.notes.map((n) => ({ ...n, id: id(), x: n.x + p.x, y: n.y + p.y }));
+        commit({
+          ...drawing,
+          atoms: [...drawing.atoms, ...newAtoms],
+          bonds: [...drawing.bonds, ...newBonds],
+          notes: [...drawing.notes, ...newNotes],
+        });
+        setSelected([...newAtoms.map((a) => a.id), ...newNotes.map((n) => n.id)]);
+        setCycleCursor(null);
+        setTool('select');
+        setNotice(L(`Preset de ciclo "${cp.name}" colocado`, `Cycle preset "${cp.name}" placed`));
+        return;
+      }
+    }
     const { atoms: newAtoms, bonds: newBonds, notes: newNotes } = buildCatalyticCycleNotes(p.x, p.y, cycleConfig);
     commit({
       ...drawing,
@@ -3652,10 +3912,16 @@ export default function App() {
       ...prev,
       steps,
       preset,
-      radius: preset === 'heck' ? Math.max(145, prev.radius) : preset === 'suzuki' ? Math.max(128, prev.radius) : prev.radius,
+      customId: undefined,
+      radius: preset === 'heck' ? Math.max(270, prev.radius) : preset === 'suzuki' ? Math.max(210, prev.radius) : prev.radius,
     }));
     setTool('catalytic_cycle');
     setNotice(L('Mueve el ratón donde quieras colocar el ciclo y haz 1 clic (R para girar)', 'Move the cursor where you want to place the cycle and click once (R to rotate)'));
+  };
+  const activateCustomCyclePreset = (customId: string) => {
+    setCycleConfig((prev) => ({ ...prev, preset: undefined, customId }));
+    setTool('catalytic_cycle');
+    setNotice(L('Haz clic en el lienzo para colocar tu preset de ciclo', 'Click on the canvas to place your cycle preset'));
   };
   const insertJablonskiDiagram = () => {
     const baseX = drawing.atoms.length ? Math.max(...drawing.atoms.map((a) => a.x)) + 170 : 420;
@@ -3876,10 +4142,65 @@ export default function App() {
       download(sdf ? 'molecula.sdf' : 'molecula.mol', molfile + (sdf ? '$$$$\n' : ''), 'chemical/x-mdl-molfile');
     } catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo exportar la molécula.'); }
   };
-  const appendOrReplaceDrawing = useCallback((imported: Drawing, mode: 'append' | 'replace') => {
+  const fitDrawingToView = useCallback((target: Drawing) => {
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect || (!target.atoms.length && !target.notes.length)) {
+      setPan({ x: 0, y: 0 });
+      setZoom(100);
+      return;
+    }
+    const xs = [...target.atoms.map((a) => a.x), ...target.notes.map((n) => n.x)];
+    const ys = [...target.atoms.map((a) => a.y), ...target.notes.map((n) => n.y)];
+    const minX = Math.min(...xs) - 60, maxX = Math.max(...xs) + 60;
+    const minY = Math.min(...ys) - 60, maxY = Math.max(...ys) + 60;
+    const bw = Math.max(120, maxX - minX), bh = Math.max(120, maxY - minY);
+    const nextZoom = Math.max(50, Math.min(160, Math.round(Math.min(rect.width / bw, rect.height / bh) * 85)));
+    const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+    setZoom(nextZoom);
+    setPan({
+      x: Math.round(rect.width / 2 - cx * (nextZoom / 100)),
+      y: Math.round(rect.height / 2 - cy * (nextZoom / 100)),
+    });
+  }, []);
+
+  const appendOrReplaceDrawing = useCallback((rawImported: Drawing, mode: 'append' | 'replace') => {
+    // Normalize imported bond lengths to match the active document style
+    let imported = rawImported;
+    if (rawImported.bonds.length > 0 && rawImported.atoms.length > 1) {
+      const aMap = new Map(rawImported.atoms.map((a) => [a.id, a]));
+      const lens = rawImported.bonds
+        .map((b) => {
+          const a = aMap.get(b.a), c = aMap.get(b.b);
+          return a && c ? Math.hypot(c.x - a.x, c.y - a.y) : 0;
+        })
+        .filter((l) => l > 1e-2)
+        .sort((x, y) => x - y);
+      if (lens.length > 0) {
+        const med = lens[Math.floor(lens.length / 2)];
+        const factor = activeBondLen / med;
+        if (Math.abs(factor - 1) > 0.02) {
+          const cx = rawImported.atoms.reduce((s, a) => s + a.x, 0) / rawImported.atoms.length;
+          const cy = rawImported.atoms.reduce((s, a) => s + a.y, 0) / rawImported.atoms.length;
+          imported = {
+            ...rawImported,
+            atoms: rawImported.atoms.map((a) => ({
+              ...a,
+              x: cx + (a.x - cx) * factor,
+              y: cy + (a.y - cy) * factor,
+            })),
+            notes: rawImported.notes.map((n) => ({
+              ...n,
+              x: cx + (n.x - cx) * factor,
+              y: cy + (n.y - cy) * factor,
+            })),
+          };
+        }
+      }
+    }
     if (mode === 'replace' || (!drawing.atoms.length && !drawing.notes.length)) {
       commit(imported);
       setSelected(imported.atoms.map((a) => a.id));
+      fitDrawingToView(imported);
       return;
     }
     const existingMaxX = Math.max(
@@ -3904,16 +4225,15 @@ export default function App() {
       notes: [...drawing.notes, ...shiftedNotes],
     });
     setSelected([...shiftedAtoms.map((a) => a.id), ...shiftedNotes.map((n) => n.id)]);
-  }, [commit, drawing]);
+  }, [commit, drawing, fitDrawingToView, activeBondLen]);
 
   const handleSmartImportQuery = async (rawInput: string, mode: 'append' | 'replace') => {
     const raw = rawInput.trim();
     if (!raw) return;
     const peptide = parsePeptideSequence(raw);
     if (peptide) {
-      const mol = OCL.Molecule.fromSmiles(peptide.smiles);
-      readCall(mol, 'inventCoordinates', [{ keepHydrogens: false, seed: 1 }]);
-      appendOrReplaceDrawing(kekulizeAromatic(drawingFromMolecule(mol)), mode);
+      const layout = buildPeptideDrawing(peptide.codes3, activeBondLen, id);
+      appendOrReplaceDrawing({ atoms: layout.atoms, bonds: layout.bonds, notes: [] }, mode);
       setNotice(L(`Péptido importado: ${peptide.label}`, `Imported peptide: ${peptide.label}`));
       return;
     }
@@ -4474,24 +4794,7 @@ export default function App() {
     } catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo copiar el PNG.'); }
   };
   const fitToContent = () => {
-    const rect = svgRef.current?.getBoundingClientRect();
-    if (!rect || (!drawing.atoms.length && !drawing.notes.length)) {
-      setPan({ x: 0, y: 0 });
-      setZoom(100);
-      return;
-    }
-    const xs = [...drawing.atoms.map((a) => a.x), ...drawing.notes.map((n) => n.x)];
-    const ys = [...drawing.atoms.map((a) => a.y), ...drawing.notes.map((n) => n.y)];
-    const minX = Math.min(...xs) - 60, maxX = Math.max(...xs) + 60;
-    const minY = Math.min(...ys) - 60, maxY = Math.max(...ys) + 60;
-    const bw = Math.max(120, maxX - minX), bh = Math.max(120, maxY - minY);
-    const nextZoom = Math.max(50, Math.min(160, Math.round(Math.min(rect.width / bw, rect.height / bh) * 85)));
-    const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
-    setZoom(nextZoom);
-    setPan({
-      x: Math.round(rect.width / 2 - cx * (nextZoom / 100)),
-      y: Math.round(rect.height / 2 - cy * (nextZoom / 100)),
-    });
+    fitDrawingToView(drawing);
   };
   const newProject = () => {
     if (drawing.atoms.length === 0 && drawing.notes.length === 0) {
@@ -5301,13 +5604,17 @@ export default function App() {
     const defaultBondCol = cpkMode ? (documentStyle.darkCanvas ? '#e8edf5' : '#273142') : (documentStyle.darkCanvas ? '#e8edf5' : '#000000');
     const baseColor = bond.color ?? defaultBondCol;
     const color = (active && ctxHoverColor !== null) ? (ctxHoverColor || defaultBondCol) : active ? accentColor : baseColor;
+    const tux = dx / length, tuy = dy / length;
     const labelPad = (atom: Atom) => {
       if (atom.sphere) return Math.min(length * 0.48, atom.sphereRadius ?? DEFAULT_SPHERE_RADIUS);
       const info = atomDisplayMap.get(atom.id);
       if (!info || info.hidden) return 0;
-      return Math.min(length * 0.37, Math.max(8, documentStyle.labelSize * 0.36 + styleMetrics.marginWidth));
+      const textLen = (info.text || atom.element || '').length;
+      const halfW = Math.max(documentStyle.labelSize * 0.36, textLen * documentStyle.labelSize * 0.32) + styleMetrics.marginWidth;
+      const halfH = documentStyle.labelSize * 0.40 + styleMetrics.marginWidth;
+      const rDir = Math.abs(tux) * halfW + Math.abs(tuy) * halfH;
+      return Math.min(length * 0.42, Math.max(8, rDir));
     };
-    const tux = dx / length, tuy = dy / length;
     const ax = a.x + tux * labelPad(a), ay = a.y + tuy * labelPad(a);
     const bx = b.x - tux * labelPad(b), by = b.y - tuy * labelPad(b);
     const clickBond = (event: ReactMouseEvent<SVGGElement>) => {
@@ -5918,13 +6225,43 @@ export default function App() {
                 <button type="button" className={tool === 'catalytic_cycle' && cycleConfig.preset === 'suzuki' ? 'active' : ''} onClick={() => activateCatalyticCycle(3, 'suzuki')} title={L('Colocar ciclo circular Suzuki–Miyaura (Pd(0)/Pd(II)) con flechas de entrada, entrada/salida y salida', 'Place Suzuki–Miyaura circular cycle (Pd(0)/Pd(II)) with convergent, entry/exit & divergent arrows')}>↻ Suzuki</button>
                 <button type="button" className={tool === 'catalytic_cycle' && cycleConfig.preset === 'heck' ? 'active' : ''} onClick={() => activateCatalyticCycle(5, 'heck')} title={L('Colocar ciclo circular Mizoroki–Heck (5 etapas, Pd(0)/Pd(II)) con estructuras Ar/R/X y flechas electrónicas', 'Place Mizoroki–Heck circular cycle (5-step, Pd(0)/Pd(II)) with general Ar/R/X structures & electron-pushing arrows')}>↻ Heck</button>
               </div>
+              <div className="gp-chips" style={{ marginTop: 4 }}>
+                <button
+                  type="button"
+                  onClick={saveSelectionAsCyclePreset}
+                  title={L('Guardar los átomos, enlaces y notas seleccionados como preset de ciclo', 'Save the selected atoms, bonds and notes as a reusable cycle preset')}
+                  style={{ width: '100%' }}
+                >
+                  + {L('Guardar selección como ciclo…', 'Save selection as cycle…')}
+                </button>
+                {customCyclePresets.map((cp) => (
+                  <span key={cp.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                    <button
+                      type="button"
+                      className={tool === 'catalytic_cycle' && cycleConfig.customId === cp.id ? 'active' : ''}
+                      onClick={() => activateCustomCyclePreset(cp.id)}
+                      title={L(`Colocar preset "${cp.name}"`, `Place preset "${cp.name}"`)}
+                    >
+                      ★ {cp.name}
+                    </button>
+                    <button
+                      type="button"
+                      title={L('Eliminar preset de ciclo', 'Delete cycle preset')}
+                      style={{ padding: '0 4px', minWidth: 18, color: 'var(--muted)' }}
+                      onClick={(e) => { e.stopPropagation(); deleteCustomCyclePreset(cp.id); }}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
               {tool === 'catalytic_cycle' && (
                 <div className="subtool-config" style={{ marginTop: 6 }}>
                   <div className="sp-label-row">
                     <span>{L('Radio del ciclo', 'Cycle radius')}</span>
-                    <EditableNumber lang={lang} value={cycleConfig.radius} min={60} max={260} suffix=" px" onChange={(v) => setCycleConfig((c) => ({ ...c, radius: v }))} />
+                    <EditableNumber lang={lang} value={cycleConfig.radius} min={60} max={340} suffix=" px" onChange={(v) => setCycleConfig((c) => ({ ...c, radius: v }))} />
                   </div>
-                  <input type="range" min={70} max={220} step={5} value={Math.min(220, Math.max(70, cycleConfig.radius))} onChange={(e) => setCycleConfig((c) => ({ ...c, radius: Number(e.target.value) }))} />
+                  <input type="range" min={70} max={340} step={5} value={Math.min(340, Math.max(70, cycleConfig.radius))} onChange={(e) => setCycleConfig((c) => ({ ...c, radius: Number(e.target.value) }))} />
                 </div>
               )}
             </>}
@@ -6573,9 +6910,15 @@ export default function App() {
                     const normAng = ((ang % 360) + 360) % 360;
                     const isDown = normAng === 90;
                     const isUp = normAng === 270;
-                    return <text x={isDown ? 14 : isUp ? -14 : 0} y={(isDown || isUp) ? 4 : -12} textAnchor={isDown ? 'start' : isUp ? 'end' : 'middle'} style={{ fill: strokeCol, fontSize: 12, fontWeight: 600, stroke: 'none' }}>{withChemicalSubscripts(note.topText)}</text>;
+                    const arrowLabelSize = Math.max(12, Math.round(documentStyle.labelSize * 0.85));
+                    const gapY = Math.max(10, Math.round(arrowLabelSize * 0.65));
+                    return <text x={isDown ? 14 : isUp ? -14 : 0} y={(isDown || isUp) ? Math.round(arrowLabelSize * 0.32) : -gapY} textAnchor={isDown ? 'start' : isUp ? 'end' : 'middle'} style={{ fill: strokeCol, fontFamily: documentStyle.font, fontSize: arrowLabelSize, fontWeight: 600, stroke: 'none' }}>{withChemicalSubscripts(note.topText)}</text>;
                   })()}
-                  {note.bottomText && <text x="0" y="19" textAnchor="middle" style={{ fill: strokeCol, fontSize: 11, stroke: 'none' }}>{withChemicalSubscripts(note.bottomText)}</text>}
+                  {note.bottomText && (() => {
+                    const arrowLabelSize = Math.max(12, Math.round(documentStyle.labelSize * 0.85));
+                    const gapY = Math.max(16, Math.round(arrowLabelSize * 1.15));
+                    return <text x="0" y={gapY} textAnchor="middle" style={{ fill: strokeCol, fontFamily: documentStyle.font, fontSize: arrowLabelSize, fontWeight: 500, stroke: 'none' }}>{withChemicalSubscripts(note.bottomText)}</text>;
+                  })()}
                   {note.kind === 'text' && (() => {
                     const fs = note.fontSize ?? 16;
                     const lines = (note.text ?? '').split('\n');

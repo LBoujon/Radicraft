@@ -122,6 +122,18 @@ export function QuickImportModal({ lang = 'es', offlineMode = false, hasExisting
     setInlineWarning(null);
   }, [query, offlineMode]);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [onClose]);
+
   // Live PubChem autocomplete for compound names (strictly disabled in offlineMode)
   useEffect(() => {
     const trimmed = query.trim();
@@ -186,6 +198,8 @@ export function QuickImportModal({ lang = 'es', offlineMode = false, hasExisting
       const errMsg = await onImportQuery(val, mode);
       if (typeof errMsg === 'string' && errMsg) {
         setInlineWarning(errMsg);
+      } else {
+        onClose();
       }
     } finally {
       setLoading(false);

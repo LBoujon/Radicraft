@@ -31,6 +31,10 @@
 | :---: | :---: |
 | <img src="./assets/nmr-simulator-dark.png" alt="1-Phenoxypropan-2-ol 600 MHz 1H NMR spectrum in Radicraft dark mode with draggable 4.35–3.65 ppm ABX inset, interactive 2D structure, and signals table" width="100%" /> | <img src="./assets/nmr-figure-export-dark.png" alt="NMR publication-quality figure preview in Radicraft showing 1-phenoxypropan-2-ol 1H NMR with expansion inset, grouped integrals, and ACS footer" width="100%" /> |
 
+<p align="center">
+  <img src="./assets/peptide-sequence-demo.gif" alt="Animated demo of offline peptide sequence generation (pep:YGGFL, Leu-enkephalin) in Radicraft using Ctrl+K Smart Import in Airplane mode, showing live preview, horizontal trans-amide zigzag layout, and live molecular properties" width="100%" />
+</p>
+
 ---
 
 ## Why Radicraft?
