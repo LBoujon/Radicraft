@@ -103,7 +103,7 @@ export function NmrExportModal({
     ? `DEPT-135 (${frequency} MHz, ${solventLabel})`
     : nucleus === '13C' && spectrum.c13DeptMode === 'dept90'
       ? `DEPT-90 (${frequency} MHz, ${solventLabel})`
-      : `${nucleus === '1H' ? '¹H' : '¹³C'} NMR (${frequency} MHz, ${solventLabel})`;
+      : `${nucleus === '1H' ? '¹H' : nucleus === '19F' ? '¹⁹F' : nucleus === '31P' ? '³¹P{¹H}' : '¹³C'} NMR (${frequency} MHz, ${solventLabel})`;
   const isDeptActive = nucleus === '13C' && Boolean(spectrum.c13DeptMode && spectrum.c13DeptMode !== 'off');
   const [config, setConfig] = useState<NmrFigureConfig>(() => {
     const base = createDefaultFigureConfig(title, defaultSub, Boolean(insetRange), startMono, insetRange, !isDeptActive);

@@ -1,7 +1,7 @@
 import * as OCL from 'openchemlib';
-import { getCustomMacroTemplate } from './macroTemplates';
-import type { Atom, Bond, Drawing } from '../types';
-import { ATOMIC_NUMBERS } from './elements';
+import { getCustomMacroTemplate } from './macroTemplates.ts';
+import type { Atom, Bond, Drawing } from '../types.ts';
+import { ATOMIC_NUMBERS } from './elements.ts';
 
 // Expanded abbreviation / superatom templates
 // Every `smiles` is prefixed with `[Xe]` during expansion so the attachment atom

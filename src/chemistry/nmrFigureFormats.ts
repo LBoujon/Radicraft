@@ -204,7 +204,7 @@ export function buildNmrJcampDx(input: BuildJcampInput): string {
     `##DATA CLASS=XYDATA`,
     `##ORIGIN=Radicraft NMR Simulator`,
     `##OWNER=Generated locally`,
-    `##.OBSERVE NUCLEUS=${nucleus === '1H' ? '^1H' : '^13C'}`,
+    `##.OBSERVE NUCLEUS=${nucleus === '1H' ? '^1H' : nucleus === '19F' ? '^19F' : nucleus === '31P' ? '^31P' : '^13C'}`,
     `##.OBSERVE FREQUENCY=${frequencyMHz.toFixed(2)}`,
     `##.SOLVENT NAME=${solventLabel.replace(/₃/g, '3').replace(/₆/g, '6').replace(/₄/g, '4').replace(/₂/g, '2')}`,
     `##XUNITS=PPM`,
@@ -408,4 +408,3 @@ export function parseJcampDx(text: string): ParsedJcampSpectrum | null {
     points: normPts,
   };
 }
-

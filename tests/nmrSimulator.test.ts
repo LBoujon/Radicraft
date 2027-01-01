@@ -22,6 +22,10 @@ import {
   simulateNmrSpectrum,
 } from '../src/chemistry/nmrSimulator.ts';
 import {
+  jacobiSymmetricEigen,
+  solveQuantumSpinSystem,
+} from '../src/chemistry/nmrQuantumSpin.ts';
+import {
   NMR_EXPORT_PRESETS,
   buildNmrPublicationSvg,
   computeSignalAssignments,
@@ -37,6 +41,30 @@ import {
   buildTiffFromRgba,
   parseJcampDx,
 } from '../src/chemistry/nmrFigureFormats.ts';
+import {
+  GIAO_REFERENCE_DEFAULTS,
+  giaoEntriesToSignals,
+  parseGiaoNmrOutput,
+} from '../src/chemistry/nmrGiaoParser.ts';
+import {
+  buildSolventImpurityOverlay,
+  spin1Weights,
+} from '../src/chemistry/nmrSolventImpurities.ts';
+import { build2dCorrelations } from '../src/chemistry/nmr2d.ts';
+import * as OCL from 'openchemlib';
+import {
+  analyze3dConformerGeometry,
+  computeDihedralDeg,
+  haasnootAltonaKarplus,
+} from '../src/chemistry/nmrKarplus3d.ts';
+import {
+  extractConnectedComponents,
+  predictMixtureNmrOffline,
+} from '../src/chemistry/nmrMixture.ts';
+import {
+  computeShiftMetrics,
+  parseExperimentalShiftList,
+} from '../src/chemistry/nmrMetrics.ts';
 
 function ethanolDrawing(): NmrDrawing {
   // C0 - C1 - O2
@@ -1668,6 +1696,1356 @@ describe('13C NMR Engine Accuracy (Alkenes, Alkynes, Carbonyls, Cycles, Fused He
     });
     assert.ok(svgAssignOverlay.includes('font-style="italic"'), 'Assignments must render italic badges on peaks/structure');
     assert.ok(svgAssignOverlay.includes('Exp: Exp Sample') && svgAssignOverlay.includes('Pred.'), 'Overlay legend must be rendered');
+  });
+});
+
+function anisoleDrawing(): NmrDrawing {
+  // Benzene ring c0..c5 + O6 attached to c0 + CH3 (c7) attached to O6
+  return {
+    atoms: [
+      { id: 'c0', element: 'C', x: 1, y: 0 },
+      { id: 'c1', element: 'C', x: 0.5, y: 0.866 },
+      { id: 'c2', element: 'C', x: -0.5, y: 0.866 },
+      { id: 'c3', element: 'C', x: -1, y: 0 },
+      { id: 'c4', element: 'C', x: -0.5, y: -0.866 },
+      { id: 'c5', element: 'C', x: 0.5, y: -0.866 },
+      { id: 'o6', element: 'O', x: 2.2, y: 0 },
+      { id: 'c7', element: 'C', x: 3.1, y: 0.7 },
+    ],
+    bonds: [
+      { id: 'b0', a: 'c0', b: 'c1', kind: 'aromatic' },
+      { id: 'b1', a: 'c1', b: 'c2', kind: 'aromatic' },
+      { id: 'b2', a: 'c2', b: 'c3', kind: 'aromatic' },
+      { id: 'b3', a: 'c3', b: 'c4', kind: 'aromatic' },
+      { id: 'b4', a: 'c4', b: 'c5', kind: 'aromatic' },
+      { id: 'b5', a: 'c5', b: 'c0', kind: 'aromatic' },
+      { id: 'b6', a: 'c0', b: 'o6', kind: 'single' },
+      { id: 'b7', a: 'o6', b: 'c7', kind: 'single' },
+    ],
+  };
+}
+
+function complexCrowdedBenzeneDrawing(): NmrDrawing {
+  // Pentasubstituted benzene: 1-bromo-2-chloro-4-methoxy-5-nitro-3-methylbenzene (leaves c5 as a single crowded Ar-H)
+  return {
+    atoms: [
+      { id: 'c0', element: 'C', x: 1, y: 0 },
+      { id: 'c1', element: 'C', x: 0.5, y: 0.866 },
+      { id: 'c2', element: 'C', x: -0.5, y: 0.866 },
+      { id: 'c3', element: 'C', x: -1, y: 0 },
+      { id: 'c4', element: 'C', x: -0.5, y: -0.866 },
+      { id: 'c5', element: 'C', x: 0.5, y: -0.866 },
+      { id: 'br', element: 'Br', x: 2.2, y: 0 },
+      { id: 'cl', element: 'Cl', x: 1.1, y: 1.9 },
+      { id: 'me', element: 'C', x: -1.1, y: 1.9 },
+      { id: 'om', element: 'O', x: -2.2, y: 0 },
+      { id: 'omc', element: 'C', x: -3.2, y: 0.6 },
+      { id: 'n1', element: 'N', x: -1.1, y: -1.9 },
+      { id: 'no1', element: 'O', x: -2.1, y: -2.3 },
+      { id: 'no2', element: 'O', x: -0.4, y: -2.8 },
+    ],
+    bonds: [
+      { id: 'b0', a: 'c0', b: 'c1', kind: 'aromatic' },
+      { id: 'b1', a: 'c1', b: 'c2', kind: 'aromatic' },
+      { id: 'b2', a: 'c2', b: 'c3', kind: 'aromatic' },
+      { id: 'b3', a: 'c3', b: 'c4', kind: 'aromatic' },
+      { id: 'b4', a: 'c4', b: 'c5', kind: 'aromatic' },
+      { id: 'b5', a: 'c5', b: 'c0', kind: 'aromatic' },
+      { id: 'b6', a: 'c0', b: 'br', kind: 'single' },
+      { id: 'b7', a: 'c1', b: 'cl', kind: 'single' },
+      { id: 'b8', a: 'c2', b: 'me', kind: 'single' },
+      { id: 'b9', a: 'c3', b: 'om', kind: 'single' },
+      { id: 'b10', a: 'om', b: 'omc', kind: 'single' },
+      { id: 'b11', a: 'c4', b: 'n1', kind: 'single' },
+      { id: 'b12', a: 'n1', b: 'no1', kind: 'double' },
+      { id: 'b13', a: 'n1', b: 'no2', kind: 'double' },
+    ],
+  };
+}
+
+function trifluorotolueneDrawing(): NmrDrawing {
+  // Benzene ring c0..c5 + CF3 (c6 + f7, f8, f9) attached to c0
+  return {
+    atoms: [
+      { id: 'c0', element: 'C', x: 1, y: 0 },
+      { id: 'c1', element: 'C', x: 0.5, y: 0.866 },
+      { id: 'c2', element: 'C', x: -0.5, y: 0.866 },
+      { id: 'c3', element: 'C', x: -1, y: 0 },
+      { id: 'c4', element: 'C', x: -0.5, y: -0.866 },
+      { id: 'c5', element: 'C', x: 0.5, y: -0.866 },
+      { id: 'c6', element: 'C', x: 2.3, y: 0 },
+      { id: 'f7', element: 'F', x: 3.1, y: 0.9 },
+      { id: 'f8', element: 'F', x: 3.1, y: -0.9 },
+      { id: 'f9', element: 'F', x: 3.4, y: 0 },
+    ],
+    bonds: [
+      { id: 'b0', a: 'c0', b: 'c1', kind: 'aromatic' },
+      { id: 'b1', a: 'c1', b: 'c2', kind: 'aromatic' },
+      { id: 'b2', a: 'c2', b: 'c3', kind: 'aromatic' },
+      { id: 'b3', a: 'c3', b: 'c4', kind: 'aromatic' },
+      { id: 'b4', a: 'c4', b: 'c5', kind: 'aromatic' },
+      { id: 'b5', a: 'c5', b: 'c0', kind: 'aromatic' },
+      { id: 'b6', a: 'c0', b: 'c6', kind: 'single' },
+      { id: 'b7', a: 'c6', b: 'f7', kind: 'single' },
+      { id: 'b8', a: 'c6', b: 'f8', kind: 'single' },
+      { id: 'b9', a: 'c6', b: 'f9', kind: 'single' },
+    ],
+  };
+}
+
+function fluorobenzeneDrawing(): NmrDrawing {
+  // Benzene ring c0..c5 + F6 attached to c0
+  return {
+    atoms: [
+      { id: 'c0', element: 'C', x: 1, y: 0 },
+      { id: 'c1', element: 'C', x: 0.5, y: 0.866 },
+      { id: 'c2', element: 'C', x: -0.5, y: 0.866 },
+      { id: 'c3', element: 'C', x: -1, y: 0 },
+      { id: 'c4', element: 'C', x: -0.5, y: -0.866 },
+      { id: 'c5', element: 'C', x: 0.5, y: -0.866 },
+      { id: 'f6', element: 'F', x: 2.2, y: 0 },
+    ],
+    bonds: [
+      { id: 'b0', a: 'c0', b: 'c1', kind: 'aromatic' },
+      { id: 'b1', a: 'c1', b: 'c2', kind: 'aromatic' },
+      { id: 'b2', a: 'c2', b: 'c3', kind: 'aromatic' },
+      { id: 'b3', a: 'c3', b: 'c4', kind: 'aromatic' },
+      { id: 'b4', a: 'c4', b: 'c5', kind: 'aromatic' },
+      { id: 'b5', a: 'c5', b: 'c0', kind: 'aromatic' },
+      { id: 'b6', a: 'c0', b: 'f6', kind: 'single' },
+    ],
+  };
+}
+
+function dimethylMethylphosphonateDrawing(): NmrDrawing {
+  // CH3 (c0) - P1(=O2)(O3-CH3(c4))(O5-CH3(c6))
+  return {
+    atoms: [
+      { id: 'c0', element: 'C', x: -1.5, y: 0 },
+      { id: 'p1', element: 'P', x: 0, y: 0 },
+      { id: 'o2', element: 'O', x: 0, y: 1.4 },
+      { id: 'o3', element: 'O', x: 1.2, y: -0.7 },
+      { id: 'c4', element: 'C', x: 2.4, y: -0.2 },
+      { id: 'o5', element: 'O', x: -0.2, y: -1.4 },
+      { id: 'c6', element: 'C', x: -1.3, y: -2.0 },
+    ],
+    bonds: [
+      { id: 'b0', a: 'c0', b: 'p1', kind: 'single' },
+      { id: 'b1', a: 'p1', b: 'o2', kind: 'double' },
+      { id: 'b2', a: 'p1', b: 'o3', kind: 'single' },
+      { id: 'b3', a: 'o3', b: 'c4', kind: 'single' },
+      { id: 'b4', a: 'p1', b: 'o5', kind: 'single' },
+      { id: 'b5', a: 'o5', b: 'c6', kind: 'single' },
+    ],
+  };
+}
+
+describe('Peak Confidence & Transparent Breakdown Protocol', () => {
+  it('assigns high confidence and HOSE breakdown for ethanol (1H & 13C)', () => {
+    const hPred = predictNmrOffline(ethanolDrawing(), '1H', '');
+    assert.ok(hPred.signals.length >= 2);
+    for (const s of hPred.signals) {
+      assert.equal(s.confidence, 'high', `Ethanol 1H signal ${s.id} should be high confidence`);
+      assert.equal(s.sourceRule, 'hose');
+      assert.ok(s.breakdown && s.breakdown.length > 0, 'Expected non-empty breakdown');
+      assert.ok(s.breakdown.some((line) => /HOSE/i.test(line)), `Expected HOSE line in breakdown, got ${JSON.stringify(s.breakdown)}`);
+    }
+
+    const cPred = predictNmrOffline(ethanolDrawing(), '13C', '');
+    for (const s of cPred.signals) {
+      assert.equal(s.confidence, 'high', `Ethanol 13C signal ${s.id} should be high confidence`);
+      assert.equal(s.sourceRule, 'hose');
+      assert.ok(s.breakdown && s.breakdown.some((line) => /HOSE/i.test(line)));
+    }
+  });
+
+  it('assigns medium confidence with additive benzene + -OCH3 + solvent breakdown for anisole', () => {
+    const hPred = predictNmrOffline(anisoleDrawing(), '1H', '', { solvent: 'DMSO-d6' });
+    // Aromatic ortho protons (c1, c5)
+    const orthoSig = hPred.signals.find((s) => s.heavyAtomIndices.includes(1));
+    assert.ok(orthoSig, 'Expected ortho aromatic proton signal in anisole');
+    assert.equal(orthoSig.confidence, 'medium');
+    assert.equal(orthoSig.sourceRule, 'additive');
+    assert.ok(orthoSig.breakdown && orthoSig.breakdown.length >= 3, `Expected base + substituent + solvent lines, got ${JSON.stringify(orthoSig.breakdown)}`);
+    assert.ok(orthoSig.breakdown.some((l) => /Base benceno.*7\.26/i.test(l)));
+    assert.ok(orthoSig.breakdown.some((l) => /orto.*-O/i.test(l)));
+    assert.ok(orthoSig.breakdown.some((l) => /Disolvente DMSO-d[6₆]/i.test(l)), `Expected DMSO-d6 solvent line, got ${JSON.stringify(orthoSig.breakdown)}`);
+
+    const cPred = predictNmrOffline(anisoleDrawing(), '13C', '', { solvent: 'CDCl3' });
+    const cOrtho = cPred.signals.find((s) => s.heavyAtomIndices.includes(1));
+    assert.ok(cOrtho);
+    assert.equal(cOrtho.confidence, 'medium');
+    assert.equal(cOrtho.sourceRule, 'additive');
+    assert.ok(cOrtho.breakdown?.some((l) => /Base benceno.*128\.5/i.test(l)), `Expected 13C benzene base, got ${JSON.stringify(cOrtho.breakdown)}`);
+  });
+
+  it('assigns low confidence on a crowded pentasubstituted aromatic ring', () => {
+    const hPred = predictNmrOffline(complexCrowdedBenzeneDrawing(), '1H', '');
+    const crowdedH = hPred.signals.find((s) => s.heavyAtomIndices.includes(5));
+    assert.ok(crowdedH, 'Expected remaining aromatic proton on c5');
+    assert.equal(crowdedH.confidence, 'low', `Crowded 5-substituent ring proton should be low confidence, got ${crowdedH.confidence}`);
+    assert.ok(crowdedH.breakdown && crowdedH.breakdown.length >= 4);
+
+    const cPred = predictNmrOffline(complexCrowdedBenzeneDrawing(), '13C', '');
+    const crowdedC = cPred.signals.find((s) => s.heavyAtomIndices.includes(5));
+    assert.ok(crowdedC);
+    assert.equal(crowdedC.confidence, 'low');
+    assert.ok(crowdedC.breakdown && crowdedC.breakdown.length >= 4);
+  });
+});
+
+describe('Heteronuclear 19F and 31P Couplings (13C{1H} and 1H)', () => {
+  it('predicts and simulates CF3 quartet (1J_CF ~272 Hz) and ring C-F quartets in trifluorotoluene', () => {
+    const mol = trifluorotolueneDrawing();
+    const cPred = predictNmrOffline(mol, '13C', '');
+    const cf3Sig = cPred.signals.find((s) => s.heavyAtomIndices.includes(6));
+    const ipsoSig = cPred.signals.find((s) => s.heavyAtomIndices.includes(0));
+    const orthoSig = cPred.signals.find((s) => s.heavyAtomIndices.includes(1));
+
+    assert.ok(cf3Sig && ipsoSig && orthoSig, 'Expected CF3, ipso, and ortho carbon signals');
+    assert.equal(cf3Sig.multiplicity, 'q', 'CF3 carbon must be a quartet from 3 equivalent 19F');
+    assert.equal(cf3Sig.js.length, 1);
+    assert.equal(cf3Sig.js[0].partnerNucleus, '19F');
+    assert.ok(cf3Sig.js[0].coupling >= 265 && cf3Sig.js[0].coupling <= 280, `Expected 1J(C,F) ~272 Hz, got ${cf3Sig.js[0].coupling}`);
+
+    assert.equal(ipsoSig.multiplicity, 'q', 'C_ipso adjacent to CF3 must be a quartet');
+    assert.equal(ipsoSig.js[0].partnerNucleus, '19F');
+    assert.ok(ipsoSig.js[0].coupling >= 28 && ipsoSig.js[0].coupling <= 36, `Expected 2J(C,F) ~32 Hz, got ${ipsoSig.js[0].coupling}`);
+
+    assert.equal(orthoSig.multiplicity, 'q', 'C_ortho to CF3 must be a quartet');
+    assert.equal(orthoSig.js[0].partnerNucleus, '19F');
+    assert.ok(orthoSig.js[0].coupling >= 3.0 && orthoSig.js[0].coupling <= 5.0, `Expected 3J(C,F) ~3.8 Hz, got ${orthoSig.js[0].coupling}`);
+
+    // Simulator must expand 13C{1H} quartet into 4 Pascal lines spaced by J/freq
+    const spec = simulateNmrSpectrum({
+      nucleus: '13C',
+      signals: cPred.signals,
+      frequencyMHz: 100,
+      lineWidthHz: 1.5,
+    });
+    const cf3Peaks = spec.subPeaks.filter((p) => p.signalId === cf3Sig.id).sort((a, b) => a.ppm - b.ppm);
+    assert.equal(cf3Peaks.length, 4, 'CF3 must expand into 4 sub-peaks in 13C{1H}');
+    const spacingHz = (cf3Peaks[1].ppm - cf3Peaks[0].ppm) * 100;
+    assert.ok(Math.abs(spacingHz - cf3Sig.js[0].coupling) < 1e-6, `Expected spacing ${cf3Sig.js[0].coupling} Hz, got ${spacingHz}`);
+    assert.ok(Math.abs(cf3Peaks[1].weight / cf3Peaks[0].weight - 3) < 1e-9, 'Quartet inner/outer ratio must be 3:1');
+
+    // ACS text must report multiplicity and J for 13C
+    const acs = formatAcsNmrText(cPred.signals, '13C', 100, 'CDCl₃');
+    assert.match(acs, /\(q, J = 272\.0 Hz\)/);
+    assert.match(acs, /\(q, J = 32\.0 Hz\)/);
+
+    // DEPT-135 must suppress quaternary CF3 and ipso carbons while keeping ortho CH positive
+    const hCounts = buildC13HCounts(mol, cPred.signals);
+    const dept135 = simulateNmrSpectrum({
+      nucleus: '13C',
+      signals: cPred.signals,
+      frequencyMHz: 100,
+      lineWidthHz: 1.5,
+      c13DeptMode: 'dept135',
+      c13HCounts: hCounts,
+    });
+    assert.equal(dept135.deptSigns?.[cf3Sig.id], 0);
+    assert.equal(dept135.deptSigns?.[ipsoSig.id], 0);
+    assert.equal(dept135.deptSigns?.[orthoSig.id], 1);
+  });
+
+  it('predicts C-F and H-F couplings in fluorobenzene (13C{1H} and 1H)', () => {
+    const mol = fluorobenzeneDrawing();
+    const cPred = predictNmrOffline(mol, '13C', '');
+    const cIpso = cPred.signals.find((s) => s.heavyAtomIndices.includes(0))!;
+    const cOrtho = cPred.signals.find((s) => s.heavyAtomIndices.includes(1))!;
+    const cMeta = cPred.signals.find((s) => s.heavyAtomIndices.includes(2))!;
+
+    assert.equal(cIpso.multiplicity, 'd');
+    assert.equal(cIpso.js[0].partnerNucleus, '19F');
+    assert.ok(cIpso.js[0].coupling >= 240 && cIpso.js[0].coupling <= 252, `Expected Ar-F 1J ~245 Hz, got ${cIpso.js[0].coupling}`);
+
+    assert.equal(cOrtho.multiplicity, 'd');
+    assert.equal(cOrtho.js[0].partnerNucleus, '19F');
+    assert.ok(cOrtho.js[0].coupling >= 19 && cOrtho.js[0].coupling <= 23, `Expected Ar ortho 2J ~21 Hz, got ${cOrtho.js[0].coupling}`);
+
+    assert.equal(cMeta.multiplicity, 'd');
+    assert.equal(cMeta.js[0].partnerNucleus, '19F');
+    assert.ok(cMeta.js[0].coupling >= 6.5 && cMeta.js[0].coupling <= 9.0, `Expected Ar meta 3J ~7.8 Hz, got ${cMeta.js[0].coupling}`);
+
+    // 1H spectrum must carry 3J(H,F) on ortho protons and 4J(H,F) on meta protons
+    const hPred = predictNmrOffline(mol, '1H', '');
+    const hOrtho = hPred.signals.find((s) => s.heavyAtomIndices.includes(1))!;
+    const hMeta = hPred.signals.find((s) => s.heavyAtomIndices.includes(2))!;
+    const hfOrtho = hOrtho.js.find((j) => j.partnerNucleus === '19F');
+    const hfMeta = hMeta.js.find((j) => j.partnerNucleus === '19F');
+    assert.ok(hfOrtho && hfOrtho.coupling >= 7.5 && hfOrtho.coupling <= 10.0, `Expected 3J(H,F) ~8.5 Hz, got ${hfOrtho?.coupling}`);
+    assert.ok(hfMeta && hfMeta.coupling >= 4.5 && hfMeta.coupling <= 6.5, `Expected 4J(H,F) ~5.5 Hz, got ${hfMeta?.coupling}`);
+  });
+
+  it('predicts 1J/2J(C,P) and 2J/3J(H,P) in dimethyl methylphosphonate', () => {
+    const mol = dimethylMethylphosphonateDrawing();
+    const cPred = predictNmrOffline(mol, '13C', '');
+    const cPMe = cPred.signals.find((s) => s.heavyAtomIndices.includes(0))!;
+    const cOMe = cPred.signals.find((s) => s.heavyAtomIndices.includes(4))!;
+
+    assert.equal(cPMe.multiplicity, 'd');
+    assert.equal(cPMe.js[0].partnerNucleus, '31P');
+    assert.ok(cPMe.js[0].coupling >= 135 && cPMe.js[0].coupling <= 185, `Expected phosphonate 1J(C,P) 140-180 Hz, got ${cPMe.js[0].coupling}`);
+
+    assert.equal(cOMe.multiplicity, 'd');
+    assert.equal(cOMe.js[0].partnerNucleus, '31P');
+    assert.ok(cOMe.js[0].coupling >= 5 && cOMe.js[0].coupling <= 15, `Expected 2J(C,P) 5-15 Hz, got ${cOMe.js[0].coupling}`);
+
+    const acsC = formatAcsNmrText(cPred.signals, '13C', 100);
+    assert.match(acsC, /\(d, J = 144\.0 Hz\)/);
+
+    const hPred = predictNmrOffline(mol, '1H', '');
+    const hPMe = hPred.signals.find((s) => s.heavyAtomIndices.includes(0))!;
+    const hOMe = hPred.signals.find((s) => s.heavyAtomIndices.includes(4))!;
+    const hp2 = hPMe.js.find((j) => j.partnerNucleus === '31P');
+    const hp3 = hOMe.js.find((j) => j.partnerNucleus === '31P');
+    assert.ok(hp2 && hp2.coupling >= 10 && hp2.coupling <= 18.5, `Expected 2J(H,P) 10-18 Hz, got ${hp2?.coupling}`);
+    assert.ok(hp3 && hp3.coupling >= 8 && hp3.coupling <= 15, `Expected 3J(H,P) 8-15 Hz, got ${hp3?.coupling}`);
+  });
+});
+
+describe('2nd-Order Quantum Spin Diagonalizer (n = 2–4)', () => {
+  it('diagonalizes symmetric matrices accurately with Jacobi rotations', () => {
+    const A = [
+      [4, 1, -2, 2],
+      [1, 2, 0, 1],
+      [-2, 0, 3, -2],
+      [2, 1, -2, -1],
+    ];
+    const { eigenvalues, eigenvectors } = jacobiSymmetricEigen(A);
+    assert.equal(eigenvalues.length, 4);
+    // Verify A * v_k = lambda_k * v_k and orthonormality
+    for (let k = 0; k < 4; k += 1) {
+      for (let i = 0; i < 4; i += 1) {
+        let av = 0;
+        for (let j = 0; j < 4; j += 1) av += A[i][j] * eigenvectors[j][k];
+        assert.ok(Math.abs(av - eigenvalues[k] * eigenvectors[i][k]) < 1e-11);
+      }
+      for (let m = 0; m < 4; m += 1) {
+        let dot = 0;
+        for (let i = 0; i < 4; i += 1) dot += eigenvectors[i][k] * eigenvectors[i][m];
+        assert.ok(Math.abs(dot - (k === m ? 1 : 0)) < 1e-11);
+      }
+    }
+  });
+
+  it('reproduces textbook analytical AB frequencies, intensity ratio, and area = 2 exactly', () => {
+    const nuA = 2000;
+    const nuB = 1970;
+    const deltaNu = nuA - nuB; // 30 Hz
+    const J = 14; // |J/Δν| = 0.467 (strong 2nd-order regime)
+    const nuMean = 0.5 * (nuA + nuB);
+    // Standard Pople/Claridge AB parameter: 2C = D = sqrt(Δν² + J²), so C = 0.5 * sqrt(Δν² + J²)
+    // Exact intensity ratio: I_inner / I_outer = (C + J/2) / (C - J/2) = (D + J) / (D - J)
+    const D = Math.hypot(deltaNu, J);
+    const C = 0.5 * D;
+    const expectedFreqs = [
+      nuMean - (C + J / 2),
+      nuMean - (C - J / 2),
+      nuMean + (C - J / 2),
+      nuMean + (C + J / 2),
+    ];
+    const expectedRatio = (C + J / 2) / (C - J / 2);
+
+    const res = solveQuantumSpinSystem({
+      frequenciesHz: [nuA, nuB],
+      couplingsHz: [
+        [0, J],
+        [J, 0],
+      ],
+      signalIds: ['A', 'B'],
+    });
+
+    assert.equal(res.transitions.length, 4, 'AB system must yield exactly 4 lines');
+    assert.ok(Math.abs(res.totalIntensity - 2.0) < 1e-11, `Total area must equal 2, got ${res.totalIntensity}`);
+
+    for (let i = 0; i < 4; i += 1) {
+      assert.ok(
+        Math.abs(res.transitions[i].frequencyHz - expectedFreqs[i]) < 1e-9,
+        `Line ${i}: expected ${expectedFreqs[i]} Hz, got ${res.transitions[i].frequencyHz} Hz`,
+      );
+    }
+
+    const outerLeft = res.transitions[0].intensity;
+    const innerLeft = res.transitions[1].intensity;
+    const innerRight = res.transitions[2].intensity;
+    const outerRight = res.transitions[3].intensity;
+    assert.ok(Math.abs(innerLeft / outerLeft - expectedRatio) < 1e-9);
+    assert.ok(Math.abs(innerRight / outerRight - expectedRatio) < 1e-9);
+    assert.ok(Math.abs((outerLeft + innerLeft) - 1.0) < 1e-11);
+    assert.ok(Math.abs((innerRight + outerRight) - 1.0) < 1e-11);
+  });
+
+  it('solves textbook ABX (n = 3) and AA\'BB\' (n = 4) with strict integral conservation', () => {
+    // Classic ABX: A=2010 Hz, B=1990 Hz, X=2800 Hz; J_AB=14, J_AX=8, J_BX=4 Hz
+    const nuA = 2010;
+    const nuB = 1990;
+    const nuX = 2800;
+    const jAB = 14;
+    const jAX = 8;
+    const jBX = 4;
+    const abx = solveQuantumSpinSystem({
+      frequenciesHz: [nuA, nuB, nuX],
+      couplingsHz: [
+        [0, jAB, jAX],
+        [jAB, 0, jBX],
+        [jAX, jBX, 0],
+      ],
+      signalIds: ['A', 'B', 'X'],
+      intensityCutoff: 1e-7,
+    });
+    assert.ok(Math.abs(abx.totalIntensity - 3.0) < 1e-10, `ABX total intensity must equal 3, got ${abx.totalIntensity}`);
+
+    // AB region (around 2000 Hz) has 8 lines (two AB sub-quartets split by X = alpha/beta)
+    const abRegion = abx.transitions.filter((t) => Math.abs(t.frequencyHz - 2000) < 60);
+    assert.equal(abRegion.length, 8, `Expected 8 AB-region lines in ABX, got ${abRegion.length}`);
+    const abArea = abRegion.reduce((s, t) => s + t.intensity, 0);
+    assert.ok(Math.abs(abArea - 2.0) < 1e-3, `AB region area should be ~2H, got ${abArea}`);
+
+    // X region (around 2800 Hz) has 4 main lines + up to 2 weak combination lines, total ~1H
+    const xRegion = abx.transitions.filter((t) => Math.abs(t.frequencyHz - 2800) < 60);
+    assert.ok(xRegion.length >= 4 && xRegion.length <= 6, `Expected 4-6 X-region lines in ABX, got ${xRegion.length}`);
+    const xArea = xRegion.reduce((s, t) => s + t.intensity, 0);
+    assert.ok(Math.abs(xArea - 1.0) < 1e-3, `X region area should be ~1H, got ${xArea}`);
+
+    // Exact textbook AB sub-quartet splitting check in X-approximation:
+    // J_AB appears directly as the separation within each AB doublet pair
+    const dPlus = Math.hypot((nuA - nuB) + 0.5 * (jAX - jBX), jAB);
+    const dMinus = Math.hypot((nuA - nuB) - 0.5 * (jAX - jBX), jAB);
+    const centerPlus = 0.5 * (nuA + nuB) + 0.25 * (jAX + jBX);
+    const centerMinus = 0.5 * (nuA + nuB) - 0.25 * (jAX + jBX);
+    const approxInnerPlus = centerPlus + 0.5 * (dPlus - jAB);
+    const approxInnerMinus = centerMinus + 0.5 * (dMinus - jAB);
+    assert.ok(abRegion.some((t) => Math.abs(t.frequencyHz - approxInnerPlus) < 0.05));
+    assert.ok(abRegion.some((t) => Math.abs(t.frequencyHz - approxInnerMinus) < 0.05));
+
+    // 4-spin AA'BB' (para-disubstituted aromatic): n = 4 -> 16x16 Hamiltonian
+    const aabb = solveQuantumSpinSystem({
+      frequenciesHz: [2840, 2840, 2800, 2800],
+      couplingsHz: [
+        [0, 2.4, 8.5, 0.4],
+        [2.4, 0, 0.4, 8.5],
+        [8.5, 0.4, 0, 2.0],
+        [0.4, 8.5, 2.0, 0],
+      ],
+      signalIds: ['AA', 'AA', 'BB', 'BB'],
+    });
+    assert.ok(Math.abs(aabb.totalIntensity - 4.0) < 1e-10, `AA'BB' total intensity must equal 4, got ${aabb.totalIntensity}`);
+    assert.ok(aabb.transitions.length >= 8, `AA'BB' must resolve fine 2nd-order lines beyond simple 4-line doublets, got ${aabb.transitions.length}`);
+  });
+
+  it('auto-triggers quantum diagonalizer in simulateNmrSpectrum for strong 2-4 spin 1H systems and respects first-order bypass', () => {
+    // Strongly coupled AB at 400 MHz: Δν = 0.075 ppm = 30 Hz, J = 14 Hz => |J/Δν| = 0.467 > 0.08
+    const abSignals = [
+      { id: 'ha', nucleus: '1H' as const, delta: 5.000, nbAtoms: 1, multiplicity: 'd', js: [{ coupling: 14.0, multiplicity: 'd', pathLength: 2 }], heavyAtomIndices: [0] },
+      { id: 'hb', nucleus: '1H' as const, delta: 4.925, nbAtoms: 1, multiplicity: 'd', js: [{ coupling: 14.0, multiplicity: 'd', pathLength: 2 }], heavyAtomIndices: [0] },
+    ];
+
+    const spec2nd = simulateNmrSpectrum({
+      nucleus: '1H',
+      signals: abSignals,
+      frequencyMHz: 400,
+      lineWidthHz: 1.0,
+      enableRoofing: true,
+    });
+    assert.ok(spec2nd.quantumSubsystemSignalIds?.includes('ha') && spec2nd.quantumSubsystemSignalIds?.includes('hb'));
+    const sorted = [...spec2nd.subPeaks].sort((a, b) => a.ppm - b.ppm);
+    assert.equal(sorted.length, 4);
+    const totalWeight = sorted.reduce((s, p) => s + p.weight, 0);
+    assert.ok(Math.abs(totalWeight - 2.0) < 1e-10, `Total weight must be strictly 2.0, got ${totalWeight}`);
+    const D = Math.hypot(30, 14);
+    const expectedRatio = (D + 14) / (D - 14);
+    assert.ok(Math.abs(sorted[1].weight / sorted[0].weight - expectedRatio) < 1e-8);
+
+    // First-order only mode (enableRoofing: false) must bypass quantum diagonalizer
+    const spec1st = simulateNmrSpectrum({
+      nucleus: '1H',
+      signals: abSignals,
+      frequencyMHz: 400,
+      lineWidthHz: 1.0,
+      enableRoofing: false,
+    });
+    assert.equal(spec1st.quantumSubsystemSignalIds, undefined);
+    for (const p of spec1st.subPeaks) {
+      assert.ok(Math.abs(p.weight - 0.5) < 1e-9, 'First-order doublet lines must have equal 0.5 weights');
+    }
+
+    // Weakly coupled AX (|J/Δν| = 7 / 400 = 0.0175 <= 0.08) must stay on first-order + roofing path
+    const axSignals = [
+      { id: 'x1', nucleus: '1H' as const, delta: 4.0, nbAtoms: 1, multiplicity: 'd', js: [{ coupling: 7.0, multiplicity: 'd', pathLength: 3 }], heavyAtomIndices: [0] },
+      { id: 'x2', nucleus: '1H' as const, delta: 3.0, nbAtoms: 1, multiplicity: 'd', js: [{ coupling: 7.0, multiplicity: 'd', pathLength: 3 }], heavyAtomIndices: [1] },
+    ];
+    const specWeak = simulateNmrSpectrum({
+      nucleus: '1H',
+      signals: axSignals,
+      frequencyMHz: 400,
+      lineWidthHz: 1.0,
+      enableRoofing: true,
+    });
+    assert.equal(specWeak.quantumSubsystemSignalIds, undefined);
+
+    // n > 4 spin system (ethyl 2H + 3H = 5 spins, even if close) must stay on fallback path
+    const fiveSpinSignals = [
+      { id: 'q', nucleus: '1H' as const, delta: 1.25, nbAtoms: 2, multiplicity: 'q', js: [{ coupling: 7.2, multiplicity: 'q', pathLength: 3 }], heavyAtomIndices: [0] },
+      { id: 't', nucleus: '1H' as const, delta: 1.15, nbAtoms: 3, multiplicity: 't', js: [{ coupling: 7.2, multiplicity: 't', pathLength: 3 }], heavyAtomIndices: [1] },
+    ];
+    const spec5 = simulateNmrSpectrum({
+      nucleus: '1H',
+      signals: fiveSpinSignals,
+      frequencyMHz: 400,
+      lineWidthHz: 1.0,
+      enableRoofing: true,
+    });
+    assert.equal(spec5.quantumSubsystemSignalIds, undefined);
+    assert.ok(Math.abs(spec5.subPeaks.reduce((s, p) => s + p.weight, 0) - 5.0) < 1e-9);
+  });
+
+  it('generalizes across AA\'BB\' 1,2-dichlorobenzene, conjugated aldehydes (acrolein), and ethylphosphonate/phosphate esters', () => {
+    // 1. 1,2-Dichlorobenzene (4-spin AA'BB' with dual J_ortho + J_meta couplings)
+    const odcb: NmrDrawing = {
+      atoms: [
+        { id: 'c0', element: 'C', x: 1, y: 0 },
+        { id: 'c1', element: 'C', x: 0.5, y: 0.866 },
+        { id: 'c2', element: 'C', x: -0.5, y: 0.866 },
+        { id: 'c3', element: 'C', x: -1, y: 0 },
+        { id: 'c4', element: 'C', x: -0.5, y: -0.866 },
+        { id: 'c5', element: 'C', x: 0.5, y: -0.866 },
+        { id: 'cl0', element: 'Cl', x: 2.2, y: 0 },
+        { id: 'cl1', element: 'Cl', x: 1.1, y: 1.9 },
+      ],
+      bonds: [
+        { id: 'b0', a: 'c0', b: 'c1', kind: 'aromatic' },
+        { id: 'b1', a: 'c1', b: 'c2', kind: 'aromatic' },
+        { id: 'b2', a: 'c2', b: 'c3', kind: 'aromatic' },
+        { id: 'b3', a: 'c3', b: 'c4', kind: 'aromatic' },
+        { id: 'b4', a: 'c4', b: 'c5', kind: 'aromatic' },
+        { id: 'b5', a: 'c5', b: 'c0', kind: 'aromatic' },
+        { id: 'b6', a: 'c0', b: 'cl0', kind: 'single' },
+        { id: 'b7', a: 'c1', b: 'cl1', kind: 'single' },
+      ],
+    };
+    const odcbH = predictNmrOffline(odcb, '1H', '');
+    const odcbSpec = simulateNmrSpectrum({ nucleus: '1H', signals: odcbH.signals, frequencyMHz: 400, lineWidthHz: 1.2 });
+    assert.equal(odcbSpec.quantumSubsystemSignalIds?.length, 2, '1,2-Dichlorobenzene AA\'BB\' must trigger quantum 2nd-order solver');
+    assert.ok(Math.abs(odcbSpec.subPeaks.reduce((s, p) => s + p.weight, 0) - 4.0) < 1e-10, 'AA\'BB\' area must conserve 4H strictly');
+
+    // 2. Acrolein (CH2=CH-CHO): conjugated aldehyde 3J(CHO, =CH) ~7.7 Hz + 4-spin ABCX quantum solver
+    const acrolein: NmrDrawing = {
+      atoms: [
+        { id: 'c0', element: 'C', x: 0, y: 0 },
+        { id: 'c1', element: 'C', x: 1.2, y: 0 },
+        { id: 'c2', element: 'C', x: 2.2, y: 0.8 },
+        { id: 'o3', element: 'O', x: 2.2, y: 2.0 },
+      ],
+      bonds: [
+        { id: 'b0', a: 'c0', b: 'c1', kind: 'double' },
+        { id: 'b1', a: 'c1', b: 'c2', kind: 'single' },
+        { id: 'b2', a: 'c2', b: 'o3', kind: 'double' },
+      ],
+    };
+    const acrH = predictNmrOffline(acrolein, '1H', '');
+    const choSig = acrH.signals.find((s) => s.heavyAtomIndices.includes(2))!;
+    const alphaVinyl = acrH.signals.find((s) => s.heavyAtomIndices.includes(1))!;
+    assert.equal(choSig.multiplicity, 'd');
+    assert.ok(Math.abs(choSig.js[0].coupling - 7.7) < 0.2);
+    assert.ok(alphaVinyl.js.some((j) => Math.abs(j.coupling - 7.7) < 0.2), 'α-vinyl proton must reciprocally couple to -CHO');
+    const acrSpec = simulateNmrSpectrum({ nucleus: '1H', signals: acrH.signals, frequencyMHz: 400, lineWidthHz: 1.2 });
+    assert.equal(acrSpec.quantumSubsystemSignalIds?.length, 4);
+    assert.ok(Math.abs(acrSpec.subPeaks.reduce((s, p) => s + p.weight, 0) - 4.0) < 1e-10);
+
+    // 3. Diethyl ethylphosphonate: CH3-CH2-P(=O)(OEt)2 (out-of-sample check for α-P, β-P, and phosphoryl-O shifts)
+    const deep: NmrDrawing = {
+      atoms: [
+        { id: 'p0', element: 'P', x: 0, y: 0 },
+        { id: 'o1', element: 'O', x: 0, y: 1.4 },
+        { id: 'c2', element: 'C', x: -1.4, y: 0 },
+        { id: 'c3', element: 'C', x: -2.6, y: 0.6 },
+        { id: 'o4', element: 'O', x: 1.3, y: -0.5 },
+        { id: 'c5', element: 'C', x: 2.5, y: 0 },
+        { id: 'c6', element: 'C', x: 3.7, y: -0.6 },
+        { id: 'o7', element: 'O', x: 0, y: -1.4 },
+        { id: 'c8', element: 'C', x: 0.9, y: -2.3 },
+        { id: 'c9', element: 'C', x: 0.5, y: -3.6 },
+      ],
+      bonds: [
+        { id: 'b0', a: 'p0', b: 'o1', kind: 'double' },
+        { id: 'b1', a: 'p0', b: 'c2', kind: 'single' },
+        { id: 'b2', a: 'c2', b: 'c3', kind: 'single' },
+        { id: 'b3', a: 'p0', b: 'o4', kind: 'single' },
+        { id: 'b4', a: 'o4', b: 'c5', kind: 'single' },
+        { id: 'b5', a: 'c5', b: 'c6', kind: 'single' },
+        { id: 'b6', a: 'p0', b: 'o7', kind: 'single' },
+        { id: 'b7', a: 'o7', b: 'c8', kind: 'single' },
+        { id: 'b8', a: 'c8', b: 'c9', kind: 'single' },
+      ],
+    };
+    const deepC = predictNmrOffline(deep, '13C', '');
+    const cPCh2 = deepC.signals.find((s) => s.heavyAtomIndices.includes(2))!;
+    const cPCh2Ch3 = deepC.signals.find((s) => s.heavyAtomIndices.includes(3))!;
+    const cOCh2 = deepC.signals.find((s) => s.heavyAtomIndices.includes(5))!;
+    assert.ok(cPCh2.delta >= 15 && cPCh2.delta <= 23, `Expected P-CH2 ~19 ppm, got ${cPCh2.delta}`);
+    assert.ok(cPCh2Ch3.delta >= 4 && cPCh2Ch3.delta <= 11, `Expected P-CH2-CH3 ~7 ppm (no spurious γ-O), got ${cPCh2Ch3.delta}`);
+    assert.ok(cOCh2.delta >= 58 && cOCh2.delta <= 66, `Expected P-O-CH2 ~61-63 ppm, got ${cOCh2.delta}`);
+
+    const deepH = predictNmrOffline(deep, '1H', '');
+    const hOCh2 = deepH.signals.find((s) => s.heavyAtomIndices.includes(5))!;
+    assert.ok(hOCh2.delta >= 3.9 && hOCh2.delta <= 4.3, `Expected P-O-CH2 1H ~4.1 ppm, got ${hOCh2.delta}`);
+  });
+});
+
+describe('GIAO DFT Import, Direct 19F/31P NMR, Expanded HOSE, Gottlieb Impurities & 2D NOESY', () => {
+  it('parses Gaussian and ORCA GIAO shielding outputs and converts them to chemical shifts', () => {
+    const gaussianSample = `
+ SCF GIAO Magnetic shielding tensor (ppm):
+    1  C    Isotropic =   125.4000   Anisotropy =    42.1000
+    2  C    Isotropic =   168.1000   Anisotropy =    15.0000
+    3  H    Isotropic =    24.6200   Anisotropy =     4.2000
+    4  H    Isotropic =    24.6300   Anisotropy =     4.1000
+    5  H    Isotropic =    30.6800   Anisotropy =     2.5000
+    6  F    Isotropic =   251.5000   Anisotropy =    88.0000
+`;
+    const gParsed = parseGiaoNmrOutput(gaussianSample);
+    assert.equal(gParsed.software, 'gaussian');
+    assert.equal(gParsed.entries.length, 6);
+    assert.ok(gParsed.elementsPresent.includes('C') && gParsed.elementsPresent.includes('H') && gParsed.elementsPresent.includes('F'));
+
+    const gH = giaoEntriesToSignals(gParsed, '1H', { sigmaRef: 31.88, mergeEquivalent: true });
+    assert.equal(gH.length, 2, 'Two equivalent aromatic H within tolerance should merge');
+    assert.equal(gH[0].nbAtoms, 2);
+    assert.ok(Math.abs(gH[0].delta - (31.88 - 24.625)) < 0.02);
+    assert.equal(gH[0].sourceRule, 'giao');
+    assert.equal(gH[0].confidence, 'high');
+    assert.ok(gH[0].breakdown && gH[0].breakdown.some((b) => b.includes('Gaussian GIAO')));
+
+    const gF = giaoEntriesToSignals(gParsed, '19F');
+    assert.equal(gF.length, 1);
+    const expectedF = GIAO_REFERENCE_DEFAULTS['19F'].defaultSigmaRef - 251.5;
+    assert.ok(Math.abs(gF[0].delta - expectedF) < 0.2);
+
+    const orcaSample = `
+------------------------------------------------------------------------------
+                          CHEMICAL SHIELDING SUMMARY (ppm)
+------------------------------------------------------------------------------
+
+  Nucleus  Element    Isotropic     Anisotropy
+  -------  -------  ------------  ------------
+       0       C       129.200       145.300
+       1       P       298.500        65.000
+       2       H        24.500         5.100
+`;
+    const oParsed = parseGiaoNmrOutput(orcaSample);
+    assert.equal(oParsed.software, 'orca');
+    assert.equal(oParsed.entries.length, 3);
+    const oP = giaoEntriesToSignals(oParsed, '31P', { sigmaRef: 328.35 });
+    assert.equal(oP.length, 1);
+    assert.ok(Math.abs(oP[0].delta - (328.35 - 298.5)) < 0.2);
+    assert.equal(oP[0].sourceRule, 'giao');
+  });
+
+  it('predicts direct 19F and 31P{1H} NMR spectra with realistic shifts, couplings, ACS text, and JCAMP-DX', () => {
+    // 1. Trifluorotoluene (Ph-CF3): 19F singlet near -62.8 ppm
+    const cf3Ph: NmrDrawing = {
+      atoms: [
+        ...Array.from({ length: 6 }, (_, i) => ({
+          id: `c${i}`,
+          element: 'C',
+          x: Math.cos((i * Math.PI) / 3) * 40,
+          y: Math.sin((i * Math.PI) / 3) * 40,
+        })),
+        { id: 'c6', element: 'C', x: 80, y: 0 },
+        { id: 'f7', element: 'F', x: 110, y: -25 },
+        { id: 'f8', element: 'F', x: 115, y: 0 },
+        { id: 'f9', element: 'F', x: 110, y: 25 },
+      ],
+      bonds: [
+        ...Array.from({ length: 6 }, (_, i) => ({ id: `rb${i}`, a: `c${i}`, b: `c${(i + 1) % 6}`, kind: 'aromatic' as const })),
+        { id: 'b6', a: 'c0', b: 'c6', kind: 'single' as const },
+        { id: 'b7', a: 'c6', b: 'f7', kind: 'single' as const },
+        { id: 'b8', a: 'c6', b: 'f8', kind: 'single' as const },
+        { id: 'b9', a: 'c6', b: 'f9', kind: 'single' as const },
+      ],
+    };
+    const fCf3 = predictNmrOffline(cf3Ph, '19F', '');
+    assert.equal(fCf3.signals.length, 1);
+    assert.equal(fCf3.signals[0].nbAtoms, 3);
+    assert.ok(fCf3.signals[0].delta > -67 && fCf3.signals[0].delta < -58, `Expected Ph-CF3 19F ~-62.8 ppm, got ${fCf3.signals[0].delta}`);
+    const fSpec = simulateNmrSpectrum({ nucleus: '19F', signals: fCf3.signals, frequencyMHz: 376, lineWidthHz: 2.0 });
+    assert.ok(fSpec.points.length > 50);
+    const fAcs = formatAcsNmrText(fCf3.signals, '19F', 376, 'CDCl₃');
+    assert.ok(fAcs.startsWith('¹⁹F NMR (376 MHz, CDCl₃) δ '));
+    const fJdx = buildNmrJcampDx({ title: 'PhCF3', nucleus: '19F', frequencyMHz: 376, solventLabel: 'CDCl₃', spectrum: fSpec, nPoints: 64 });
+    assert.ok(fJdx.includes('##.OBSERVE NUCLEUS=^19F'));
+
+    // 2. Fluorobenzene (Ph-F): 19F near -113 ppm with ortho 3J(H,F) coupling
+    const phF: NmrDrawing = {
+      atoms: [
+        ...Array.from({ length: 6 }, (_, i) => ({
+          id: `c${i}`,
+          element: 'C',
+          x: Math.cos((i * Math.PI) / 3) * 40,
+          y: Math.sin((i * Math.PI) / 3) * 40,
+        })),
+        { id: 'f6', element: 'F', x: 80, y: 0 },
+      ],
+      bonds: [
+        ...Array.from({ length: 6 }, (_, i) => ({ id: `rb${i}`, a: `c${i}`, b: `c${(i + 1) % 6}`, kind: 'aromatic' as const })),
+        { id: 'b6', a: 'c0', b: 'f6', kind: 'single' as const },
+      ],
+    };
+    const fPh = predictNmrOffline(phF, '19F', '');
+    assert.equal(fPh.signals.length, 1);
+    assert.ok(fPh.signals[0].delta > -118 && fPh.signals[0].delta < -108, `Expected Ph-F 19F ~-113 ppm, got ${fPh.signals[0].delta}`);
+    assert.ok(fPh.signals[0].js.length > 0, 'Expected Ph-F 19F to retain H-F coupling');
+
+    // 3. Fluoroethane (CH3-CH2-F): alkyl 19F near -212 ppm with 2J(H,F) ~47 Hz and 3J(H,F) ~25 Hz
+    const etF: NmrDrawing = {
+      atoms: [
+        { id: 'c0', element: 'C', x: 0, y: 0 },
+        { id: 'c1', element: 'C', x: 40, y: 0 },
+        { id: 'f2', element: 'F', x: 80, y: 0 },
+      ],
+      bonds: [
+        { id: 'b0', a: 'c0', b: 'c1', kind: 'single' },
+        { id: 'b1', a: 'c1', b: 'f2', kind: 'single' },
+      ],
+    };
+    const fEt = predictNmrOffline(etF, '19F', '');
+    assert.equal(fEt.signals.length, 1);
+    assert.ok(fEt.signals[0].delta < -190 && fEt.signals[0].delta > -230, `Expected CH3CH2F 19F ~-212 ppm, got ${fEt.signals[0].delta}`);
+    assert.ok(fEt.signals[0].js.some((j) => j.coupling >= 40), 'Expected geminal 2J(H,F) ~47 Hz');
+
+    // 4. Direct 31P{1H}: DMMP (~+30 ppm), P(OEt)3 (~+139 ppm), P(=O)(OEt)3 (~-1 ppm), PPh3 (~-6 ppm)
+    const dmmp: NmrDrawing = {
+      atoms: [
+        { id: 'p0', element: 'P', x: 0, y: 0 },
+        { id: 'o1', element: 'O', x: 0, y: -40 },
+        { id: 'c2', element: 'C', x: -40, y: 0 },
+        { id: 'o3', element: 'O', x: 40, y: 0 },
+        { id: 'c4', element: 'C', x: 80, y: 0 },
+        { id: 'o5', element: 'O', x: 0, y: 40 },
+        { id: 'c6', element: 'C', x: 40, y: 60 },
+      ],
+      bonds: [
+        { id: 'b0', a: 'p0', b: 'o1', kind: 'double' },
+        { id: 'b1', a: 'p0', b: 'c2', kind: 'single' },
+        { id: 'b2', a: 'p0', b: 'o3', kind: 'single' },
+        { id: 'b3', a: 'o3', b: 'c4', kind: 'single' },
+        { id: 'b4', a: 'p0', b: 'o5', kind: 'single' },
+        { id: 'b5', a: 'o5', b: 'c6', kind: 'single' },
+      ],
+    };
+    const pDmmp = predictNmrOffline(dmmp, '31P', '');
+    assert.equal(pDmmp.signals.length, 1);
+    assert.ok(pDmmp.signals[0].delta > 20 && pDmmp.signals[0].delta < 40, `Expected DMMP 31P ~+30 ppm, got ${pDmmp.signals[0].delta}`);
+    const pAcs = formatAcsNmrText(pDmmp.signals, '31P', 162, 'CDCl₃');
+    assert.ok(pAcs.startsWith('³¹P{¹H} NMR (162 MHz, CDCl₃) δ '));
+    const pSpec = simulateNmrSpectrum({ nucleus: '31P', signals: pDmmp.signals, frequencyMHz: 162, lineWidthHz: 2.0 });
+    const pJdx = buildNmrJcampDx({ title: 'DMMP', nucleus: '31P', frequencyMHz: 162, solventLabel: 'CDCl₃', spectrum: pSpec, nPoints: 64 });
+    assert.ok(pJdx.includes('##.OBSERVE NUCLEUS=^31P'));
+
+    // Triethyl phosphite P(OCH2CH3)3 -> ~+138 ppm
+    const pOet3: NmrDrawing = {
+      atoms: [
+        { id: 'p0', element: 'P', x: 0, y: 0 },
+        { id: 'o1', element: 'O', x: 40, y: 0 }, { id: 'c2', element: 'C', x: 80, y: 0 }, { id: 'c3', element: 'C', x: 120, y: 0 },
+        { id: 'o4', element: 'O', x: -20, y: 35 }, { id: 'c5', element: 'C', x: -40, y: 70 }, { id: 'c6', element: 'C', x: -60, y: 105 },
+        { id: 'o7', element: 'O', x: -20, y: -35 }, { id: 'c8', element: 'C', x: -40, y: -70 }, { id: 'c9', element: 'C', x: -60, y: -105 },
+      ],
+      bonds: [
+        { id: 'b0', a: 'p0', b: 'o1', kind: 'single' }, { id: 'b1', a: 'o1', b: 'c2', kind: 'single' }, { id: 'b2', a: 'c2', b: 'c3', kind: 'single' },
+        { id: 'b3', a: 'p0', b: 'o4', kind: 'single' }, { id: 'b4', a: 'o4', b: 'c5', kind: 'single' }, { id: 'b5', a: 'c5', b: 'c6', kind: 'single' },
+        { id: 'b6', a: 'p0', b: 'o7', kind: 'single' }, { id: 'b7', a: 'o7', b: 'c8', kind: 'single' }, { id: 'b8', a: 'c8', b: 'c9', kind: 'single' },
+      ],
+    };
+    const pPhosphite = predictNmrOffline(pOet3, '31P', '');
+    assert.ok(pPhosphite.signals[0].delta > 125 && pPhosphite.signals[0].delta < 148, `Expected P(OEt)3 31P ~+138 ppm, got ${pPhosphite.signals[0].delta}`);
+
+    // Triethyl phosphate P(=O)(OCH2CH3)3 -> ~-1 ppm
+    const pOet3Ox: NmrDrawing = {
+      atoms: [...pOet3.atoms, { id: 'o10', element: 'O', x: 0, y: -40 }],
+      bonds: [...pOet3.bonds, { id: 'b9', a: 'p0', b: 'o10', kind: 'double' }],
+    };
+    const pPhosphate = predictNmrOffline(pOet3Ox, '31P', '');
+    assert.ok(pPhosphate.signals[0].delta > -6 && pPhosphate.signals[0].delta < 4, `Expected P(=O)(OEt)3 31P ~-1 ppm, got ${pPhosphate.signals[0].delta}`);
+  });
+
+  it('uses expanded sphere-3 HOSE dictionary for aryl acetates (aspirin -OCOCH3 ~2.31 ppm)', () => {
+    // Aspirin: 2-acetoxybenzoic acid
+    const aspirin: NmrDrawing = {
+      atoms: [
+        ...Array.from({ length: 6 }, (_, i) => ({
+          id: `r${i}`,
+          element: 'C',
+          x: Math.cos((i * Math.PI) / 3) * 40,
+          y: Math.sin((i * Math.PI) / 3) * 40,
+        })),
+        // C6(=O7)O8H on r0
+        { id: 'c6', element: 'C', x: 80, y: 0 },
+        { id: 'o7', element: 'O', x: 100, y: -35 },
+        { id: 'o8', element: 'O', x: 100, y: 35 },
+        // O9-C10(=O11)-C12H3 on r1
+        { id: 'o9', element: 'O', x: 40, y: 70 },
+        { id: 'c10', element: 'C', x: 80, y: 90 },
+        { id: 'o11', element: 'O', x: 115, y: 70 },
+        { id: 'c12', element: 'C', x: 80, y: 130 },
+      ],
+      bonds: [
+        ...Array.from({ length: 6 }, (_, i) => ({ id: `rb${i}`, a: `r${i}`, b: `r${(i + 1) % 6}`, kind: 'aromatic' as const })),
+        { id: 'b6', a: 'r0', b: 'c6', kind: 'single' as const },
+        { id: 'b7', a: 'c6', b: 'o7', kind: 'double' as const },
+        { id: 'b8', a: 'c6', b: 'o8', kind: 'single' as const },
+        { id: 'b9', a: 'r1', b: 'o9', kind: 'single' as const },
+        { id: 'b10', a: 'o9', b: 'c10', kind: 'single' as const },
+        { id: 'b11', a: 'c10', b: 'o11', kind: 'double' as const },
+        { id: 'b12', a: 'c10', b: 'c12', kind: 'single' as const },
+      ],
+    };
+    const aspH = predictNmrOffline(aspirin, '1H', '');
+    const acMe = aspH.signals.find((s) => s.heavyAtomIndices.includes(12));
+    assert.ok(acMe, 'Missing aspirin -OCOCH3 1H signal');
+    assert.equal(acMe.sourceRule, 'hose', 'Aspirin -OCOCH3 should hit sphere-3 HOSE entry');
+    assert.ok(Math.abs(acMe.delta - 2.31) <= 0.05, `Expected aspirin -OCOCH3 ~2.31 ppm, got ${acMe.delta}`);
+  });
+
+  it('generates realistic spin-1 residual solvent multiplets and Gottlieb lab impurity overlays', () => {
+    // Spin-1 Pascal weights: 1D -> 1:1:1 triplet, 2D -> 1:2:3:2:1 quintet, 3D -> 1:3:6:7:6:3:1 septet
+    const w1 = spin1Weights(1);
+    assert.equal(w1.length, 3);
+    assert.ok(w1.every((v) => Math.abs(v - 1) < 1e-9));
+    const w3 = spin1Weights(3);
+    assert.equal(w3.length, 7);
+    assert.ok(Math.abs(w3[0] - 1 / 7) < 1e-6 && Math.abs(w3[3] - 1) < 1e-6);
+
+    // CDCl3 13C triplet around 77.16 ppm (J = 32 Hz at 100 MHz => +/- 0.32 ppm)
+    const cdcl3 = buildSolventImpurityOverlay({
+      nucleus: '13C',
+      solvent: 'CDCl3',
+      includeResidualMultiplet: true,
+      impurityIds: [],
+      frequencyMHz: 100,
+      lineWidthHz: 1.5,
+      minPpm: 0,
+      maxPpm: 220,
+    });
+    assert.equal(cdcl3.markers.length, 1);
+    assert.ok(Math.abs(cdcl3.markers[0].ppm - 77.16) < 0.01);
+    // Check 3 local maxima around 76.84, 77.16, 77.48 ppm
+    const nearLeft = cdcl3.points.filter((p) => Math.abs(p.x - 76.84) < 0.03);
+    const nearMid = cdcl3.points.filter((p) => Math.abs(p.x - 77.16) < 0.03);
+    const nearRight = cdcl3.points.filter((p) => Math.abs(p.x - 77.48) < 0.03);
+    assert.ok(Math.max(...nearLeft.map((p) => p.y)) > 0.2);
+    assert.ok(Math.max(...nearMid.map((p) => p.y)) > 0.2);
+    assert.ok(Math.max(...nearRight.map((p) => p.y)) > 0.2);
+
+    // DMSO-d6 1H residual + DCM + EtOAc impurities
+    const imp = buildSolventImpurityOverlay({
+      nucleus: '1H',
+      solvent: 'DMSO-d6',
+      includeResidualMultiplet: true,
+      impurityIds: ['DCM', 'EtOAc'],
+      frequencyMHz: 400,
+      lineWidthHz: 1.2,
+      minPpm: 0,
+      maxPpm: 10,
+    });
+    assert.ok(imp.markers.some((m) => m.kind === 'solvent' && Math.abs(m.ppm - 2.50) < 0.02));
+    assert.ok(imp.markers.some((m) => m.label.includes('DCM') && Math.abs(m.ppm - 5.76) < 0.02));
+    assert.ok(imp.markers.filter((m) => m.label.includes('EtOAc')).length === 3);
+    assert.ok(imp.points.some((p) => p.y > 0.1));
+  });
+
+  it('builds 2D NOESY through-space correlation maps with diagonal and cross-peaks', () => {
+    const draw = ethanolDrawing();
+    const hPred = predictNmrOffline(draw, '1H', '');
+    const cPred = predictNmrOffline(draw, '13C', '');
+    const noesy = build2dCorrelations(draw, hPred.signals, cPred.signals, 'noesy');
+    assert.equal(noesy.mode, 'noesy');
+    const diags = noesy.peaks.filter((p) => p.kind === 'diag');
+    const cross = noesy.peaks.filter((p) => p.kind.startsWith('noesy-'));
+    assert.equal(diags.length, hPred.signals.length);
+    assert.ok(cross.length >= 2, `Expected symmetric NOESY cross-peaks between CH2 and CH3, got ${cross.length}`);
+  });
+});
+
+describe('3D Karplus & NOESY r^-6, Cyclic Stereochemistry, Heterocycles, D2O pH, Mixtures & Metrics', () => {
+  const mk = (
+    atoms: Array<[string, number?, number?]>,
+    bonds: Array<[number, number, string?]>,
+  ): NmrDrawing => ({
+    atoms: atoms.map((a, i) => ({ id: `a${i}`, element: a[0], x: a[1] ?? i * 40, y: a[2] ?? 0 })),
+    bonds: bonds.map((b, i) => ({
+      id: `b${i}`,
+      a: `a${b[0]}`,
+      b: `a${b[1]}`,
+      kind: (b[2] ?? 'single') as 'single' | 'double' | 'triple' | 'aromatic' | 'wedge' | 'hash',
+    })),
+  });
+
+  const ring = (n: number, els?: string[], kind = 'aromatic'): NmrDrawing => mk(
+    Array.from({ length: n }, (_, i) => [els?.[i] ?? 'C', Math.cos((i * 2 * Math.PI) / n) * 40, Math.sin((i * 2 * Math.PI) / n) * 40]),
+    Array.from({ length: n }, (_, i) => [i, (i + 1) % n, kind]),
+  );
+
+  it('computes Haasnoot–Altona Karplus 3J(H,H) dihedrals, 3D MMFF94 ring geometry, and 3D r^-6 NOESY', () => {
+    // Pure dihedral angle geometry check
+    const phi180 = computeDihedralDeg({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 1, y: -1, z: 0 });
+    assert.ok(Math.abs(Math.abs(phi180) - 180) < 1e-6);
+    const phi90 = computeDihedralDeg({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 1, y: 0, z: 1 });
+    assert.ok(Math.abs(Math.abs(phi90) - 90) < 1e-6);
+
+    // Haasnoot-Altona 1980 equation: anti (180°) >> gauche (60°) > orthogonal (90°)
+    const alkSubs = [
+      { element: 'C', xi: 1 as const },
+      { element: 'C', xi: -1 as const },
+    ];
+    const jAnti = haasnootAltonaKarplus(180, alkSubs);
+    const jGauche = haasnootAltonaKarplus(60, alkSubs);
+    const jOrtho = haasnootAltonaKarplus(90, alkSubs);
+    assert.ok(jAnti > 10.5 && jAnti < 14.2, `Expected anti 3J ~12-13 Hz, got ${jAnti}`);
+    assert.ok(jGauche > 2.0 && jGauche < 5.0, `Expected gauche 3J ~3-4 Hz, got ${jGauche}`);
+    assert.ok(jOrtho < 2.0, `Expected 90° 3J < 2 Hz, got ${jOrtho}`);
+    // Electronegative O/F substituent attenuates anti 3J
+    const jAntiO = haasnootAltonaKarplus(180, [{ element: 'O', xi: 1 }, { element: 'O', xi: -1 }]);
+    assert.ok(jAntiO < jAnti, `Expected electronegative O to lower anti 3J (${jAntiO} < ${jAnti})`);
+
+    // Build trans-1,2-dimethylcyclohexane via OCL -> V2000 molfile + matching drawing
+    const mol = OCL.Molecule.fromSmiles('C[C@@H]1CCCC[C@H]1C') as unknown as {
+      toMolfile: () => string;
+      getAllAtoms: () => number;
+      getAllBonds: () => number;
+      getAtomLabel: (i: number) => string;
+      getAtomX: (i: number) => number;
+      getAtomY: (i: number) => number;
+      getBondAtom: (n: number, b: number) => number;
+    };
+    const molfile = mol.toMolfile();
+    const nAtoms = mol.getAllAtoms();
+    const drawing: NmrDrawing = {
+      atoms: Array.from({ length: nAtoms }, (_, i) => ({
+        id: `a${i}`,
+        element: mol.getAtomLabel(i),
+        x: mol.getAtomX(i) * 30,
+        y: mol.getAtomY(i) * 30,
+      })),
+      bonds: Array.from({ length: mol.getAllBonds() }, (_, b) => ({
+        id: `b${b}`,
+        a: `a${mol.getBondAtom(0, b)}`,
+        b: `a${mol.getBondAtom(1, b)}`,
+        kind: 'single',
+      })),
+    };
+
+    const conf3d = analyze3dConformerGeometry(molfile, drawing);
+    assert.ok(conf3d, 'Expected valid 3D MMFF94 conformer geometry for trans-1,2-dimethylcyclohexane');
+    assert.ok(Object.keys(conf3d.karplusPairs).length >= 4, 'Expected Karplus 3J entries on cyclohexane ring bonds');
+    assert.ok(Object.keys(conf3d.ringHOrientation).length >= 1, 'Expected axial/equatorial orientation classification on 6-ring CH');
+    assert.ok(Object.keys(conf3d.noePairs).length >= 3, 'Expected 3D inter-proton NOE pairs');
+
+    const hPred = predictNmrOffline(drawing, '1H', molfile, { conformer3d: conf3d });
+    const cPred = predictNmrOffline(drawing, '13C', molfile, { conformer3d: conf3d });
+    assert.ok(
+      hPred.signals.some((s) => (s.breakdown ?? []).some((line) => line.includes('Karplus 3D') || line.includes('anillo 6'))),
+      'Expected 1H signal breakdown to document 3D Karplus or 6-ring axial/equatorial geometry',
+    );
+
+    const noesy3d = build2dCorrelations(drawing, hPred.signals, cPred.signals, 'noesy', conf3d);
+    assert.equal(noesy3d.used3dNoesy, true, 'Expected NOESY map to use 3D r^-6 distances');
+    const cross3d = noesy3d.peaks.filter((p) => p.kind.startsWith('noesy-'));
+    assert.ok(cross3d.length >= 2 && cross3d.some((p) => p.label.includes('Å')), 'Expected 3D NOESY cross-peaks labeled with Å distances');
+  });
+
+  it('predicts medicinal-chemistry heterocycles, sulfones, boronates, carbamates, ureas, lactones/lactams, and 2D cis-1,2 compression', () => {
+    // Pyrazine: all 4 CH identical ~8.59 ppm (1H), ~145 ppm (13C)
+    const pyrazine = ring(6, ['N', 'C', 'C', 'N', 'C', 'C'], 'aromatic');
+    const pyzH = predictNmrOffline(pyrazine, '1H', '');
+    const pyzC = predictNmrOffline(pyrazine, '13C', '');
+    assert.equal(pyzH.signals.length, 1);
+    assert.ok(pyzH.signals[0].delta > 8.2 && pyzH.signals[0].delta < 9.0, `Expected pyrazine 1H ~8.59, got ${pyzH.signals[0].delta}`);
+    assert.equal(pyzH.signals[0].sourceRule, 'heterocycle');
+    assert.ok(pyzC.signals[0].delta > 141 && pyzC.signals[0].delta < 149, `Expected pyrazine 13C ~145, got ${pyzC.signals[0].delta}`);
+
+    // Thiazole: C2(1) between N(0) and S(2) -> H2 ~8.85 ppm, C2 ~153 ppm
+    const thiazole = ring(5, ['N', 'C', 'S', 'C', 'C'], 'aromatic');
+    const thzH = predictNmrOffline(thiazole, '1H', '');
+    const thzC = predictNmrOffline(thiazole, '13C', '');
+    const thzH2 = thzH.signals.find((s) => s.heavyAtomIndices.includes(1));
+    const thzC2 = thzC.signals.find((s) => s.heavyAtomIndices.includes(1));
+    assert.ok(thzH2 && thzH2.delta > 8.4 && thzH2.delta < 9.2, `Expected thiazole H2 ~8.85, got ${thzH2?.delta}`);
+    assert.ok(thzC2 && thzC2.delta > 148 && thzC2.delta < 158, `Expected thiazole C2 ~153, got ${thzC2?.delta}`);
+
+    // Oxazole: C2(1) between N(0) and O(2) -> H2 ~7.92 ppm, C2 ~150.6 ppm
+    const oxazole = ring(5, ['N', 'C', 'O', 'C', 'C'], 'aromatic');
+    const oxH2 = predictNmrOffline(oxazole, '1H', '').signals.find((s) => s.heavyAtomIndices.includes(1));
+    assert.ok(oxH2 && oxH2.delta > 7.5 && oxH2.delta < 8.4, `Expected oxazole H2 ~7.92, got ${oxH2?.delta}`);
+
+    // Pyrazole: N(0)-N(1)-C(2)-C(3)-C(4) -> H4(3) upfield ~6.3 ppm vs H3/H5 ~7.6 ppm
+    const pyrazole = ring(5, ['N', 'N', 'C', 'C', 'C'], 'aromatic');
+    const pyrH4 = predictNmrOffline(pyrazole, '1H', '').signals.find((s) => s.heavyAtomIndices.includes(3));
+    const pyrH3 = predictNmrOffline(pyrazole, '1H', '').signals.find((s) => s.heavyAtomIndices.includes(2));
+    assert.ok(pyrH4 && pyrH3 && pyrH4.delta < pyrH3.delta - 0.8, `Expected pyrazole H4 (${pyrH4?.delta}) upfield of H3 (${pyrH3?.delta})`);
+
+    // Methyl phenyl sulfone: Ph-S(=O)2-CH3
+    const phBase = ring(6);
+    const sulfone = mk(
+      [...phBase.atoms.map((a): [string, number, number] => [a.element, a.x, a.y]), ['S', 80, 0], ['O', 80, -35], ['O', 80, 35], ['C', 120, 0]],
+      [...phBase.bonds.map((b): [number, number, string] => [Number(b.a.slice(1)), Number(b.b.slice(1)), b.kind]), [0, 6, 'single'], [6, 7, 'double'], [6, 8, 'double'], [6, 9, 'single']],
+    );
+    const sulfMeH = predictNmrOffline(sulfone, '1H', '').signals.find((s) => s.heavyAtomIndices.includes(9));
+    const sulfMeC = predictNmrOffline(sulfone, '13C', '').signals.find((s) => s.heavyAtomIndices.includes(9));
+    assert.ok(sulfMeH && sulfMeH.delta > 2.75 && sulfMeH.delta < 3.45, `Expected PhSO2Me 1H ~3.05, got ${sulfMeH?.delta}`);
+    assert.ok(sulfMeC && sulfMeC.delta > 38 && sulfMeC.delta < 50, `Expected PhSO2Me 13C ~44, got ${sulfMeC?.delta}`);
+
+    // Methyl N-methylcarbamate: CH3-O-C(=O)-NH-CH3 -> C=O ~156.5 ppm
+    const carbamate = mk(
+      [['C'], ['O'], ['C'], ['O'], ['N'], ['C']],
+      [[0, 1], [1, 2], [2, 3, 'double'], [2, 4], [4, 5]],
+    );
+    const carbCo = predictNmrOffline(carbamate, '13C', '').signals.find((s) => s.heavyAtomIndices.includes(2));
+    assert.ok(carbCo && carbCo.delta > 153 && carbCo.delta < 160, `Expected carbamate C=O ~156.5, got ${carbCo?.delta}`);
+
+    // N,N'-dimethylurea: CH3-NH-C(=O)-NH-CH3 -> C=O ~158 ppm
+    const urea = mk(
+      [['C'], ['N'], ['C'], ['O'], ['N'], ['C']],
+      [[0, 1], [1, 2], [2, 3, 'double'], [2, 4], [4, 5]],
+    );
+    const ureaCo = predictNmrOffline(urea, '13C', '').signals.find((s) => s.heavyAtomIndices.includes(2));
+    assert.ok(ureaCo && ureaCo.delta > 155 && ureaCo.delta < 162, `Expected urea C=O ~158, got ${ureaCo?.delta}`);
+
+    // γ-Butyrolactone (5-ring lactone) -> C=O ~177.5 ppm
+    const gblRing = ring(5, ['C', 'O', 'C', 'C', 'C'], 'single');
+    const gbl = mk(
+      [...gblRing.atoms.map((a): [string, number, number] => [a.element, a.x, a.y]), ['O', 80, 0]],
+      [...gblRing.bonds.map((b): [number, number, string] => [Number(b.a.slice(1)), Number(b.b.slice(1)), b.kind]), [0, 5, 'double']],
+    );
+    const gblCo = predictNmrOffline(gbl, '13C', '').signals.find((s) => s.heavyAtomIndices.includes(0));
+    assert.ok(gblCo && gblCo.delta > 174 && gblCo.delta < 181, `Expected γ-lactone C=O ~177.5, got ${gblCo?.delta}`);
+
+    // 2D cis-1,2 wedge/wedge cyclohexane vs trans-1,2 wedge/hash -> cis C1/C2 shielded upfield
+    const cyc = ring(6, undefined, 'single');
+    const cisCyc = mk(
+      [...cyc.atoms.map((a): [string, number, number] => [a.element, a.x, a.y]), ['C', 80, 0], ['C', 55, 65]],
+      [...cyc.bonds.map((b): [number, number, string] => [Number(b.a.slice(1)), Number(b.b.slice(1)), b.kind]), [0, 6, 'wedge'], [1, 7, 'wedge']],
+    );
+    const transCyc = mk(
+      [...cyc.atoms.map((a): [string, number, number] => [a.element, a.x, a.y]), ['C', 80, 0], ['C', 55, 65]],
+      [...cyc.bonds.map((b): [number, number, string] => [Number(b.a.slice(1)), Number(b.b.slice(1)), b.kind]), [0, 6, 'wedge'], [1, 7, 'hash']],
+    );
+    const cisC1 = predictNmrOffline(cisCyc, '13C', '').signals.find((s) => s.heavyAtomIndices.includes(0))!;
+    const transC1 = predictNmrOffline(transCyc, '13C', '').signals.find((s) => s.heavyAtomIndices.includes(0))!;
+    assert.ok(cisC1.delta < transC1.delta - 2.0, `Expected cis-1,2 C1 (${cisC1.delta}) upfield of trans-1,2 C1 (${transC1.delta})`);
+  });
+
+  it('applies D2O acidic (DCl) and basic (NaOD) protonation/deprotonation chemical shift changes', () => {
+    // Ethylamine: CH3(0)-CH2(1)-NH2(2)
+    const etnh2 = mk([['C'], ['C'], ['N']], [[0, 1], [1, 2]]);
+    const neutH = predictNmrOffline(etnh2, '1H', '', { solvent: 'D2O', phMode: 'neutral' }).signals.find((s) => s.heavyAtomIndices.includes(1))!;
+    const acidH = predictNmrOffline(etnh2, '1H', '', { solvent: 'D2O', phMode: 'acidic' }).signals.find((s) => s.heavyAtomIndices.includes(1))!;
+    assert.ok(acidH.delta > neutH.delta + 0.35, `Expected protonated EtNH3+ α-CH2 (${acidH.delta}) downfield of neutral (${neutH.delta})`);
+
+    const neutC = predictNmrOffline(etnh2, '13C', '', { solvent: 'D2O', phMode: 'neutral' }).signals.find((s) => s.heavyAtomIndices.includes(1))!;
+    const acidC = predictNmrOffline(etnh2, '13C', '', { solvent: 'D2O', phMode: 'acidic' }).signals.find((s) => s.heavyAtomIndices.includes(1))!;
+    assert.ok(acidC.delta < neutC.delta - 1.0, `Expected protonated EtNH3+ α-CH2 13C (${acidC.delta}) upfield of neutral (${neutC.delta})`);
+
+    // Acetic acid: CH3(0)-C(1)(=O(2))-OH(3) in basic D2O (NaOD) -> acetate COO- shifts downfield in 13C, CH3 upfield in 1H
+    const acoh = mk([['C'], ['C'], ['O'], ['O']], [[0, 1], [1, 2, 'double'], [1, 3]]);
+    const acNeutH = predictNmrOffline(acoh, '1H', '', { solvent: 'D2O', phMode: 'neutral' }).signals.find((s) => s.heavyAtomIndices.includes(0))!;
+    const acBaseH = predictNmrOffline(acoh, '1H', '', { solvent: 'D2O', phMode: 'basic' }).signals.find((s) => s.heavyAtomIndices.includes(0))!;
+    assert.ok(acBaseH.delta < acNeutH.delta - 0.1, `Expected acetate CH3 1H (${acBaseH.delta}) upfield of AcOH (${acNeutH.delta})`);
+
+    const acNeutC = predictNmrOffline(acoh, '13C', '', { solvent: 'D2O', phMode: 'neutral' }).signals.find((s) => s.heavyAtomIndices.includes(1))!;
+    const acBaseC = predictNmrOffline(acoh, '13C', '', { solvent: 'D2O', phMode: 'basic' }).signals.find((s) => s.heavyAtomIndices.includes(1))!;
+    assert.ok(acBaseC.delta > acNeutC.delta + 3.0, `Expected acetate COO- 13C (${acBaseC.delta}) downfield of COOH (${acNeutC.delta})`);
+  });
+
+  it('splits multi-fragment drawings and simulates molar-fraction reaction mixtures with remapped atom indices', () => {
+    // Disconnected drawing: Ethanol (atoms 0..2, left) + Acetone (atoms 3..6, right)
+    const crude: NmrDrawing = {
+      atoms: [
+        { id: 'e0', element: 'C', x: 0, y: 0 },
+        { id: 'e1', element: 'C', x: 40, y: 0 },
+        { id: 'e2', element: 'O', x: 80, y: 0 },
+        { id: 'a0', element: 'C', x: 240, y: 0 },
+        { id: 'a1', element: 'C', x: 280, y: 0 },
+        { id: 'a2', element: 'O', x: 280, y: -40 },
+        { id: 'a3', element: 'C', x: 320, y: 0 },
+      ],
+      bonds: [
+        { id: 'eb0', a: 'e0', b: 'e1', kind: 'single' },
+        { id: 'eb1', a: 'e1', b: 'e2', kind: 'single' },
+        { id: 'ab0', a: 'a0', b: 'a1', kind: 'single' },
+        { id: 'ab1', a: 'a1', b: 'a2', kind: 'double' },
+        { id: 'ab2', a: 'a1', b: 'a3', kind: 'single' },
+      ],
+    };
+
+    const comps = extractConnectedComponents(crude);
+    assert.equal(comps.length, 2);
+    assert.equal(comps[0].formula, 'C₂H₆O');
+    assert.equal(comps[1].formula, 'C₃H₆O');
+
+    const mix = predictMixtureNmrOffline({
+      components: comps,
+      ratios: [75, 25],
+      nucleus: '1H',
+      solvent: 'CDCl3',
+    });
+    assert.ok(Math.abs(mix.normalizedFractions[0] - 0.75) < 1e-6);
+    assert.ok(Math.abs(mix.normalizedFractions[1] - 0.25) < 1e-6);
+
+    const ethCh2 = mix.prediction.signals.find((s) => s.heavyAtomIndices.includes(1));
+    const aceCh3 = mix.prediction.signals.find((s) => s.heavyAtomIndices.includes(3) && s.heavyAtomIndices.includes(6));
+    assert.ok(ethCh2 && aceCh3, 'Expected remapped parent atom indices for both ethanol and acetone');
+    // Ethanol (75% -> relScale 1.0): CH2 = 2.0H; Acetone (25% -> relScale 1/3): 6H * 1/3 = 2.0H
+    assert.ok(Math.abs(ethCh2.nbAtoms - 2.0) < 0.05);
+    assert.ok(Math.abs(aceCh3.nbAtoms - 2.0) < 0.05);
+    assert.notEqual(
+      mix.signalComponentMap[ethCh2.id].color,
+      mix.signalComponentMap[aceCh3.id].color,
+      'Expected distinct color tags per mixture component',
+    );
+  });
+
+  it('parses experimental ACS shift strings and computes exact MAE, RMSE, CMAE, R², and DP subset matching', () => {
+    const parsed = parseExperimentalShiftList('¹H NMR (400 MHz, CDCl₃) δ 7.35–7.25 (m, 2H), 6.91 (d, J = 8.4 Hz, 2H), 3.79 (s, 3H).');
+    assert.deepEqual(parsed, [7.3, 6.91, 3.79]);
+
+    // Constant +0.20 ppm systematic offset -> MAE = 0.20, RMSE = 0.20, CMAE = 0, R² = 1
+    const mConst = computeShiftMetrics([7.5, 7.11, 3.99], [7.3, 6.91, 3.79]);
+    assert.ok(mConst);
+    assert.equal(mConst.nMatched, 3);
+    assert.ok(Math.abs(mConst.mae - 0.2) < 1e-6);
+    assert.ok(Math.abs(mConst.rmse - 0.2) < 1e-6);
+    assert.ok(mConst.cmae < 1e-6);
+    assert.ok(Math.abs(mConst.rSquared - 1) < 1e-6);
+
+    // Unequal lengths: DP should drop the unmatched extra peak (1.20) and match 7.28, 3.80 cleanly
+    const mSubset = computeShiftMetrics([7.28, 3.80, 1.20], [7.26, 3.79]);
+    assert.ok(mSubset);
+    assert.equal(mSubset.nMatched, 2);
+    assert.ok(mSubset.mae < 0.02, `Expected DP subset match MAE < 0.02, got ${mSubset.mae}`);
+  });
+
+  it('predicts conjugated δ-lactones/lactams, heteroaromatic N-Me, Grant–Paul 3°(4°)/α-carbonyl sterics, 3D axial 13C shielding, and Kekulé fused aromatics', () => {
+    const OclMol = OCL.Molecule as unknown as {
+      fromSmiles: (smiles: string) => {
+        ensureHelperArrays: (mask: number) => void;
+        getAllAtoms: () => number;
+        getAllBonds: () => number;
+        getAtomLabel: (i: number) => string;
+        getAtomX: (i: number) => number;
+        getAtomY: (i: number) => number;
+        getAtomCharge: (i: number) => number;
+        getBondType: (i: number) => number;
+        getBondAtom: (n: number, i: number) => number;
+        toMolfile: () => string;
+      };
+      cHelperCoords: number;
+      cHelperParities: number;
+      cBondTypeDouble: number;
+      cBondTypeTriple: number;
+      cBondTypeUp: number;
+      cBondTypeDown: number;
+    };
+    const fromSmiles = (smiles: string): { drawing: NmrDrawing; molfile: string } => {
+      const m = OclMol.fromSmiles(smiles);
+      m.ensureHelperArrays(OclMol.cHelperCoords | OclMol.cHelperParities);
+      const atoms = Array.from({ length: m.getAllAtoms() }, (_, i) => ({
+        id: `a${i}`,
+        element: m.getAtomLabel(i),
+        x: m.getAtomX(i) * 40,
+        y: m.getAtomY(i) * 40,
+        charge: m.getAtomCharge(i),
+      }));
+      const bonds = Array.from({ length: m.getAllBonds() }, (_, i) => {
+        const t = m.getBondType(i);
+        const kind = t === OclMol.cBondTypeDouble ? 'double'
+          : t === OclMol.cBondTypeTriple ? 'triple'
+          : t === OclMol.cBondTypeUp ? 'wedge'
+          : t === OclMol.cBondTypeDown ? 'hash'
+          : 'single';
+        return { id: `b${i}`, a: `a${m.getBondAtom(0, i)}`, b: `a${m.getBondAtom(1, i)}`, kind };
+      });
+      return { drawing: { atoms, bonds }, molfile: m.toMolfile() };
+    };
+
+    // 1. Conjugated δ-lactone (coumarin, exp C=O 160.8 ppm) and conjugated cyclic lactam/urea + aromatic N-Me (caffeine)
+    const coum = fromSmiles('O=c1ccc2ccccc2o1');
+    const coumC = predictNmrOffline(coum.drawing, '13C', coum.molfile);
+    const coumCO = coumC.signals.find((s) => s.label === 'C=O (lactone)');
+    assert.ok(coumCO && coumCO.delta > 159.0 && coumCO.delta < 163.5, `Expected coumarin C=O ~161.2, got ${coumCO?.delta}`);
+
+    const caff = fromSmiles('Cn1c(=O)c2c(ncn2C)n(C)c1=O');
+    const caffC = predictNmrOffline(caff.drawing, '13C', caff.molfile);
+    const caffH = predictNmrOffline(caff.drawing, '1H', caff.molfile);
+    const caffLactam = caffC.signals.find((s) => s.label === 'C=O (lactam)');
+    const caffUrea = caffC.signals.find((s) => s.label === 'C=O (urea)');
+    assert.ok(caffLactam && caffLactam.delta > 155 && caffLactam.delta < 161, `Expected caffeine lactam C=O ~158.5, got ${caffLactam?.delta}`);
+    assert.ok(caffUrea && caffUrea.delta > 149 && caffUrea.delta < 155, `Expected caffeine urea C=O ~152.0, got ${caffUrea?.delta}`);
+    const caffNMe = caffH.signals.filter((s) => s.delta > 3.2 && s.delta < 4.2);
+    assert.ok(caffNMe.length >= 2 && caffNMe.some((s) => s.delta > 3.6), `Expected heteroaryl N-CH3 > 3.6 ppm in caffeine, got ${caffH.signals.map((s) => s.delta).join(', ')}`);
+
+    // 2. Heteroaromatic & aniline N-CH3 1H shifts
+    const nMeIm = fromSmiles('Cn1ccnc1');
+    const nMeImH = predictNmrOffline(nMeIm.drawing, '1H', nMeIm.molfile);
+    const imMe = nMeImH.signals.find((s) => s.label === 'CH₃');
+    assert.ok(imMe && Math.abs(imMe.delta - 3.71) < 0.15, `Expected N-methylimidazole N-CH3 ~3.71, got ${imMe?.delta}`);
+
+    const dma = fromSmiles('CN(C)c1ccccc1');
+    const dmaH = predictNmrOffline(dma.drawing, '1H', dma.molfile);
+    const dmaMe = dmaH.signals.find((s) => s.label === 'CH₃');
+    assert.ok(dmaMe && Math.abs(dmaMe.delta - 2.91) < 0.15, `Expected N,N-dimethylaniline N-CH3 ~2.91, got ${dmaMe?.delta}`);
+
+    // 3. Grant–Paul 3°(4°) & α-carbonyl quaternary steric shielding
+    const tmb = fromSmiles('CC(C)C(C)(C)C');
+    const tmbC = predictNmrOffline(tmb.drawing, '13C', tmb.molfile);
+    const tmbCh = tmbC.signals.find((s) => s.label === 'CH');
+    assert.ok(tmbCh && Math.abs(tmbCh.delta - 38.3) < 1.5, `Expected 2,2,3-trimethylbutane CH ~38.3, got ${tmbCh?.delta}`);
+
+    const pina = fromSmiles('CC(=O)C(C)(C)C');
+    const pinaC = predictNmrOffline(pina.drawing, '13C', pina.molfile);
+    const pinaQ = pinaC.signals.find((s) => s.label === 'C');
+    assert.ok(pinaQ && Math.abs(pinaQ.delta - 44.2) < 2.0, `Expected pinacolone C(4°) ~44.2, got ${pinaQ?.delta}`);
+
+    const camph = fromSmiles('CC1(C)C2CCC1(C)C(=O)C2');
+    const camphC = predictNmrOffline(camph.drawing, '13C', camph.molfile);
+    const camphQ = camphC.signals.filter((s) => s.label === 'C').map((s) => s.delta).sort((a, b) => b - a);
+    assert.ok(camphQ.length >= 2 && Math.abs(camphQ[0] - 57.7) < 3.0, `Expected camphor C1 ~57.7, got ${camphQ[0]}`);
+
+    // 4. Exocyclic cyclohexane -OH vs. endocyclic THP + 3D axial 1,3-diaxial shielding (trans vs. cis 4-tBu-cyclohexanol)
+    const transCy = fromSmiles('CC(C)(C)[C@H]1CC[C@H](O)CC1');
+    const cisCy = fromSmiles('CC(C)(C)[C@H]1CC[C@@H](O)CC1');
+    const transC = predictNmrOffline(transCy.drawing, '13C', transCy.molfile, { conformer3d: analyze3dConformerGeometry(transCy.molfile) });
+    const cisC = predictNmrOffline(cisCy.drawing, '13C', cisCy.molfile, { conformer3d: analyze3dConformerGeometry(cisCy.molfile) });
+    const transC1 = transC.signals[0];
+    const cisC1 = cisC.signals[0];
+    assert.ok(Math.abs(transC1.delta - 71.2) < 1.5, `Expected trans-4-tBu-cyclohexanol C1 ~71.2, got ${transC1.delta}`);
+    assert.ok(Math.abs(cisC1.delta - 65.9) < 1.5, `Expected cis-4-tBu-cyclohexanol C1 ~65.9, got ${cisC1.delta}`);
+    assert.ok(transC1.delta - cisC1.delta > 3.5, `Expected axial -OH C1 shielded vs equatorial (${transC1.delta} vs ${cisC1.delta})`);
+
+    // 5. Kekulé fused-ring aromaticity fixpoint (indole, quinoline, naphthalene drawn with alternating single/double bonds)
+    const ind = fromSmiles('c1ccc2[nH]ccc2c1');
+    const indH = predictNmrOffline(ind.drawing, '1H', ind.molfile);
+    assert.ok(indH.signals.every((s) => s.sourceRule === 'heterocycle'), 'Expected Kekulé indole to perceive both fused rings as aromatic');
+    const indMetrics = computeShiftMetrics(indH.signals.map((s) => s.delta), [7.65, 7.38, 7.21, 7.19, 7.12, 6.55]);
+    assert.ok(indMetrics && indMetrics.mae < 0.08, `Expected Kekulé indole 1H MAE < 0.08, got ${indMetrics?.mae}`);
+
+    const nap = fromSmiles('c1ccc2ccccc2c1');
+    const napH = predictNmrOffline(nap.drawing, '1H', nap.molfile);
+    const napMetrics = computeShiftMetrics(napH.signals.map((s) => s.delta), [7.85, 7.48]);
+    assert.ok(napMetrics && napMetrics.mae < 0.05, `Expected Kekulé naphthalene 1H MAE < 0.05, got ${napMetrics?.mae}`);
+
+    // 6. Conjugated δ-lactone priority over enol ester (2-pyrone vs. vinyl acetate) & Stothers/Pretsch α-branching on C=O
+    const pyrone = fromSmiles('O=c1cccco1');
+    const pyroneCO = predictNmrOffline(pyrone.drawing, '13C', pyrone.molfile).signals.find((s) => s.label === 'C=O (lactone)');
+    assert.ok(pyroneCO && Math.abs(pyroneCO.delta - 162.0) < 1.2, `Expected 2-pyrone C=O ~161.2, got ${pyroneCO?.delta}`);
+
+    const vac = fromSmiles('C=COC(C)=O');
+    const vacCO = predictNmrOffline(vac.drawing, '13C', vac.molfile).signals.find((s) => s.label === 'C=O (ester)');
+    assert.ok(vacCO && Math.abs(vacCO.delta - 168.1) < 1.0, `Expected vinyl acetate C=O ~168.0, got ${vacCO?.delta}`);
+
+    const dipk = fromSmiles('CC(C)C(=O)C(C)C');
+    const dipkCO = predictNmrOffline(dipk.drawing, '13C', dipk.molfile).signals[0];
+    assert.ok(Math.abs(dipkCO.delta - 218.0) < 1.8, `Expected diisopropyl ketone C=O ~216.7, got ${dipkCO.delta}`);
+
+    const mpiv = fromSmiles('COC(=O)C(C)(C)C');
+    const mpivCO = predictNmrOffline(mpiv.drawing, '13C', mpiv.molfile).signals[0];
+    assert.ok(Math.abs(mpivCO.delta - 179.0) < 1.2, `Expected methyl pivalate C=O ~178.5, got ${mpivCO.delta}`);
+
+    const piva = fromSmiles('CC(C)(C)C(=O)O');
+    const pivaCO = predictNmrOffline(piva.drawing, '13C', piva.molfile).signals[0];
+    assert.ok(Math.abs(pivaCO.delta - 185.6) < 1.2, `Expected pivalic acid C=O ~185.3, got ${pivaCO.delta}`);
+  });
+
+  it('handles HALA spin-orbit halomethanes, allenes, quinones, acetals/hemiacetals, strained 3-/4-rings, and Z-dicarbonyl alkenes', () => {
+    const OclMol = OCL.Molecule as unknown as {
+      fromSmiles: (smiles: string) => {
+        ensureHelperArrays: (mask: number) => void;
+        getAllAtoms: () => number;
+        getAllBonds: () => number;
+        getAtomLabel: (i: number) => string;
+        getAtomX: (i: number) => number;
+        getAtomY: (i: number) => number;
+        getAtomCharge: (i: number) => number;
+        getBondType: (i: number) => number;
+        getBondAtom: (n: number, i: number) => number;
+        toMolfile: () => string;
+      };
+      cHelperCoords: number;
+      cHelperParities: number;
+      cBondTypeDouble: number;
+      cBondTypeTriple: number;
+      cBondTypeUp: number;
+      cBondTypeDown: number;
+    };
+    const fromSmiles = (smiles: string): { drawing: NmrDrawing; molfile: string } => {
+      const m = OclMol.fromSmiles(smiles);
+      m.ensureHelperArrays(OclMol.cHelperCoords | OclMol.cHelperParities);
+      const atoms = Array.from({ length: m.getAllAtoms() }, (_, i) => ({
+        id: `a${i}`,
+        element: m.getAtomLabel(i),
+        x: m.getAtomX(i) * 40,
+        y: m.getAtomY(i) * 40,
+        charge: m.getAtomCharge(i),
+      }));
+      const bonds = Array.from({ length: m.getAllBonds() }, (_, i) => {
+        const t = m.getBondType(i);
+        const kind = t === OclMol.cBondTypeDouble ? 'double'
+          : t === OclMol.cBondTypeTriple ? 'triple'
+          : t === OclMol.cBondTypeUp ? 'wedge'
+          : t === OclMol.cBondTypeDown ? 'hash'
+          : 'single';
+        return { id: `b${i}`, a: `a${m.getBondAtom(0, i)}`, b: `a${m.getBondAtom(1, i)}`, kind };
+      });
+      return { drawing: { atoms, bonds }, molfile: m.toMolfile() };
+    };
+
+    // 1. Heavy-atom relativistic spin-orbit (HALA) shielding on polyhalomethanes
+    const chbr3 = fromSmiles('BrC(Br)Br');
+    assert.ok(Math.abs(predictNmrOffline(chbr3.drawing, '13C', chbr3.molfile).signals[0].delta - 12.1) < 2.0);
+    const cbr4 = fromSmiles('BrC(Br)(Br)Br');
+    assert.ok(Math.abs(predictNmrOffline(cbr4.drawing, '13C', cbr4.molfile).signals[0].delta - (-28.5)) < 3.0);
+    const ch2i2 = fromSmiles('ICI');
+    assert.ok(Math.abs(predictNmrOffline(ch2i2.drawing, '13C', ch2i2.molfile).signals[0].delta - (-54.0)) < 3.0);
+    const chi3 = fromSmiles('IC(I)I');
+    assert.ok(Math.abs(predictNmrOffline(chi3.drawing, '13C', chi3.molfile).signals[0].delta - (-139.9)) < 6.0);
+
+    // 2. Allenes (=C=)
+    const allene = fromSmiles('C=C=C');
+    const alleneC = predictNmrOffline(allene.drawing, '13C', allene.molfile).signals.map((s) => s.delta);
+    assert.ok(Math.abs(alleneC[0] - 212.6) < 0.5 && Math.abs(alleneC[1] - 74.8) < 0.5);
+    const dmAllene = fromSmiles('CC=C=CC');
+    const dmAlleneC = predictNmrOffline(dmAllene.drawing, '13C', dmAllene.molfile).signals.map((s) => s.delta);
+    assert.ok(Math.abs(dmAlleneC[0] - 206.0) < 1.0 && Math.abs(dmAlleneC[1] - 85.0) < 1.0);
+
+    // 3. 1,4-Benzoquinone & 1,4-Naphthoquinone
+    const bq = fromSmiles('O=C1C=CC(=O)C=C1');
+    const bqC = predictNmrOffline(bq.drawing, '13C', bq.molfile).signals.map((s) => s.delta);
+    const bqH = predictNmrOffline(bq.drawing, '1H', bq.molfile).signals[0].delta;
+    assert.ok(Math.abs(bqC[0] - 187.2) < 0.5 && Math.abs(bqC[1] - 136.5) < 0.5 && Math.abs(bqH - 6.78) < 0.05);
+    const nq = fromSmiles('O=C1C=CC(=O)c2ccccc12');
+    const nqCO = predictNmrOffline(nq.drawing, '13C', nq.molfile).signals[0].delta;
+    assert.ok(Math.abs(nqCO - 187.2) < 2.5, `Expected 1,4-naphthoquinone C=O ~187.2, got ${nqCO}`);
+
+    // 4. Acetals / hemiacetals / sugars (O-C-O)
+    const dmm = fromSmiles('COCOC');
+    assert.ok(Math.abs(predictNmrOffline(dmm.drawing, '13C', dmm.molfile).signals[0].delta - 97.4) < 1.5);
+    const diox = fromSmiles('C1COCO1');
+    assert.ok(Math.abs(predictNmrOffline(diox.drawing, '13C', diox.molfile).signals[0].delta - 95.4) < 1.5);
+    const glc = fromSmiles('OC[C@H]1OC(O)[C@H](O)[C@@H](O)[C@@H]1O');
+    assert.ok(Math.abs(predictNmrOffline(glc.drawing, '13C', glc.molfile, { solvent: 'D2O' }).signals[0].delta - 96.6) < 2.0);
+
+    // 5. Strained 3- and 4-rings & Z-dicarbonyl alkene
+    const cyPr = fromSmiles('C1CC1');
+    assert.ok(Math.abs(predictNmrOffline(cyPr.drawing, '1H', cyPr.molfile).signals[0].delta - 0.22) < 0.2);
+    const propOx = fromSmiles('CC1CO1');
+    const propOxMe = predictNmrOffline(propOx.drawing, '13C', propOx.molfile).signals.find((s) => s.label === 'CH₃');
+    assert.ok(propOxMe && Math.abs(propOxMe.delta - 17.8) < 1.5);
+    const bLac = fromSmiles('O=C1CCO1');
+    assert.ok(Math.abs(predictNmrOffline(bLac.drawing, '13C', bLac.molfile).signals[0].delta - 168.4) < 3.0);
+    const maleate = fromSmiles('CCOC(=O)/C=C\\C(=O)OCC');
+    const malAlk = predictNmrOffline(maleate.drawing, '13C', maleate.molfile).signals.find((s) => s.label === 'C=C');
+    assert.ok(malAlk && Math.abs(malAlk.delta - 129.8) < 1.5, `Expected diethyl maleate =CH ~130.4, got ${malAlk?.delta}`);
   });
 });
 

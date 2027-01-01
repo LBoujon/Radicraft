@@ -1,6 +1,6 @@
 import * as OCL from 'openchemlib';
-import type { Atom3D, Drawing } from '../types';
-import { ATOMIC_NUMBERS, STANDARD_ATOMIC_WEIGHT } from './elements';
+import type { Atom3D, Drawing } from '../types.ts';
+import { ATOMIC_NUMBERS, STANDARD_ATOMIC_WEIGHT } from './elements.ts';
 
 export function calcElementalAnalysis(counts: Record<string, number>): {
   text: string;

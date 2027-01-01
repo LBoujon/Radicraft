@@ -1,5 +1,5 @@
-import type { Atom3D } from '../types';
-import { coords3DToMolfile } from '../chemistry/zmatrix';
+import type { Atom3D } from '../types.ts';
+import { coords3DToMolfile } from '../chemistry/zmatrix.ts';
 
 function cleanCifNumber(token: string): number {
   return parseFloat(token.replace(/\([^)]*\)/g, ''));

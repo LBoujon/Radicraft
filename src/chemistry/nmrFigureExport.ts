@@ -1228,7 +1228,7 @@ export function buildNmrPublicationSvg(input: BuildPublicationSvgInput): string 
         ? `DEPT-135 (${frequency} MHz, ${solventLabel})`
         : deptMode === 'dept90'
           ? `DEPT-90 (${frequency} MHz, ${solventLabel})`
-          : `${nucleus === '1H' ? '¹H' : '¹³C'} NMR (${frequency} MHz, ${solventLabel})`);
+          : `${nucleus === '1H' ? '¹H' : nucleus === '19F' ? '¹⁹F' : nucleus === '31P' ? '³¹P{¹H}' : '¹³C'} NMR (${frequency} MHz, ${solventLabel})`);
     const sourceRight = config.showSourceTag && sourceLabel
       ? `<text x="${W - padR}" y="22" text-anchor="end" font-size="8.8" fill="${config.mutedColor}">${escapeXml(sourceLabel)}</text>`
       : '';

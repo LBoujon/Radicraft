@@ -1,6 +1,6 @@
 import * as OCL from 'openchemlib';
-import type { Drawing } from '../types';
-import { expandSuperatomsForEngine } from './templates';
+import type { Drawing } from '../types.ts';
+import { expandSuperatomsForEngine } from './templates.ts';
 
 export type IsomerRelation = {
   kind: 'identical' | 'enantiomers' | 'diastereomers' | 'constitutional' | 'different';

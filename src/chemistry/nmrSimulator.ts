@@ -1,4 +1,5 @@
 import type { NmrNucleus, NmrSignal } from './nmrPredictor.ts';
+import { solveQuantumSpinSystem } from './nmrQuantumSpin.ts';
 
 export interface SubPeak {
   ppm: number;
@@ -42,6 +43,8 @@ export interface SimulatedSpectrum {
   totalAtoms: number;
   c13DeptMode?: C13DeptMode;
   deptSigns?: Record<string, -1 | 0 | 1>;
+  /** Signal IDs simulated via exact 2nd-order quantum spin diagonalization (n = 2–4). */
+  quantumSubsystemSignalIds?: string[];
 }
 
 export interface SimulateSpectrumOptions {
@@ -61,6 +64,8 @@ export interface SimulateSpectrumOptions {
   c13HCounts?: Record<string, number>;
   /** Apply subtle AB-like roofing tilt to coupled 1H multiplets (default true). */
   enableRoofing?: boolean;
+  /** Enable exact 2nd-order quantum spin diagonalization for isolated strongly coupled 2–4 spin 1H systems (defaults to enableRoofing). */
+  enableSecondOrder?: boolean;
 }
 
 /** Pascal triangle coefficients for a splitting of multiplicity n (d=2, t=3, q=4, ...). */
@@ -105,7 +110,7 @@ function couplingLineCount(multiplicity: string | undefined): number {
  */
 export function getEffectiveLineWidthHz(signal: NmrSignal, baseLineWidthHz: number): number {
   const base = Math.max(0.1, baseLineWidthHz);
-  if (signal.nucleus === '13C') return base;
+  if (signal.nucleus === '13C' || signal.nucleus === '19F' || signal.nucleus === '31P') return base;
   const mult = (signal.multiplicity ?? '').toLowerCase().trim();
   if (signal.exchangeable || mult === 'br s' || mult === 'br' || mult === 'bs') {
     return Math.max(base * 4.5, 6.0);
@@ -131,30 +136,35 @@ export function expandSignalToSubPeaks(signal: NmrSignal, frequencyMHz: number, 
     ? (getEffectiveLineWidthHz(signal, baseLineWidthHz) / freq) / 2
     : undefined;
 
-  if (signal.nucleus === '13C') {
-    return [{ ppm: signal.delta, weight: baseWeight, signalId: signal.id, gammaPpm }];
-  }
-
   const mult = (signal.multiplicity ?? '').toLowerCase().trim();
   const validJs = Array.isArray(signal.js)
     ? signal.js.filter((j) => Number.isFinite(j.coupling) && j.coupling > 0)
     : [];
   const hasJs = validJs.length > 0;
-  const isUnresolvedM = mult === 'm' || mult === 'br m' || mult === 'brm';
 
-  // Unresolved multiplet ('m') with no detailed coupling multiplicities: render as a multi-line envelope instead of a tall singlet/doublet spike
-  if (isUnresolvedM && (!hasJs || validJs.every((j) => !j.multiplicity || j.multiplicity.toLowerCase() === 'm'))) {
-    const spreadScale = hasJs ? Math.max(0.85, Math.min(2.2, validJs[0].coupling / 6.5)) : 1.0;
-    return UNRESOLVED_MULTIPLET_OFFSETS_HZ.map((hz, i) => ({
-      ppm: signal.delta + (hz * spreadScale) / freq,
-      weight: baseWeight * UNRESOLVED_MULTIPLET_WEIGHTS[i],
-      signalId: signal.id,
-      gammaPpm,
-    }));
-  }
+  // 13C{1H}, 19F, 31P{1H} signals without explicit couplings stay singlets;
+  // those carrying J-couplings expand through the J-splitting tree below.
+  if (signal.nucleus === '13C' || signal.nucleus === '19F' || signal.nucleus === '31P') {
+    if (!hasJs) {
+      return [{ ppm: signal.delta, weight: baseWeight, signalId: signal.id, gammaPpm }];
+    }
+  } else {
+    const isUnresolvedM = mult === 'm' || mult === 'br m' || mult === 'brm';
 
-  if (!hasJs) {
-    return [{ ppm: signal.delta, weight: baseWeight, signalId: signal.id, gammaPpm }];
+    // Unresolved multiplet ('m') with no detailed coupling multiplicities: render as a multi-line envelope instead of a tall singlet/doublet spike
+    if (isUnresolvedM && (!hasJs || validJs.every((j) => !j.multiplicity || j.multiplicity.toLowerCase() === 'm'))) {
+      const spreadScale = hasJs ? Math.max(0.85, Math.min(2.2, validJs[0].coupling / 6.5)) : 1.0;
+      return UNRESOLVED_MULTIPLET_OFFSETS_HZ.map((hz, i) => ({
+        ppm: signal.delta + (hz * spreadScale) / freq,
+        weight: baseWeight * UNRESOLVED_MULTIPLET_WEIGHTS[i],
+        signalId: signal.id,
+        gammaPpm,
+      }));
+    }
+
+    if (!hasJs) {
+      return [{ ppm: signal.delta, weight: baseWeight, signalId: signal.id, gammaPpm }];
+    }
   }
 
   let peaks: Array<{ ppm: number; weight: number }> = [{ ppm: signal.delta, weight: baseWeight }];
@@ -195,7 +205,9 @@ function applyRoofingToSignal(
   frequencyMHz: number,
 ): SubPeak[] {
   if (signal.nucleus !== '1H' || subPeaks.length < 2 || !signal.js?.length) return subPeaks;
-  const validJs = signal.js.filter((j) => Number.isFinite(j.coupling) && j.coupling > 0);
+  const validJs = signal.js.filter(
+    (j) => Number.isFinite(j.coupling) && j.coupling > 0 && (!j.partnerNucleus || j.partnerNucleus === '1H'),
+  );
   if (!validJs.length) return subPeaks;
 
   // Prefer geminal AB coupling (pathLength === 2) when present, otherwise use the largest coupling
@@ -217,6 +229,7 @@ function applyRoofingToSignal(
     let bestDiff = Infinity;
     for (const oj of other.js) {
       if (!Number.isFinite(oj.coupling) || oj.coupling <= 0) continue;
+      if (oj.partnerNucleus && oj.partnerNucleus !== '1H') continue;
       // Never pair a geminal 2J coupling with a vicinal 3J coupling
       if (targetPath === 2 && oj.pathLength !== 2) continue;
       if (targetPath !== undefined && oj.pathLength !== undefined && targetPath !== oj.pathLength) continue;
@@ -259,14 +272,288 @@ function applyRoofingToSignal(
   return tilted.map((p) => ({ ...p, weight: p.weight * scale }));
 }
 
+interface MatchedCouplingEdge {
+  u: number; // index into signals
+  v: number; // index into signals
+  jHz: number;
+  pairedOneToOne: boolean; // true for symmetric 2H(d)-2H(d) pairs (AA'BB' / two AB copies)
+  crossPaired?: boolean; // true for the second cross-coupling J_AB' = J_A'B in AA'BB'
+}
+
+/**
+ * Detects isolated strongly coupled 1H spin subsystems with 2 <= n <= 4 protons
+ * (AB, ABX, ABC, A2B, A2B2 / AA'BB' where at least one coupled pair satisfies |J / Δν| > 0.08)
+ * and computes exact 2nd-order transitions via the pure-TS quantum Hamiltonian diagonalizer.
+ */
+function detectAndSolveQuantumSubsystems(
+  signals: NmrSignal[],
+  frequencyMHz: number,
+  baseLineWidthHz: number,
+): { subPeaksBySignal: Map<string, SubPeak[]>; quantumSignalIds: Set<string> } {
+  const subPeaksBySignal = new Map<string, SubPeak[]>();
+  const quantumSignalIds = new Set<string>();
+  const nSig = signals.length;
+  if (nSig < 2) return { subPeaksBySignal, quantumSignalIds };
+
+  // Filter eligible 1H signals with clean homonuclear coupling lists
+  const eligible = new Array<boolean>(nSig).fill(false);
+  const spinCounts = new Array<number>(nSig).fill(0);
+  const validJsBySig: Array<Array<{ coupling: number; partnerCount: number; pathLength?: number }>> = [];
+
+  for (let i = 0; i < nSig; i += 1) {
+    const s = signals[i];
+    const mult = (s.multiplicity ?? '').toLowerCase().trim();
+    const count = Math.round(s.nbAtoms);
+    const js = (s.js ?? []).filter((j) => Number.isFinite(j.coupling) && j.coupling > 0);
+    const hasHetero = js.some((j) => j.partnerNucleus && j.partnerNucleus !== '1H');
+    const isUnresolved = mult === 'm' || mult === 'br m' || mult === 'brm';
+
+    if (
+      s.nucleus !== '1H' ||
+      s.exchangeable ||
+      isUnresolved ||
+      hasHetero ||
+      js.length === 0 ||
+      count < 1 ||
+      count > 3 ||
+      Math.abs(s.nbAtoms - count) > 0.05
+    ) {
+      validJsBySig.push([]);
+      continue;
+    }
+
+    const parsed: Array<{ coupling: number; partnerCount: number; pathLength?: number }> = [];
+    let ok = true;
+    for (let ji = 0; ji < js.length; ji += 1) {
+      const j = js[ji];
+      const inferredMult = j.multiplicity || (js.length === 1 ? mult : undefined);
+      const lines = couplingLineCount(inferredMult);
+      if (lines < 2) {
+        ok = false;
+        break;
+      }
+      parsed.push({
+        coupling: j.coupling,
+        partnerCount: lines - 1,
+        pathLength: j.pathLength,
+      });
+    }
+    if (ok && parsed.length > 0) {
+      eligible[i] = true;
+      spinCounts[i] = count;
+      validJsBySig.push(parsed);
+    } else {
+      validJsBySig.push([]);
+    }
+  }
+
+  // Greedily match reciprocal couplings between pairs of eligible signals (best J match first)
+  interface CandidateMatch {
+    u: number;
+    ju: number;
+    v: number;
+    jv: number;
+    diff: number;
+    distHz: number;
+    jHz: number;
+    pairedOneToOne: boolean;
+  }
+  const candidates: CandidateMatch[] = [];
+
+  for (let u = 0; u < nSig; u += 1) {
+    if (!eligible[u]) continue;
+    const cu = spinCounts[u];
+    const jsu = validJsBySig[u];
+    for (let v = u + 1; v < nSig; v += 1) {
+      if (!eligible[v]) continue;
+      const cv = spinCounts[v];
+      const jsv = validJsBySig[v];
+      const distHz = Math.abs(signals[u].delta - signals[v].delta) * frequencyMHz;
+
+      for (let ju = 0; ju < jsu.length; ju += 1) {
+        const a = jsu[ju];
+        const tol = a.pathLength === 2 ? 0.3 : 0.6;
+        for (let jv = 0; jv < jsv.length; jv += 1) {
+          const b = jsv[jv];
+          if (a.pathLength !== undefined && b.pathLength !== undefined && a.pathLength !== b.pathLength) continue;
+          if (a.pathLength === 2 && b.pathLength !== undefined && b.pathLength !== 2) continue;
+          if (b.pathLength === 2 && a.pathLength !== undefined && a.pathLength !== 2) continue;
+
+          const diff = Math.abs(a.coupling - b.coupling);
+          if (diff > tol) continue;
+
+          const fullBipartite = a.partnerCount === cv && b.partnerCount === cu;
+          const paired2x2 = cu === 2 && cv === 2 && a.partnerCount === 1 && b.partnerCount === 1;
+          if (!fullBipartite && !paired2x2) continue;
+
+          candidates.push({
+            u,
+            ju,
+            v,
+            jv,
+            diff,
+            distHz,
+            jHz: 0.5 * (a.coupling + b.coupling),
+            pairedOneToOne: paired2x2 && !fullBipartite,
+          });
+        }
+      }
+    }
+  }
+
+  // Prefer exact J matches, then closer chemical shifts, then larger J first (so J_AB is direct and J_AB' is cross in AA'BB')
+  candidates.sort((a, b) => (a.diff * 500 + a.distHz) - (b.diff * 500 + b.distHz) || b.jHz - a.jHz);
+
+  const usedJ: boolean[][] = validJsBySig.map((arr) => new Array<boolean>(arr.length).fill(false));
+  const pairedCountByKey = new Map<string, number>();
+  const edges: MatchedCouplingEdge[] = [];
+
+  for (const c of candidates) {
+    if (usedJ[c.u][c.ju] || usedJ[c.v][c.jv]) continue;
+    const key = `${c.u}:${c.v}`;
+    const prevCount = pairedCountByKey.get(key) ?? 0;
+    const maxAllowed = c.pairedOneToOne ? 2 : 1;
+    if (prevCount >= maxAllowed) continue;
+    usedJ[c.u][c.ju] = true;
+    usedJ[c.v][c.jv] = true;
+    pairedCountByKey.set(key, prevCount + 1);
+    edges.push({
+      u: c.u,
+      v: c.v,
+      jHz: c.jHz,
+      pairedOneToOne: c.pairedOneToOne,
+      crossPaired: c.pairedOneToOne && prevCount === 1,
+    });
+  }
+
+  if (edges.length === 0) return { subPeaksBySignal, quantumSignalIds };
+
+  // Build adjacency list and find connected components
+  const adj: MatchedCouplingEdge[][] = Array.from({ length: nSig }, () => []);
+  for (const e of edges) {
+    adj[e.u].push(e);
+    adj[e.v].push(e);
+  }
+
+  const visited = new Array<boolean>(nSig).fill(false);
+  for (let start = 0; start < nSig; start += 1) {
+    if (visited[start] || adj[start].length === 0) continue;
+
+    const compNodes: number[] = [];
+    const queue = [start];
+    visited[start] = true;
+    while (queue.length > 0) {
+      const curr = queue.shift()!;
+      compNodes.push(curr);
+      for (const e of adj[curr]) {
+        const next = e.u === curr ? e.v : e.u;
+        if (!visited[next]) {
+          visited[next] = true;
+          queue.push(next);
+        }
+      }
+    }
+
+    // Check total spin count 2 <= n <= 4
+    const totalSpins = compNodes.reduce((sum, idx) => sum + spinCounts[idx], 0);
+    if (totalSpins < 2 || totalSpins > 4) continue;
+
+    // Require strict isolation: every J entry of every signal in the component must be matched inside it
+    const isIsolated = compNodes.every((idx) => usedJ[idx].every(Boolean));
+    if (!isIsolated) continue;
+
+    // Collect component edges and verify strong-coupling criterion: |J / Δν| > 0.08
+    const nodeSet = new Set(compNodes);
+    const compEdges = edges.filter((e) => nodeSet.has(e.u) && nodeSet.has(e.v));
+    const hasStrongCoupling = compEdges.some((e) => {
+      const dNu = Math.abs(signals[e.u].delta - signals[e.v].delta) * frequencyMHz;
+      return dNu <= 1e-6 ? e.jHz > 0 : Math.abs(e.jHz / dNu) > 0.08;
+    });
+    if (!hasStrongCoupling) continue;
+
+    // Build n-spin Hamiltonian inputs
+    const frequenciesHz: number[] = [];
+    const spinSignalIds: string[] = [];
+    const nodeToSpinIndices = new Map<number, number[]>();
+    const gammaBySigId = new Map<string, number>();
+
+    for (const idx of compNodes) {
+      const sig = signals[idx];
+      gammaBySigId.set(sig.id, (getEffectiveLineWidthHz(sig, baseLineWidthHz) / frequencyMHz) / 2);
+      const idxs: number[] = [];
+      for (let k = 0; k < spinCounts[idx]; k += 1) {
+        idxs.push(frequenciesHz.length);
+        frequenciesHz.push(sig.delta * frequencyMHz);
+        spinSignalIds.push(sig.id);
+      }
+      nodeToSpinIndices.set(idx, idxs);
+    }
+
+    const couplingsHz: number[][] = Array.from({ length: totalSpins }, () =>
+      new Array<number>(totalSpins).fill(0),
+    );
+    for (const e of compEdges) {
+      const spinsU = nodeToSpinIndices.get(e.u)!;
+      const spinsV = nodeToSpinIndices.get(e.v)!;
+      if (e.pairedOneToOne && spinsU.length === 2 && spinsV.length === 2) {
+        if (e.crossPaired) {
+          couplingsHz[spinsU[0]][spinsV[1]] = e.jHz;
+          couplingsHz[spinsV[1]][spinsU[0]] = e.jHz;
+          couplingsHz[spinsU[1]][spinsV[0]] = e.jHz;
+          couplingsHz[spinsV[0]][spinsU[1]] = e.jHz;
+        } else {
+          couplingsHz[spinsU[0]][spinsV[0]] = e.jHz;
+          couplingsHz[spinsV[0]][spinsU[0]] = e.jHz;
+          couplingsHz[spinsU[1]][spinsV[1]] = e.jHz;
+          couplingsHz[spinsV[1]][spinsU[1]] = e.jHz;
+        }
+      } else {
+        for (const su of spinsU) {
+          for (const sv of spinsV) {
+            couplingsHz[su][sv] = e.jHz;
+            couplingsHz[sv][su] = e.jHz;
+          }
+        }
+      }
+    }
+
+    const solved = solveQuantumSpinSystem({
+      frequenciesHz,
+      couplingsHz,
+      signalIds: spinSignalIds,
+    });
+
+    for (const idx of compNodes) {
+      const sid = signals[idx].id;
+      quantumSignalIds.add(sid);
+      subPeaksBySignal.set(sid, []);
+    }
+
+    for (const t of solved.transitions) {
+      const sid = t.signalId ?? signals[compNodes[0]].id;
+      const arr = subPeaksBySignal.get(sid);
+      if (arr) {
+        arr.push({
+          ppm: t.frequencyHz / frequencyMHz,
+          weight: t.intensity,
+          signalId: sid,
+          gammaPpm: gammaBySigId.get(sid),
+        });
+      }
+    }
+  }
+
+  return { subPeaksBySignal, quantumSignalIds };
+}
+
 export function getDefaultRange(nucleus: NmrNucleus, signals: NmrSignal[]): { minPpm: number; maxPpm: number } {
-  const baseMin = nucleus === '1H' ? -0.5 : 0;
-  const baseMax = nucleus === '1H' ? 12.0 : 220.0;
+  const baseMin = nucleus === '1H' ? -0.5 : nucleus === '19F' ? -220.0 : nucleus === '31P' ? -50.0 : 0;
+  const baseMax = nucleus === '1H' ? 12.0 : nucleus === '19F' ? 20.0 : nucleus === '31P' ? 160.0 : 220.0;
   if (!signals.length) return { minPpm: baseMin, maxPpm: baseMax };
 
   const lo = Math.min(...signals.map((s) => s.delta));
   const hi = Math.max(...signals.map((s) => s.delta));
-  const pad = nucleus === '1H' ? 0.8 : 10.0;
+  const pad = nucleus === '1H' ? 0.8 : 15.0;
   return {
     minPpm: Math.min(baseMin, Math.floor(lo - pad)),
     maxPpm: Math.max(baseMax, Math.ceil(hi + pad)),
@@ -333,13 +620,21 @@ export function simulateNmrSpectrum(options: SimulateSpectrumOptions): Simulated
   const applyC13Noe = options.applyC13Noe ?? true;
   const c13DeptMode: C13DeptMode = nucleus === '13C' ? (options.c13DeptMode ?? 'off') : 'off';
   const enableRoofing = options.enableRoofing ?? true;
+  const enableSecondOrder = options.enableSecondOrder ?? enableRoofing;
   const range = getDefaultRange(nucleus, signals);
   const minPpm = options.minPpm ?? range.minPpm;
   const maxPpm = options.maxPpm ?? range.maxPpm;
 
   const baseGammaPpm = (lineWidthHz / freq) / 2;
 
+  const quantum = nucleus === '1H' && enableSecondOrder
+    ? detectAndSolveQuantumSubsystems(signals, freq, lineWidthHz)
+    : { subPeaksBySignal: new Map<string, SubPeak[]>(), quantumSignalIds: new Set<string>() };
+
   const subPeaks = signals.flatMap((s) => {
+    if (quantum.quantumSignalIds.has(s.id)) {
+      return quantum.subPeaksBySignal.get(s.id) ?? [];
+    }
     let expanded = expandSignalToSubPeaks(s, freq, lineWidthHz);
     if (nucleus === '1H' && enableRoofing) {
       expanded = applyRoofingToSignal(expanded, s, signals, freq);
@@ -478,6 +773,9 @@ export function simulateNmrSpectrum(options: SimulateSpectrumOptions): Simulated
     totalAtoms,
     c13DeptMode,
     deptSigns,
+    quantumSubsystemSignalIds: quantum.quantumSignalIds.size > 0
+      ? Array.from(quantum.quantumSignalIds)
+      : undefined,
   };
 }
 
@@ -503,24 +801,44 @@ export function formatAcsNmrText(
     : `${Math.round(frequencyMHz)} MHz`;
   const header = nucleus === '1H'
     ? `¹H NMR (${paren}) δ `
-    : activeDept === 'dept135'
-      ? `DEPT-135 (${paren}) δ `
-      : activeDept === 'dept90'
-        ? `DEPT-90 (${paren}) δ `
-        : `¹³C NMR (${paren}) δ `;
+    : nucleus === '19F'
+      ? `¹⁹F NMR (${paren}) δ `
+      : nucleus === '31P'
+        ? `³¹P{¹H} NMR (${paren}) δ `
+        : activeDept === 'dept135'
+          ? `DEPT-135 (${paren}) δ `
+          : activeDept === 'dept90'
+            ? `DEPT-90 (${paren}) δ `
+            : `¹³C NMR (${paren}) δ `;
 
   if (sorted.length === 0) {
     return `${header}—.`;
   }
 
-  if (nucleus === '13C') {
+  if (nucleus === '13C' || nucleus === '19F' || nucleus === '31P') {
+    const unit = nucleus === '19F' ? 'F' : nucleus === '31P' ? 'P' : '';
     const list = sorted.map((s) => {
       const ppm = s.delta.toFixed(1);
+      const jValues = (s.js ?? [])
+        .map((j) => j.coupling)
+        .filter((v) => Number.isFinite(v) && v > 0)
+        .sort((a, b) => b - a);
+      const parts: string[] = [];
       if (activeDept === 'dept135') {
         const sign = deptSigns?.[s.id] ?? 1;
-        return `${ppm} (${sign < 0 ? '−' : '+'})`;
+        parts.push(sign < 0 ? '−' : '+');
       }
-      return ppm;
+      if (jValues.length > 0) {
+        parts.push(s.multiplicity && s.multiplicity !== 's' ? s.multiplicity : 'd');
+        parts.push(`J = ${jValues.map((v) => v.toFixed(1)).join(', ')} Hz`);
+      } else if (unit) {
+        parts.push(s.multiplicity || 's');
+      }
+      if (unit) {
+        const count = Math.round(s.nbAtoms);
+        parts.push(`${count > 0 ? count : 1}${unit}`);
+      }
+      return parts.length > 0 ? `${ppm} (${parts.join(', ')})` : ppm;
     }).join(', ');
     return `${header}${list}.`;
   }
@@ -566,15 +884,31 @@ export function formatNmrCsv(
   elements?: string[],
 ): string {
   const sorted = [...signals].sort((a, b) => b.delta - a.delta);
-  if (nucleus === '13C') {
-    const rows = ['delta_ppm,multiplicity,atoms,label'];
+  if (nucleus === '13C' || nucleus === '19F' || nucleus === '31P') {
+    const hasJs = sorted.some((s) => (s.js ?? []).some((j) => Number.isFinite(j.coupling) && j.coupling > 0));
+    const rows = [hasJs ? 'delta_ppm,multiplicity,J_Hz,atoms,label' : 'delta_ppm,multiplicity,atoms,label'];
     for (const s of sorted) {
-      rows.push([
-        s.delta.toFixed(1),
-        's',
-        csvEscape(formatSignalAtomsList(s, elements)),
-        csvEscape(s.label ?? ''),
-      ].join(','));
+      const mult = s.multiplicity || 's';
+      if (hasJs) {
+        const jStr = (s.js ?? [])
+          .filter((j) => Number.isFinite(j.coupling) && j.coupling > 0)
+          .map((j) => j.coupling.toFixed(1))
+          .join('; ');
+        rows.push([
+          s.delta.toFixed(1),
+          csvEscape(mult),
+          csvEscape(jStr),
+          csvEscape(formatSignalAtomsList(s, elements)),
+          csvEscape(s.label ?? ''),
+        ].join(','));
+      } else {
+        rows.push([
+          s.delta.toFixed(1),
+          csvEscape(mult),
+          csvEscape(formatSignalAtomsList(s, elements)),
+          csvEscape(s.label ?? ''),
+        ].join(','));
+      }
     }
     return rows.join('\n');
   }
@@ -616,15 +950,26 @@ export function formatNmrLatexTable(
   elements?: string[],
 ): string {
   const sorted = [...signals].sort((a, b) => b.delta - a.delta);
-  const nucLabel = nucleus === '1H' ? '$^{1}$H' : '$^{13}$C';
+  const nucLabel = nucleus === '1H'
+    ? '$^{1}$H'
+    : nucleus === '19F'
+      ? '$^{19}$F'
+      : nucleus === '31P'
+        ? '$^{31}$P\\{$^{1}$H\\}'
+        : '$^{13}$C';
+  const totalUnit = nucleus === '1H' ? 'H' : nucleus === '19F' ? 'F' : nucleus === '31P' ? 'P' : 'C';
   const total = sorted.reduce((sum, s) => sum + Math.round(s.nbAtoms), 0);
   const captionTitle = title ? ` for ${latexEscape(title)}` : '';
 
-  if (nucleus === '13C') {
+  if (nucleus === '13C' || nucleus === '19F' || nucleus === '31P') {
     const body = sorted.map((s) => {
       const atoms = latexEscape(formatSignalAtomsList(s, elements) || '---');
       const label = s.label ? ` (${latexEscape(s.label)})` : '';
-      return `    ${s.delta.toFixed(1)} & s & ${atoms}${label} \\\\`;
+      const validJs = (s.js ?? []).filter((j) => Number.isFinite(j.coupling) && j.coupling > 0);
+      const multCell = validJs.length > 0
+        ? `${latexEscape(s.multiplicity || 'd')} ($J = ${validJs.map((j) => j.coupling.toFixed(1)).join(', ')}$ Hz)`
+        : latexEscape(s.multiplicity || 's');
+      return `    ${s.delta.toFixed(1)} & ${multCell} & ${atoms}${label} \\\\`;
     });
     return [
       '\\begin{table}[htbp]',
@@ -636,7 +981,7 @@ export function formatNmrLatexTable(
       '    \\midrule',
       ...body,
       '    \\midrule',
-      `    \\textbf{Total} & & ${total}C \\\\`,
+      `    \\textbf{Total} & & ${total}${totalUnit} \\\\`,
       '    \\bottomrule',
       '  \\end{tabular}',
       '\\end{table}',
@@ -670,4 +1015,3 @@ export function formatNmrLatexTable(
     '\\end{table}',
   ].join('\n');
 }
-

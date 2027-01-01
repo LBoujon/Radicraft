@@ -1554,8 +1554,18 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: 7px 9px;
   width: 100%;
+}
+
+.nmr-toolbar-row.nmr-row-spread {
+  justify-content: space-between;
+}
+
+@media (max-width: 960px) {
+  .nmr-toolbar-row.nmr-row-spread {
+    justify-content: flex-start;
+  }
 }
 
 .nmr-seg {
@@ -1568,7 +1578,7 @@
 
 .nmr-seg button {
   height: 28px;
-  padding: 0 11px;
+  padding: 0 9px;
   border: 0;
   background: transparent;
   color: var(--muted);
@@ -1594,14 +1604,15 @@
 .nmr-ctrl {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   font-size: 11px;
   color: var(--muted);
+  white-space: nowrap;
 }
 
 .nmr-ctrl select {
   height: 28px;
-  padding: 0 8px;
+  padding: 0 6px;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--paper);
@@ -1611,7 +1622,7 @@
 }
 
 .nmr-ctrl.nmr-lw input[type=range] {
-  width: 78px;
+  width: 64px;
   accent-color: var(--indigo);
 }
 
@@ -1623,11 +1634,12 @@
 .nmr-check {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   font-size: 11.5px;
   color: var(--ink);
   font-weight: 500;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .nmr-check input {
@@ -2169,6 +2181,166 @@
   color: var(--ink);
   font-size: 9.5px;
   font-weight: 600;
+}
+
+.nmr-table td.conf {
+  white-space: nowrap;
+}
+
+.nmr-conf-badge,
+.nmr-conf-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.45;
+  border: 1px solid transparent;
+  letter-spacing: 0.15px;
+}
+
+.nmr-conf-badge {
+  cursor: pointer;
+  background: var(--soft);
+  transition: transform .1s, border-color .15s, box-shadow .15s;
+}
+
+.nmr-conf-badge:hover,
+.nmr-conf-badge.pinned {
+  box-shadow: 0 0 0 2px var(--accent-soft, var(--indigo-soft));
+}
+
+.nmr-conf-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.nmr-conf-badge.high,
+.nmr-conf-pill.high {
+  color: #15803d;
+  background: rgba(22, 163, 74, 0.11);
+  border-color: rgba(22, 163, 74, 0.28);
+}
+
+.nmr-conf-badge.medium,
+.nmr-conf-pill.medium {
+  color: #b45309;
+  background: rgba(217, 119, 6, 0.12);
+  border-color: rgba(217, 119, 6, 0.30);
+}
+
+.nmr-conf-badge.low,
+.nmr-conf-pill.low {
+  color: #b91c1c;
+  background: rgba(220, 38, 38, 0.11);
+  border-color: rgba(220, 38, 38, 0.28);
+}
+
+.app.dark .nmr-conf-badge.high,
+.app.dark .nmr-conf-pill.high {
+  color: #4ade80;
+  background: rgba(74, 222, 128, 0.14);
+  border-color: rgba(74, 222, 128, 0.32);
+}
+
+.app.dark .nmr-conf-badge.medium,
+.app.dark .nmr-conf-pill.medium {
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.14);
+  border-color: rgba(251, 191, 36, 0.32);
+}
+
+.app.dark .nmr-conf-badge.low,
+.app.dark .nmr-conf-pill.low {
+  color: #f87171;
+  background: rgba(248, 113, 113, 0.14);
+  border-color: rgba(248, 113, 113, 0.32);
+}
+
+.nmr-breakdown-popover {
+  position: fixed;
+  z-index: 1200;
+  width: 280px;
+  max-width: calc(100vw - 24px);
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.18);
+  color: var(--ink);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.nmr-breakdown-popover.above {
+  transform: translateY(-100%);
+}
+
+.app.dark .nmr-breakdown-popover {
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55);
+}
+
+.nmr-breakdown-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.nmr-breakdown-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.nmr-breakdown-close {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 3px;
+  border-radius: 4px;
+}
+
+.nmr-breakdown-close:hover {
+  color: var(--ink);
+  background: var(--soft);
+}
+
+.nmr-breakdown-source {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.35px;
+  color: var(--accent, var(--indigo));
+  margin-bottom: 6px;
+}
+
+.nmr-breakdown-list {
+  margin: 0;
+  padding-left: 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  color: var(--ink);
+}
+
+.nmr-breakdown-list li {
+  font-size: 11px;
+}
+
+.nmr-breakdown-empty {
+  font-size: 11px;
+  color: var(--muted);
 }
 
 .nmr-table-empty {
@@ -3386,5 +3558,460 @@
   }
 }
 
+/* ═══ NMR GIAO DFT Import, Gottlieb Solvent/Impurities & Inline Table Editing ═══ */
+.nmr-toolbar-left-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
 
+.nmr-adv-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
 
+.nmr-adv-toggle .nmr-adv-chevron {
+  transition: transform 0.18s ease;
+  opacity: 0.78;
+}
+
+.nmr-adv-wrap.open .nmr-adv-toggle .nmr-adv-chevron {
+  transform: rotate(90deg);
+}
+
+.nmr-adv-slider {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-left: 6px;
+  border-left: 1px solid var(--line);
+  animation: nmrAdvSlideIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes nmrAdvSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.nmr-pop-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.nmr-compact-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+
+.nmr-compact-btn:hover {
+  background: var(--soft);
+  border-color: var(--indigo);
+}
+
+.nmr-compact-btn.active {
+  background: var(--indigo-soft);
+  border-color: var(--indigo);
+  color: var(--indigo);
+  font-weight: 600;
+}
+
+.nmr-impurity-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  width: 268px;
+  padding: 10px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+  display: grid;
+  gap: 8px;
+}
+
+.nmr-imp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.nmr-link-btn {
+  border: 0;
+  background: transparent;
+  color: var(--indigo);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+}
+
+.nmr-link-btn:hover {
+  text-decoration: underline;
+}
+
+.nmr-imp-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink);
+  cursor: pointer;
+  user-select: none;
+}
+
+.nmr-imp-item.strong {
+  font-weight: 600;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.nmr-imp-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px 8px;
+}
+
+.nmr-giao-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 7px 11px;
+  margin-bottom: 8px;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  border-radius: 8px;
+  background: rgba(16, 185, 129, 0.08);
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.nmr-giao-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.nmr-giao-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.nmr-giao-controls input[type="number"] {
+  width: 68px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.nmr-impurity-curve {
+  fill: none;
+  stroke: #d97706;
+  stroke-width: 1.15;
+  opacity: 0.78;
+}
+
+.nmr-impurity-label {
+  fill: #b45309;
+  font-size: 8.5px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+[data-theme="dark"] .nmr-impurity-label {
+  fill: #fbbf24;
+}
+
+.nmr-giao-curve {
+  fill: none;
+  stroke: #10b981;
+  stroke-width: 1.3;
+  stroke-dasharray: 4 2.5;
+  opacity: 0.88;
+}
+
+.nmr-editable-cell {
+  cursor: pointer;
+  border-radius: 4px;
+  transition: background 0.12s;
+}
+
+.nmr-editable-cell:hover {
+  background: var(--indigo-soft);
+}
+
+.nmr-inline-input {
+  width: 62px;
+  height: 22px;
+  padding: 0 5px;
+  border: 1px solid var(--indigo);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+
+.nmr-inline-input.j {
+  width: 96px;
+}
+
+.nmr-row-edited td:first-child {
+  box-shadow: inset 3px 0 0 var(--indigo);
+}
+
+/* 2D NMR SVG/PNG quick export buttons */
+.nmr2d-export-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+}
+
+.nmr-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s;
+}
+
+.nmr-mini-btn:hover {
+  background: var(--soft);
+  border-color: var(--indigo);
+  color: var(--indigo);
+}
+
+.nmr2d-3d-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--indigo-soft);
+  color: var(--indigo);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.nmr-ph-select select {
+  min-width: 96px;
+}
+
+.nmr-svg.ruler-cursor {
+  cursor: crosshair;
+}
+
+.nmr-ruler-guide {
+  stroke: #0284c7;
+  stroke-width: 1;
+  stroke-dasharray: 3 2.5;
+  opacity: 0.78;
+}
+
+.nmr-ruler-bar {
+  stroke: #0284c7;
+  stroke-width: 1.6;
+}
+
+.nmr-ruler-pill {
+  fill: #0284c7;
+}
+
+.nmr-ruler-label {
+  fill: #ffffff;
+  font-size: 9.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.nmr-giao-metrics {
+  font-weight: 600;
+  color: #059669;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-theme="dark"] .nmr-giao-metrics {
+  color: #34d399;
+}
+
+.nmr-mixture-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 7px 11px;
+  margin-bottom: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--soft);
+  font-size: 12px;
+}
+
+.nmr-mix-title {
+  font-weight: 600;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.nmr-mix-list {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  flex: 1;
+}
+
+.nmr-mix-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--ink);
+}
+
+.nmr-mix-row input[type="range"] {
+  width: 78px;
+  accent-color: var(--indigo);
+}
+
+.nmr-mix-formula {
+  font-weight: 600;
+}
+
+.nmr-mix-pct {
+  min-width: 30px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.nmr-comp-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.nmr-comp-dot.inline {
+  margin-right: 5px;
+  vertical-align: middle;
+}
+
+.nmr-exp-compare-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 45;
+  width: 310px;
+  padding: 10px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18);
+  display: grid;
+  gap: 8px;
+}
+
+.nmr-exp-textarea {
+  width: 100%;
+  resize: vertical;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-family: inherit;
+  box-sizing: border-box;
+}
+
+.nmr-metrics-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--indigo-soft);
+  color: var(--ink);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.nmr-metrics-pairs {
+  display: grid;
+  gap: 3px;
+  max-height: 120px;
+  overflow-y: auto;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.nmr-metric-pair-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 6px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  background: var(--soft);
+}
+
+.nmr-metric-pair-row .ok {
+  color: #059669;
+  font-weight: 600;
+}
+
+.nmr-metric-pair-row .warn {
+  color: #d97706;
+  font-weight: 600;
+}

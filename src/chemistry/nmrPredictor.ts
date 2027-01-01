@@ -5,11 +5,15 @@ import {
   lookupHoseShift,
 } from './nmrHoseDb.ts';
 
+import { predictHeteroNucleusOffline } from './nmrHeteroNuclei.ts';
+import type { Conformer3dNmrData } from './nmrKarplus3d.ts';
+
 export type { NmrSolvent } from './nmrHoseDb.ts';
 export { NMR_SOLVENTS, NMR_SOLVENT_LIST } from './nmrHoseDb.ts';
 
-export type NmrNucleus = '1H' | '13C';
+export type NmrNucleus = '1H' | '13C' | '19F' | '31P';
 export type NmrEngine = 'online' | 'offline';
+export type NmrPhMode = 'neutral' | 'acidic' | 'basic';
 
 export interface NmrAtom {
   id: string;
@@ -32,10 +36,14 @@ export interface NmrDrawing {
   bonds: NmrBond[];
 }
 
+export type NmrConfidence = 'high' | 'medium' | 'low';
+export type NmrSourceRule = 'hose' | 'heterocycle' | 'additive' | 'online' | 'giao' | 'manual';
+
 export interface NmrCoupling {
   coupling: number; // Hz
   multiplicity?: string; // 'd', 't', 'q', 'm', ...
   pathLength?: number;
+  partnerNucleus?: '1H' | '19F' | '31P';
 }
 
 export interface NmrSignal {
@@ -55,6 +63,10 @@ export interface NmrSignal {
   hoseSphere?: number;
   /** Optional relative visual intensity factor (13C{1H} NOE/T1 attenuation; does NOT affect nbAtoms). */
   intensityFactor?: number;
+  /** Transparency & reliability metadata for the predicted chemical shift. */
+  confidence?: NmrConfidence;
+  sourceRule?: NmrSourceRule;
+  breakdown?: string[];
 }
 
 export interface NmrPrediction {
@@ -102,12 +114,16 @@ export interface PredictNmrOptions {
   firstOrderOnly?: boolean;
   /** Deuterated solvent for local chemical shift offsets (defaults to 'CDCl3'). */
   solvent?: NmrSolvent;
+  /** Optional 3D conformer geometry for Haasnoot–Altona Karplus 3J, axial/equatorial shifts, and γ-gauche 13C shielding. */
+  conformer3d?: Conformer3dNmrData | null;
+  /** Protonation state when solvent === 'D2O' (neutral, acidic/DCl, or basic/NaOD). */
+  phMode?: NmrPhMode;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;
 }
 
-export const ZAKODIUM_ENDPOINTS: Record<NmrNucleus, string> = {
+export const ZAKODIUM_ENDPOINTS: Partial<Record<NmrNucleus, string>> = {
   '1H': 'https://nmr-prediction.service.zakodium.com/v1/predict/proton',
   '13C': 'https://nmr-prediction.service.zakodium.com/v1/predict/carbon',
 };
@@ -306,6 +322,9 @@ export function parseZakodiumResponse(
         js: nucleus === '13C' ? [] : js,
         heavyAtomIndices,
         rawAtomIndices: rawAtoms,
+        confidence: 'high' as NmrConfidence,
+        sourceRule: 'online' as NmrSourceRule,
+        breakdown: ['nmrdb.org / Zakodium (HOSE + ML)'],
       };
     })
     .sort((a, b) => b.delta - a.delta);
@@ -313,8 +332,8 @@ export function parseZakodiumResponse(
   return { signals, warnings };
 }
 
-function inferMultiplicityFromJs(js: NmrCoupling[], nucleus: NmrNucleus): string {
-  if (nucleus === '13C' || js.length === 0) return 's';
+function inferMultiplicityFromJs(js: NmrCoupling[], _nucleus: NmrNucleus): string {
+  if (js.length === 0) return 's';
   if (js.length === 1) {
     return js[0].multiplicity || 'd';
   }
@@ -409,46 +428,91 @@ function buildMolGraph(drawing: NmrDrawing): MolGraph {
     if (adj[i].some((e) => e.aromatic)) aromaticAtom[i] = true;
   }
 
-  // Detect Kekulé 6-membered aromatic rings (3 alternating double bonds) and 5-membered heteroaromatics
   for (const ring of rings) {
     const size = ring.length;
     for (const v of ring) ringSizes[v].push(size);
+  }
 
-    if (size === 6) {
-      const allSp2ish = ring.every((v) => {
-        const el = atoms[v].element;
-        if (el !== 'C' && el !== 'N') return false;
-        return adj[v].some((e) => e.order >= 1.5);
-      });
-      const doubleCount = ring.reduce((acc, v, i) => {
-        const nxt = ring[(i + 1) % size];
-        const edge = adj[v].find((e) => e.to === nxt);
-        return acc + (edge && edge.order === 2 ? 1 : 0);
-      }, 0);
-      const aromCount = ring.reduce((acc, v, i) => {
-        const nxt = ring[(i + 1) % size];
-        const edge = adj[v].find((e) => e.to === nxt);
-        return acc + (edge && edge.aromatic ? 1 : 0);
-      }, 0);
-      if (allSp2ish && (doubleCount === 3 || aromCount >= 4)) {
-        for (const v of ring) aromaticAtom[v] = true;
-      }
-    } else if (size === 5) {
-      let doubleCount = 0;
-      let heteroDonor = false;
-      for (let i = 0; i < size; i += 1) {
-        const v = ring[i];
-        const nxt = ring[(i + 1) % size];
-        const edge = adj[v].find((e) => e.to === nxt);
-        if (edge && edge.order === 2) doubleCount += 1;
-        const el = atoms[v].element;
-        const inRingDouble = adj[v].some((e) => e.order >= 2 && ring.includes(e.to));
-        if (!inRingDouble && (el === 'O' || el === 'S' || el === 'N')) {
-          heteroDonor = true;
+  // Detect Kekulé 6-membered aromatic rings and 5-membered heteroaromatics using a fixpoint loop
+  // so fused bicyclic/polycyclic systems (naphthalene, quinoline, indole, benzofuran, carbazole, etc.)
+  // are perceived identically regardless of which Kekulé resonance structure is drawn.
+  const hasExoDouble = (v: number, ring: number[]): boolean => (
+    adj[v].some((e) => (
+      e.order >= 2
+      && !ring.includes(e.to)
+      && (atoms[e.to].element === 'O' || atoms[e.to].element === 'S' || ringSizes[e.to].length === 0)
+    ))
+  );
+  let changed = true;
+  let guard = 0;
+  while (changed && guard < 6) {
+    changed = false;
+    guard += 1;
+    for (const ring of rings) {
+      const size = ring.length;
+      if (ring.every((v) => aromaticAtom[v])) continue;
+
+      if (size === 6) {
+        if (ring.some((v) => hasExoDouble(v, ring))) continue;
+        const allSp2ish = ring.every((v) => {
+          const el = atoms[v].element;
+          if (el !== 'C' && el !== 'N') return false;
+          return aromaticAtom[v] || adj[v].some((e) => e.order >= 1.5 && ring.includes(e.to));
+        });
+        if (!allSp2ish) continue;
+        let doubleCount = 0;
+        let aromCount = 0;
+        let effDoubleCount = 0;
+        for (let i = 0; i < size; i += 1) {
+          const v = ring[i];
+          const nxt = ring[(i + 1) % size];
+          const edge = adj[v].find((e) => e.to === nxt);
+          if (!edge) continue;
+          if (edge.order === 2) doubleCount += 1;
+          if (edge.aromatic) aromCount += 1;
+          if (edge.order === 2 || edge.aromatic || (aromaticAtom[v] && aromaticAtom[nxt])) {
+            effDoubleCount += 1;
+          }
         }
-      }
-      if (doubleCount === 2 && heteroDonor) {
-        for (const v of ring) aromaticAtom[v] = true;
+        if (doubleCount === 3 || aromCount >= 4 || (doubleCount >= 2 && effDoubleCount >= 3)) {
+          for (const v of ring) {
+            if (!aromaticAtom[v]) {
+              aromaticAtom[v] = true;
+              changed = true;
+            }
+          }
+        }
+      } else if (size === 5) {
+        if (ring.some((v) => hasExoDouble(v, ring))) continue;
+        let doubleCount = 0;
+        let effDoubleCount = 0;
+        let heteroDonor = false;
+        let allValid = true;
+        for (let i = 0; i < size; i += 1) {
+          const v = ring[i];
+          const nxt = ring[(i + 1) % size];
+          const edge = adj[v].find((e) => e.to === nxt);
+          if (edge && edge.order === 2) doubleCount += 1;
+          if (edge && (edge.order === 2 || edge.aromatic || (aromaticAtom[v] && aromaticAtom[nxt]))) {
+            effDoubleCount += 1;
+          }
+          const el = atoms[v].element;
+          if (!['C', 'N', 'O', 'S'].includes(el)) { allValid = false; break; }
+          const inRingDouble = adj[v].some((e) => (e.order >= 2 || e.aromatic) && ring.includes(e.to));
+          if (!inRingDouble && (el === 'O' || el === 'S' || el === 'N')) {
+            heteroDonor = true;
+          } else if (!inRingDouble && !aromaticAtom[v]) {
+            allValid = false;
+          }
+        }
+        if (allValid && heteroDonor && (doubleCount === 2 || (doubleCount >= 1 && effDoubleCount >= 2))) {
+          for (const v of ring) {
+            if (!aromaticAtom[v]) {
+              aromaticAtom[v] = true;
+              changed = true;
+            }
+          }
+        }
       }
     }
   }
@@ -525,7 +589,39 @@ function isNitrileCarbon(g: MolGraph, idx: number): boolean {
   return g.adj[idx].some((e) => e.order === 3 && g.atoms[e.to].element === 'N');
 }
 
-type CarbonylType = 'aldehyde' | 'acid' | 'ester' | 'amide' | 'ketone' | 'carbonate' | 'other';
+/** Detects 1,4- (para) or 1,2- (ortho) quinone 6-membered rings containing two C=O carbons and two C=C bonds. */
+function detectQuinoneKind(g: MolGraph, idx: number): 'para' | 'ortho' | null {
+  for (const ring of g.rings) {
+    if (ring.length !== 6 || !ring.includes(idx)) continue;
+    const coPositions: number[] = [];
+    let valid = true;
+    for (let i = 0; i < 6; i += 1) {
+      const v = ring[i];
+      if (g.atoms[v].element !== 'C') { valid = false; break; }
+      if (isCarbonylCarbon(g, v)) {
+        coPositions.push(i);
+      } else if (g.hybridization[v] !== 'sp2' && !g.aromaticAtom[v]) {
+        valid = false;
+        break;
+      }
+    }
+    if (!valid || coPositions.length !== 2) continue;
+    const d = Math.abs(coPositions[1] - coPositions[0]);
+    const dist = Math.min(d, 6 - d);
+    if (dist === 3) return 'para';
+    if (dist === 1) return 'ortho';
+  }
+  return null;
+}
+
+/** Detects central cumulated allenic sp carbon (C=C=C). */
+function isAlleneCenter(g: MolGraph, idx: number): boolean {
+  if (g.atoms[idx].element !== 'C') return false;
+  const dblC = g.adj[idx].filter((e) => e.order === 2 && g.atoms[e.to].element === 'C');
+  return dblC.length === 2;
+}
+
+type CarbonylType = 'aldehyde' | 'acid' | 'ester' | 'amide' | 'carbamate' | 'urea' | 'carbonate' | 'ketone' | 'other';
 
 function classifyCarbonyl(g: MolGraph, cIdx: number): CarbonylType {
   const hCount = totalHOnAtom(g, cIdx);
@@ -533,6 +629,8 @@ function classifyCarbonyl(g: MolGraph, cIdx: number): CarbonylType {
   const oNeighbors = singleNeighbors.filter((e) => g.atoms[e.to].element === 'O');
   const nNeighbors = singleNeighbors.filter((e) => g.atoms[e.to].element === 'N');
   if (oNeighbors.length >= 2) return 'carbonate';
+  if (oNeighbors.length === 1 && nNeighbors.length >= 1) return 'carbamate';
+  if (nNeighbors.length >= 2) return 'urea';
   if (oNeighbors.length === 1) {
     const oIdx = oNeighbors[0].to;
     const oCarbonNeighbors = g.adj[oIdx].filter((e) => e.to !== cIdx && g.atoms[e.to].element !== 'H');
@@ -541,6 +639,31 @@ function classifyCarbonyl(g: MolGraph, cIdx: number): CarbonylType {
   if (nNeighbors.length >= 1) return 'amide';
   if (hCount >= 1) return 'aldehyde';
   return 'ketone';
+}
+
+function isSulfonylS(g: MolGraph, sIdx: number): boolean {
+  if (g.atoms[sIdx].element !== 'S') return false;
+  const dblO = g.adj[sIdx].filter((e) => e.order === 2 && g.atoms[e.to].element === 'O').length;
+  return dblO >= 2;
+}
+
+function isSulfoxideS(g: MolGraph, sIdx: number): boolean {
+  if (g.atoms[sIdx].element !== 'S') return false;
+  const dblO = g.adj[sIdx].filter((e) => e.order === 2 && g.atoms[e.to].element === 'O').length;
+  return dblO === 1;
+}
+
+function isBoronateB(g: MolGraph, bIdx: number): boolean {
+  if (g.atoms[bIdx].element !== 'B') return false;
+  return g.adj[bIdx].some((e) => g.atoms[e.to].element === 'O');
+}
+
+function isBasicAliphaticAmineN(g: MolGraph, nIdx: number): boolean {
+  if (g.atoms[nIdx].element !== 'N' || g.aromaticAtom[nIdx]) return false;
+  if (isNitroNitrogen(g, nIdx) || isAmideNitrogen(g, nIdx)) return false;
+  if (g.adj[nIdx].some((e) => isSulfonylS(g, e.to) || g.aromaticAtom[e.to])) return false;
+  if (g.adj[nIdx].some((e) => e.order >= 2)) return false;
+  return true;
 }
 
 function isEsterOxygen(g: MolGraph, oIdx: number): boolean {
@@ -645,8 +768,264 @@ function aromaticSubIncrements(g: MolGraph, ringAtomIdx: number, subIdx: number)
   if (el === 'Cl') return { hOrtho: 0.03, hMeta: -0.02, hPara: -0.09, cIpso: 6.2, cOrtho: 0.4, cMeta: 1.3, cPara: -1.9 };
   if (el === 'Br') return { hOrtho: 0.18, hMeta: -0.08, hPara: -0.04, cIpso: -5.5, cOrtho: 3.4, cMeta: 1.7, cPara: -1.6 };
   if (el === 'I') return { hOrtho: 0.39, hMeta: -0.21, hPara: 0.00, cIpso: -32.2, cOrtho: 9.9, cMeta: 2.6, cPara: -1.4 };
-  if (el === 'S') return { hOrtho: -0.08, hMeta: -0.16, hPara: -0.22, cIpso: 10.2, cOrtho: -1.8, cMeta: 0.4, cPara: -3.6 };
+  if (el === 'S') {
+    if (isSulfonylS(g, subIdx)) {
+      // -SO2R / -SO2NR2 (sulfone / sulfonamide: strong meta-directing EWG)
+      return { hOrtho: 0.62, hMeta: 0.24, hPara: 0.28, cIpso: 12.5, cOrtho: -0.8, cMeta: 1.0, cPara: 4.8 };
+    }
+    if (isSulfoxideS(g, subIdx)) {
+      return { hOrtho: 0.38, hMeta: 0.16, hPara: 0.18, cIpso: 17.2, cOrtho: -4.2, cMeta: 0.9, cPara: 2.5 };
+    }
+    return { hOrtho: -0.08, hMeta: -0.16, hPara: -0.22, cIpso: 10.2, cOrtho: -1.8, cMeta: 0.4, cPara: -3.6 };
+  }
+  if (el === 'B') {
+    if (isBoronateB(g, subIdx)) {
+      return { hOrtho: 0.55, hMeta: 0.08, hPara: 0.16, cIpso: 4.8, cOrtho: 6.5, cMeta: -0.5, cPara: 2.8 };
+    }
+    return { hOrtho: 0.42, hMeta: 0.05, hPara: 0.12, cIpso: 6.0, cOrtho: 5.5, cMeta: -0.4, cPara: 2.2 };
+  }
+  if (el === 'P') {
+    const isOx = isPhosphonylP(g, subIdx);
+    return isOx
+      ? { hOrtho: 0.52, hMeta: 0.14, hPara: 0.22, cIpso: -0.2, cOrtho: 3.3, cMeta: 0.0, cPara: 3.8 }
+      : { hOrtho: 0.06, hMeta: -0.02, hPara: -0.04, cIpso: 8.8, cOrtho: 5.2, cMeta: 0.1, cPara: 0.2 };
+  }
   return { hOrtho: 0, hMeta: 0, hPara: 0, cIpso: 0, cOrtho: 0, cMeta: 0, cPara: 0 };
+}
+
+function isPhosphonylP(g: MolGraph, pIdx: number): boolean {
+  if (g.atoms[pIdx].element !== 'P') return false;
+  return g.adj[pIdx].some((e) => e.order === 2 && (g.atoms[e.to].element === 'O' || g.atoms[e.to].element === 'S'));
+}
+
+function isPhosphonateP(g: MolGraph, pIdx: number): boolean {
+  if (!isPhosphonylP(g, pIdx)) return false;
+  return g.adj[pIdx].some((e) => e.order === 1 && g.atoms[e.to].element === 'O');
+}
+
+/** Oxygen bonded to a phosphoryl P(=O) group (phosphonate or phosphate ester O-P(=O)). */
+function isPhosphorylOxygen(g: MolGraph, oIdx: number): boolean {
+  return g.adj[oIdx].some((e) => e.order === 1 && g.atoms[e.to].element === 'P' && isPhosphonylP(g, e.to));
+}
+
+function fmtSigned(val: number, digits: number): string {
+  const s = Math.abs(val).toFixed(digits);
+  return val >= 0 ? `+${s}` : `-${s}`;
+}
+
+function describeSubstituent(g: MolGraph, parentIdx: number, subIdx: number): string {
+  const el = g.atoms[subIdx].element;
+  const subEdges = g.adj[subIdx].filter((e) => e.to !== parentIdx && g.atoms[e.to].element !== 'H');
+  const hOnSub = totalHOnAtom(g, subIdx);
+  if (el === 'C') {
+    if (isCarbonylCarbon(g, subIdx)) {
+      const cType = classifyCarbonyl(g, subIdx);
+      if (cType === 'aldehyde') return '-CHO';
+      if (cType === 'acid') return '-COOH';
+      if (cType === 'ester') return '-COOR';
+      if (cType === 'amide') return '-CONR₂';
+      return '-COR';
+    }
+    if (isNitrileCarbon(g, subIdx)) return '-CN';
+    const fCount = subEdges.filter((e) => g.atoms[e.to].element === 'F').length;
+    if (fCount >= 3) return '-CF₃';
+    if (fCount === 2) return '-CF₂R';
+    if (g.aromaticAtom[subIdx]) return '-Ar';
+    if (g.hybridization[subIdx] === 'sp2') return '-C=C';
+    if (g.hybridization[subIdx] === 'sp') return '-C≡C';
+    if (hOnSub >= 3) return '-CH₃';
+    if (hOnSub === 2) return '-CH₂R';
+    if (hOnSub === 1) return '-CHR₂';
+    return '-CR₃';
+  }
+  if (el === 'O') {
+    if (subEdges.length === 0) return '-OH';
+    if (subEdges.some((e) => isCarbonylCarbon(g, e.to))) return '-OCOR';
+    if (subEdges.length === 1 && g.atoms[subEdges[0].to].element === 'C' && totalHOnAtom(g, subEdges[0].to) >= 3) return '-OCH₃';
+    if (subEdges.some((e) => g.aromaticAtom[e.to])) return '-OAr';
+    return '-OR';
+  }
+  if (el === 'N') {
+    if (isNitroNitrogen(g, subIdx)) return '-NO₂';
+    if (subEdges.some((e) => isCarbonylCarbon(g, e.to))) return '-NHCOR';
+    if (subEdges.length === 0) return '-NH₂';
+    return '-NR₂';
+  }
+  if (el === 'P') {
+    if (isPhosphonateP(g, subIdx)) return '-P(=O)(OR)₂';
+    if (isPhosphonylP(g, subIdx)) return '-P(=O)R₂';
+    return '-PR₂';
+  }
+  if (el === 'F' || el === 'Cl' || el === 'Br' || el === 'I') return `-${el}`;
+  if (el === 'S') {
+    if (isSulfonylS(g, subIdx)) {
+      const hasN = subEdges.some((e) => g.atoms[e.to].element === 'N');
+      return hasN ? '-SO₂NR₂' : '-SO₂R';
+    }
+    if (isSulfoxideS(g, subIdx)) return '-S(=O)R';
+    return subEdges.length === 0 ? '-SH' : '-SR';
+  }
+  if (el === 'B') return isBoronateB(g, subIdx) ? '-B(OR)₂' : '-BR₂';
+  if (el === 'Si') return '-SiR₃';
+  return `-${el}`;
+}
+
+function isKnownSubstituentElement(el: string): boolean {
+  return ['C', 'O', 'N', 'F', 'Cl', 'Br', 'I', 'S', 'P', 'Si', 'B'].includes(el);
+}
+
+/**
+ * Computes heteronuclear 19F and 31P couplings (both spin-1/2, 100% natural abundance)
+ * for a target 13C or 1H parent atom using BFS topological distances (1 to 3 heavy-atom bonds).
+ * Equivalent F/P atoms (same symmetry class and path length) merge into d/t/q multiplets.
+ */
+function computeHeteronuclearCouplings(
+  g: MolGraph,
+  idx: number,
+  symClasses: string[],
+  nucleus: NmrNucleus,
+): NmrCoupling[] {
+  const maxHeavyDist = 3;
+  const dist = new Map<number, number>([[idx, 0]]);
+  const parent = new Map<number, number>();
+  const queue: number[] = [idx];
+
+  while (queue.length > 0) {
+    const u = queue.shift()!;
+    const d = dist.get(u)!;
+    if (d >= maxHeavyDist) continue;
+    for (const e of g.adj[u]) {
+      const v = e.to;
+      if (g.atoms[v].element === 'H' || dist.has(v)) continue;
+      dist.set(v, d + 1);
+      parent.set(v, u);
+      queue.push(v);
+    }
+  }
+
+  // Group heteronuclear partners by (partnerNucleus, symmetryClass, pathLength)
+  type HeteroGroup = {
+    partnerNucleus: '19F' | '31P';
+    pathLength: number;
+    couplingSum: number;
+    count: number;
+  };
+  const groups = new Map<string, HeteroGroup>();
+
+  for (const [xIdx, d] of dist.entries()) {
+    if (d === 0) continue;
+    const xEl = g.atoms[xIdx].element;
+    if (xEl !== 'F' && xEl !== 'P') continue;
+
+    let jHz = 0;
+    let pathLength = d;
+    const partnerNucleus: '19F' | '31P' = xEl === 'F' ? '19F' : '31P';
+
+    if (nucleus === '13C') {
+      pathLength = d;
+      if (xEl === 'F') {
+        if (d === 1) {
+          const fOnC = g.adj[idx].filter((e) => g.atoms[e.to].element === 'F').length;
+          if (fOnC >= 3) jHz = 272.0; // -CF3
+          else if (g.aromaticAtom[idx]) jHz = 245.0; // Ar-F
+          else if (g.hybridization[idx] === 'sp2') jHz = 290.0; // =CF-
+          else if (fOnC === 2) jHz = 240.0; // -CF2-
+          else jHz = 170.0; // C(sp3)-F
+        } else if (d === 2) {
+          const mid = parent.get(xIdx)!;
+          const fOnMid = g.adj[mid].filter((e) => g.atoms[e.to].element === 'F').length;
+          if (fOnMid >= 3) jHz = 32.0; // C-CF3
+          else if (g.aromaticAtom[idx] && g.aromaticAtom[mid]) jHz = 21.0; // Ar ortho-F
+          else jHz = 20.0; // aliphatic 2J(C,F)
+        } else if (d === 3) {
+          const mid2 = parent.get(xIdx)!;
+          const mid1 = parent.get(mid2);
+          const fOnMid2 = g.adj[mid2].filter((e) => g.atoms[e.to].element === 'F').length;
+          if (fOnMid2 >= 3) jHz = 3.8; // Ar ortho to CF3 / beta to CF3
+          else if (g.aromaticAtom[idx] && mid1 !== undefined && g.aromaticAtom[mid1] && g.aromaticAtom[mid2]) jHz = 7.8; // Ar meta-F
+          else jHz = 5.0; // aliphatic 3J(C,F)
+        }
+      } else {
+        // 31P on 13C{1H}
+        const isPhosOx = isPhosphonylP(g, xIdx);
+        const isPhosEst = isPhosphonateP(g, xIdx);
+        if (d === 1) {
+          if (isPhosEst || isPhosOx) {
+            jHz = g.aromaticAtom[idx] || g.hybridization[idx] === 'sp2' ? 178.0 : 144.0;
+          } else {
+            jHz = g.aromaticAtom[idx] || g.hybridization[idx] === 'sp2' ? 20.0 : 14.0;
+          }
+        } else if (d === 2) {
+          const mid = parent.get(xIdx)!;
+          if (g.atoms[mid].element === 'O') jHz = 6.5; // C-O-P(=O)
+          else if (g.aromaticAtom[idx] && g.aromaticAtom[mid]) jHz = isPhosOx ? 10.2 : 12.0;
+          else jHz = isPhosOx ? 8.5 : 10.0;
+        } else if (d === 3) {
+          const mid2 = parent.get(xIdx)!;
+          const mid1 = parent.get(mid2);
+          if (mid1 !== undefined && g.atoms[mid2].element === 'O') jHz = 6.0; // C-C-O-P(=O)
+          else if (g.aromaticAtom[idx] && mid1 !== undefined && g.aromaticAtom[mid1] && g.aromaticAtom[mid2]) jHz = isPhosOx ? 14.5 : 7.0;
+          else jHz = isPhosOx ? 11.0 : 7.5;
+        }
+      }
+    } else {
+      // 1H (attached to heavy atom idx -> nJ = (d + 1) bonds)
+      pathLength = d + 1;
+      if (xEl === 'F') {
+        if (d === 1) {
+          // 2J(H,F) geminal (~47 Hz)
+          jHz = g.hybridization[idx] === 'sp2' ? 84.0 : 47.0;
+        } else if (d === 2) {
+          const mid = parent.get(xIdx)!;
+          const fOnMid = g.adj[mid].filter((e) => g.atoms[e.to].element === 'F').length;
+          if (g.aromaticAtom[idx] && g.aromaticAtom[mid]) jHz = 8.5; // Ar ortho-F 3J(H,F)
+          else if (g.hybridization[idx] === 'sp2' && g.hybridization[mid] === 'sp2') jHz = 20.0;
+          else if (fOnMid >= 3) jHz = 10.5; // H-C-CF3
+          else jHz = 18.0; // aliphatic 3J(H,F)
+        } else if (d === 3) {
+          const mid2 = parent.get(xIdx)!;
+          const mid1 = parent.get(mid2);
+          if (g.aromaticAtom[idx] && mid1 !== undefined && g.aromaticAtom[mid1] && g.aromaticAtom[mid2]) {
+            jHz = 5.5; // Ar meta-F 4J(H,F)
+          }
+          // Aliphatic 4J(H,F) is typically < 1 Hz and omitted
+        }
+      } else {
+        // 31P on 1H
+        const isPhosOx = isPhosphonylP(g, xIdx);
+        if (d === 1) {
+          // 2J(H,P): ~10-18 Hz
+          jHz = isPhosOx ? 17.0 : 12.0;
+        } else if (d === 2) {
+          // 3J(H,P): ~8-15 Hz
+          const mid = parent.get(xIdx)!;
+          if (g.atoms[mid].element === 'O') jHz = 10.8; // P(=O)-O-CHn
+          else if (g.aromaticAtom[idx] && g.aromaticAtom[mid]) jHz = isPhosOx ? 13.0 : 8.5;
+          else jHz = isPhosOx ? 14.0 : 11.0;
+        }
+      }
+    }
+
+    if (jHz <= 0) continue;
+    const key = `${partnerNucleus}|${symClasses[xIdx]}|${pathLength}`;
+    const existing = groups.get(key);
+    if (existing) {
+      existing.couplingSum += jHz;
+      existing.count += 1;
+    } else {
+      groups.set(key, { partnerNucleus, pathLength, couplingSum: jHz, count: 1 });
+    }
+  }
+
+  return Array.from(groups.values())
+    .map((grp): NmrCoupling => ({
+      coupling: Number((grp.couplingSum / grp.count).toFixed(1)),
+      multiplicity: multLetterForCount(grp.count),
+      pathLength: grp.pathLength,
+      partnerNucleus: grp.partnerNucleus,
+    }))
+    .filter((j) => Boolean(j.multiplicity))
+    .sort((a, b) => b.coupling - a.coupling);
 }
 
 /**
@@ -692,12 +1071,20 @@ function shooleryIncrementH(g: MolGraph, parentIdx: number, nbIdx: number): numb
   if (el === 'O') {
     if (nbHeavy.length === 0) return 2.32; // -OH
     if (isEsterOxygen(g, nbIdx)) return 2.95; // -OCOR
+    if (isPhosphorylOxygen(g, nbIdx)) return 2.82; // -OP(=O)(OR)n (phosphonate/phosphate ester)
     if (nbHeavy.some((e) => g.aromaticAtom[e.to])) return 2.50; // -OAr (anisole ~3.79, phenetole ~4.03)
     return 2.25; // -OR
   }
   if (el === 'N') {
     if (isNitroNitrogen(g, nbIdx)) return 3.30; // -NO2
-    if (isAmideNitrogen(g, nbIdx)) return 2.25; // -NCOR
+    if (g.aromaticAtom[nbIdx]) return 2.85; // heteroaryl N-R (N-Me-pyrrole 3.66, N-Me-imidazole 3.70, N-Me-indole 3.76, caffeine N7 4.00)
+    if (isAmideNitrogen(g, nbIdx)) {
+      const coCount = nbHeavy.filter((e) => g.atoms[e.to].element === 'C' && isCarbonylCarbon(g, e.to)).length;
+      const hasAromaticN = nbHeavy.some((e) => g.aromaticAtom[e.to]);
+      if (coCount >= 2 || hasAromaticN) return 2.50; // imide / cyclic acylurea / N-aryl amide (caffeine N1/N3 3.41/3.59, N-Me-acetanilide 3.27)
+      return 2.25; // -NCOR
+    }
+    if (nbHeavy.some((e) => g.aromaticAtom[e.to])) return 2.05; // -NArR (N,N-dimethylaniline 2.94, N-methylaniline 2.83)
     if (nbHeavy.length === 0) return 1.55; // -NH2
     return 1.48; // -NR2
   }
@@ -705,15 +1092,20 @@ function shooleryIncrementH(g: MolGraph, parentIdx: number, nbIdx: number): numb
   if (el === 'Cl') return 2.35;
   if (el === 'Br') return 2.15;
   if (el === 'I') return 1.95;
-  if (el === 'S') return 1.45;
-  if (el === 'P') return 1.15;
+  if (el === 'S') {
+    if (isSulfonylS(g, nbIdx)) return 2.16; // -SO2R / -SO2NR2 (methyl sulfone ~3.02 ppm)
+    if (isSulfoxideS(g, nbIdx)) return 1.74; // -S(=O)R (DMSO ~2.60 ppm)
+    return 1.45;
+  }
+  if (el === 'B') return -0.15;
+  if (el === 'P') return isPhosphonylP(g, nbIdx) ? 0.58 : 0.25;
   if (el === 'Si') return -0.60;
   if (el === 'C') {
     if (isCarbonylCarbon(g, nbIdx)) {
       const cType = classifyCarbonyl(g, nbIdx);
       if (cType === 'aldehyde') return 1.15;
-      if (cType === 'acid' || cType === 'ester') return 1.20;
-      if (cType === 'amide') return 1.18;
+      if (cType === 'acid' || cType === 'ester' || cType === 'carbamate') return 1.20;
+      if (cType === 'amide' || cType === 'urea') return 1.18;
       return 1.28; // ketone (matches butan-2-one CH3CO ~2.14 ppm)
     }
     if (isNitrileCarbon(g, nbIdx)) return 1.25;
@@ -897,21 +1289,105 @@ function lookupHeteroOrFusedBase(
           ? { delta: 7.62, label: 'Quin-Ar', js: [{ coupling: 7.5, multiplicity: 't', pathLength: 3 }], ringNodes: fusedNodes }
           : { delta: 127.9, label: 'C(Quin)', ringNodes: fusedNodes };
       }
+      if (nAtoms.length === 2) {
+        // Quinoxaline (1,4-diazanaphthalene) & Quinazoline (1,3-diazanaphthalene)
+        const nInSameRing = nAtoms.every((nv) => rA.includes(nv)) || nAtoms.every((nv) => rB.includes(nv));
+        if (nInSameRing) {
+          const dNN = ringGraphDistance(g, fusedSet, nAtoms[0], nAtoms[1]);
+          const inHetRing = rA.includes(nAtoms[0]) && rA.includes(nAtoms[1]);
+          if (isBridge) {
+            const adjN = g.adj[idx].some((e) => nAtoms.includes(e.to));
+            return nucleus === '13C'
+              ? { delta: dNN === 3 ? 143.0 : (adjN ? 150.0 : 124.9), label: dNN === 3 ? 'C(Qnx)' : 'C(Qnz)', ringNodes: fusedNodes }
+              : null;
+          }
+          if (inHetRing) {
+            if (dNN === 3) {
+              // Quinoxaline C2/C3
+              return nucleus === '1H'
+                ? { delta: 8.85, label: 'Qnx-2/3', js: [], ringNodes: fusedNodes }
+                : { delta: 145.0, label: 'C2/3(Qnx)', ringNodes: fusedNodes };
+            }
+            // Quinazoline C2 (between 2 N) vs C4 (next to 1 N)
+            const adjNCount = g.adj[idx].filter((e) => nAtoms.includes(e.to)).length;
+            if (adjNCount === 2) {
+              return nucleus === '1H'
+                ? { delta: 9.29, label: 'Qnz-2', js: [], ringNodes: fusedNodes }
+                : { delta: 155.4, label: 'C2(Qnz)', ringNodes: fusedNodes };
+            }
+            return nucleus === '1H'
+              ? { delta: 9.38, label: 'Qnz-4', js: [], ringNodes: fusedNodes }
+              : { delta: 160.2, label: 'C4(Qnz)', ringNodes: fusedNodes };
+          }
+          const dBridge = Math.min(ringGraphDistance(g, fusedSet, idx, shared[0]), ringGraphDistance(g, fusedSet, idx, shared[1]));
+          return dBridge === 1
+            ? (nucleus === '1H' ? { delta: 8.08, label: 'Biaz-α', js: [{ coupling: 8.2, multiplicity: 'd', pathLength: 3 }], ringNodes: fusedNodes } : { delta: 129.5, label: 'C-α(Biaz)', ringNodes: fusedNodes })
+            : (nucleus === '1H' ? { delta: 7.76, label: 'Biaz-β', js: [{ coupling: 7.6, multiplicity: 't', pathLength: 3 }], ringNodes: fusedNodes } : { delta: 129.8, label: 'C-β(Biaz)', ringNodes: fusedNodes });
+        }
+      }
     }
   }
 
-  // Check fused 6+5 system (indole / benzofuran / benzothiophene)
+  // Check fused 6+5 system (indole / benzofuran / benzothiophene / benzimidazole / benzoxazole / benzothiazole)
   for (const r6 of rings6) {
     for (const r5 of rings5) {
       const shared = r6.filter((v) => r5.includes(v));
       if (shared.length !== 2) continue;
       if (!r6.includes(idx) && !r5.includes(idx)) continue;
-      const hetero5 = r5.find((v) => g.atoms[v].element === 'N' || g.atoms[v].element === 'O' || g.atoms[v].element === 'S');
-      if (hetero5 === undefined) continue;
-      const hEl = g.atoms[hetero5].element;
+      const heteros5 = r5.filter((v) => g.atoms[v].element !== 'C');
+      if (heteros5.length === 0) continue;
       const fusedSet = new Set([...r6, ...r5]);
       const fusedNodes = Array.from(fusedSet);
       const isBridge = shared.includes(idx);
+
+      // Fused 6+5 with 2 heteroatoms in the 5-ring (benzimidazole, benzoxazole, benzothiazole)
+      if (heteros5.length === 2) {
+        const els5 = heteros5.map((v) => g.atoms[v].element).sort().join('');
+        const nextToS = g.adj[idx].some((e) => heteros5.includes(e.to) && g.atoms[e.to].element === 'S');
+        const nextToO = g.adj[idx].some((e) => heteros5.includes(e.to) && g.atoms[e.to].element === 'O');
+        if (r5.includes(idx) && !isBridge) {
+          if (els5 === 'NN') {
+            return nucleus === '1H'
+              ? { delta: 8.12, label: 'BIm-2', js: [], ringNodes: fusedNodes }
+              : { delta: 141.5, label: 'C2(BIm)', ringNodes: fusedNodes };
+          }
+          if (els5 === 'NO') {
+            return nucleus === '1H'
+              ? { delta: 8.10, label: 'BOx-2', js: [], ringNodes: fusedNodes }
+              : { delta: 152.6, label: 'C2(BOx)', ringNodes: fusedNodes };
+          }
+          if (els5 === 'NS') {
+            return nucleus === '1H'
+              ? { delta: 8.98, label: 'BThz-2', js: [], ringNodes: fusedNodes }
+              : { delta: 153.9, label: 'C2(BThz)', ringNodes: fusedNodes };
+          }
+        }
+        if (isBridge) {
+          if (nucleus !== '13C') return null;
+          if (els5 === 'NN') return { delta: 138.6, label: 'C(BIm)', ringNodes: fusedNodes };
+          if (els5 === 'NO') return { delta: nextToO ? 150.0 : 140.2, label: 'C(BOx)', ringNodes: fusedNodes };
+          if (els5 === 'NS') return { delta: nextToS ? 133.7 : 153.2, label: 'C(BThz)', ringNodes: fusedNodes };
+        }
+        const dBridge = Math.min(ringGraphDistance(g, fusedSet, idx, shared[0]), ringGraphDistance(g, fusedSet, idx, shared[1]));
+        if (els5 === 'NN') {
+          return dBridge === 1
+            ? (nucleus === '1H' ? { delta: 7.64, label: 'BIm-4/7', js: [{ coupling: 7.8, multiplicity: 'd', pathLength: 3 }], ringNodes: fusedNodes } : { delta: 115.4, label: 'C4/7(BIm)', ringNodes: fusedNodes })
+            : (nucleus === '1H' ? { delta: 7.26, label: 'BIm-5/6', js: [{ coupling: 7.5, multiplicity: 't', pathLength: 3 }], ringNodes: fusedNodes } : { delta: 122.9, label: 'C5/6(BIm)', ringNodes: fusedNodes });
+        }
+        if (els5 === 'NO') {
+          return dBridge === 1
+            ? (nucleus === '1H' ? { delta: 7.66, label: 'BOx-4/7', js: [{ coupling: 7.9, multiplicity: 'd', pathLength: 3 }], ringNodes: fusedNodes } : { delta: 115.6, label: 'C4/7(BOx)', ringNodes: fusedNodes })
+            : (nucleus === '1H' ? { delta: 7.37, label: 'BOx-5/6', js: [{ coupling: 7.5, multiplicity: 't', pathLength: 3 }], ringNodes: fusedNodes } : { delta: 125.1, label: 'C5/6(BOx)', ringNodes: fusedNodes });
+        }
+        if (els5 === 'NS') {
+          return dBridge === 1
+            ? (nucleus === '1H' ? { delta: 8.03, label: 'BThz-4/7', js: [{ coupling: 8.0, multiplicity: 'd', pathLength: 3 }], ringNodes: fusedNodes } : { delta: 122.6, label: 'C4/7(BThz)', ringNodes: fusedNodes })
+            : (nucleus === '1H' ? { delta: 7.46, label: 'BThz-5/6', js: [{ coupling: 7.6, multiplicity: 't', pathLength: 3 }], ringNodes: fusedNodes } : { delta: 125.7, label: 'C5/6(BThz)', ringNodes: fusedNodes });
+        }
+      }
+
+      const hetero5 = heteros5[0];
+      const hEl = g.atoms[hetero5].element;
       const nextToH = g.adj[idx].some((e) => e.to === hetero5);
 
       if (hEl === 'N') {
@@ -990,7 +1466,7 @@ function lookupHeteroOrFusedBase(
     }
   }
 
-  // Monocyclic 6-membered heteroaromatics (pyridine, pyrimidine)
+  // Monocyclic 6-membered heteroaromatics (pyridine, pyrimidine, pyrazine, pyridazine)
   const ring6 = containing.find((r) => r.length === 6);
   if (ring6) {
     const rSet = new Set(ring6);
@@ -1012,6 +1488,26 @@ function lookupHeteroOrFusedBase(
         : { delta: 135.9, label: 'C-γ(Py)', ringNodes: ring6 };
     }
     if (nPositions.length === 2) {
+      const dNN = ringGraphDistance(g, rSet, nPositions[0], nPositions[1]);
+      if (dNN === 3) {
+        // Pyrazine (1,4-diazine)
+        return nucleus === '1H'
+          ? { delta: 8.60, label: 'Pyz', js: [], ringNodes: ring6 }
+          : { delta: 145.1, label: 'C(Pyz)', ringNodes: ring6 };
+      }
+      if (dNN === 1) {
+        // Pyridazine (1,2-diazine)
+        const dMin = Math.min(...nPositions.map((np) => ringGraphDistance(g, rSet, idx, np)));
+        if (dMin === 1) {
+          return nucleus === '1H'
+            ? { delta: 9.20, label: 'Pyd-3/6', js: [{ coupling: 4.9, multiplicity: 'd', pathLength: 3 }], ringNodes: ring6 }
+            : { delta: 152.3, label: 'C3/6(Pyd)', ringNodes: ring6 };
+        }
+        return nucleus === '1H'
+          ? { delta: 7.54, label: 'Pyd-4/5', js: [{ coupling: 4.9, multiplicity: 'd', pathLength: 3 }], ringNodes: ring6 }
+          : { delta: 127.0, label: 'C4/5(Pyd)', ringNodes: ring6 };
+      }
+      // Pyrimidine (1,3-diazine)
       const dMin = Math.min(...nPositions.map((np) => ringGraphDistance(g, rSet, idx, np)));
       const dMax = Math.max(...nPositions.map((np) => ringGraphDistance(g, rSet, idx, np)));
       if (dMin === 1 && dMax === 1) {
@@ -1030,7 +1526,7 @@ function lookupHeteroOrFusedBase(
     }
   }
 
-  // Monocyclic 5-membered heteroaromatics (furan, thiophene, pyrrole, imidazole)
+  // Monocyclic 5-membered heteroaromatics (furan, thiophene, pyrrole, imidazole, pyrazole, oxazole, isoxazole, thiazole, triazoles)
   const ring5 = containing.find((r) => r.length === 5);
   if (ring5) {
     const rSet = new Set(ring5);
@@ -1054,11 +1550,69 @@ function lookupHeteroOrFusedBase(
           : (nucleus === '1H' ? { delta: 6.23, label: 'Pyr-β', js: [{ coupling: 3.4, multiplicity: 'd', pathLength: 3 }], ringNodes: ring5 } : { delta: 107.7, label: 'C-β(Pyr)', ringNodes: ring5 });
       }
     }
-    if (heteros.length === 2 && heteros.every((v) => g.atoms[v].element === 'N')) {
-      const betweenN = heteros.every((nv) => ringGraphDistance(g, rSet, idx, nv) === 1);
-      return betweenN
-        ? (nucleus === '1H' ? { delta: 7.72, label: 'Im-2', js: [], ringNodes: ring5 } : { delta: 135.4, label: 'C2(Im)', ringNodes: ring5 })
-        : (nucleus === '1H' ? { delta: 7.12, label: 'Im-4/5', js: [], ringNodes: ring5 } : { delta: 122.0, label: 'C4/5(Im)', ringNodes: ring5 });
+    if (heteros.length === 2) {
+      const els = heteros.map((v) => g.atoms[v].element).sort().join('');
+      const dHH = ringGraphDistance(g, rSet, heteros[0], heteros[1]);
+      if (els === 'NN') {
+        if (dHH === 1) {
+          // Pyrazole (1,2-diazole)
+          const adjN = heteros.some((nv) => ringGraphDistance(g, rSet, idx, nv) === 1);
+          return adjN
+            ? (nucleus === '1H' ? { delta: 7.61, label: 'Pz-3/5', js: [{ coupling: 2.1, multiplicity: 'd', pathLength: 3 }], ringNodes: ring5 } : { delta: 134.6, label: 'C3/5(Pz)', ringNodes: ring5 })
+            : (nucleus === '1H' ? { delta: 6.33, label: 'Pz-4', js: [{ coupling: 2.1, multiplicity: 't', pathLength: 3 }], ringNodes: ring5 } : { delta: 105.0, label: 'C4(Pz)', ringNodes: ring5 });
+        }
+        // Imidazole (1,3-diazole)
+        const betweenN = heteros.every((nv) => ringGraphDistance(g, rSet, idx, nv) === 1);
+        return betweenN
+          ? (nucleus === '1H' ? { delta: 7.72, label: 'Im-2', js: [], ringNodes: ring5 } : { delta: 135.4, label: 'C2(Im)', ringNodes: ring5 })
+          : (nucleus === '1H' ? { delta: 7.12, label: 'Im-4/5', js: [], ringNodes: ring5 } : { delta: 122.0, label: 'C4/5(Im)', ringNodes: ring5 });
+      }
+      if (els === 'NO') {
+        const oIdx = heteros.find((v) => g.atoms[v].element === 'O')!;
+        const nIdx = heteros.find((v) => g.atoms[v].element === 'N')!;
+        const dO = ringGraphDistance(g, rSet, idx, oIdx);
+        const dN = ringGraphDistance(g, rSet, idx, nIdx);
+        if (dHH === 2) {
+          // Oxazole (1,3-O,N)
+          if (dO === 1 && dN === 1) return nucleus === '1H' ? { delta: 7.90, label: 'Ox-2', js: [], ringNodes: ring5 } : { delta: 150.6, label: 'C2(Ox)', ringNodes: ring5 };
+          if (dO === 1) return nucleus === '1H' ? { delta: 7.70, label: 'Ox-5', js: [{ coupling: 0.9, multiplicity: 'd', pathLength: 3 }], ringNodes: ring5 } : { delta: 138.1, label: 'C5(Ox)', ringNodes: ring5 };
+          return nucleus === '1H' ? { delta: 7.12, label: 'Ox-4', js: [{ coupling: 0.9, multiplicity: 'd', pathLength: 3 }], ringNodes: ring5 } : { delta: 125.4, label: 'C4(Ox)', ringNodes: ring5 };
+        }
+        // Isoxazole (1,2-O,N)
+        if (dO === 1) return nucleus === '1H' ? { delta: 8.44, label: 'Isox-5', js: [{ coupling: 1.8, multiplicity: 'd', pathLength: 3 }], ringNodes: ring5 } : { delta: 158.9, label: 'C5(Isox)', ringNodes: ring5 };
+        if (dN === 1) return nucleus === '1H' ? { delta: 8.15, label: 'Isox-3', js: [{ coupling: 1.8, multiplicity: 'd', pathLength: 3 }], ringNodes: ring5 } : { delta: 150.0, label: 'C3(Isox)', ringNodes: ring5 };
+        return nucleus === '1H' ? { delta: 6.32, label: 'Isox-4', js: [{ coupling: 1.8, multiplicity: 't', pathLength: 3 }], ringNodes: ring5 } : { delta: 104.5, label: 'C4(Isox)', ringNodes: ring5 };
+      }
+      if (els === 'NS') {
+        const sIdx = heteros.find((v) => g.atoms[v].element === 'S')!;
+        const nIdx = heteros.find((v) => g.atoms[v].element === 'N')!;
+        const dS = ringGraphDistance(g, rSet, idx, sIdx);
+        const dN = ringGraphDistance(g, rSet, idx, nIdx);
+        if (dHH === 2) {
+          // Thiazole (1,3-S,N)
+          if (dS === 1 && dN === 1) return nucleus === '1H' ? { delta: 8.88, label: 'Thz-2', js: [], ringNodes: ring5 } : { delta: 153.4, label: 'C2(Thz)', ringNodes: ring5 };
+          if (dN === 1) return nucleus === '1H' ? { delta: 7.98, label: 'Thz-4', js: [{ coupling: 3.2, multiplicity: 'd', pathLength: 3 }], ringNodes: ring5 } : { delta: 143.7, label: 'C4(Thz)', ringNodes: ring5 };
+          return nucleus === '1H' ? { delta: 7.41, label: 'Thz-5', js: [{ coupling: 3.2, multiplicity: 'd', pathLength: 3 }], ringNodes: ring5 } : { delta: 119.7, label: 'C5(Thz)', ringNodes: ring5 };
+        }
+        // Isothiazole (1,2-S,N)
+        if (dS === 1) return nucleus === '1H' ? { delta: 8.72, label: 'Isthz-5', js: [{ coupling: 4.7, multiplicity: 'd', pathLength: 3 }], ringNodes: ring5 } : { delta: 147.8, label: 'C5(Isthz)', ringNodes: ring5 };
+        if (dN === 1) return nucleus === '1H' ? { delta: 8.54, label: 'Isthz-3', js: [{ coupling: 1.7, multiplicity: 'd', pathLength: 3 }], ringNodes: ring5 } : { delta: 157.0, label: 'C3(Isthz)', ringNodes: ring5 };
+        return nucleus === '1H' ? { delta: 7.26, label: 'Isthz-4', js: [{ coupling: 4.7, multiplicity: 'd', pathLength: 3 }], ringNodes: ring5 } : { delta: 123.4, label: 'C4(Isthz)', ringNodes: ring5 };
+      }
+    }
+    if (heteros.length === 3 && heteros.every((v) => g.atoms[v].element === 'N')) {
+      // 1,2,3-Triazole vs 1,2,4-Triazole
+      const adjNCount = g.adj[idx].filter((e) => heteros.includes(e.to)).length;
+      if (adjNCount === 2) {
+        // 1,2,4-triazole C3/C5 (between 2 N)
+        return nucleus === '1H'
+          ? { delta: 8.20, label: '1,2,4-Trz', js: [], ringNodes: ring5 }
+          : { delta: 147.4, label: 'C(1,2,4-Trz)', ringNodes: ring5 };
+      }
+      // 1,2,3-triazole C4/C5
+      return nucleus === '1H'
+        ? { delta: 7.78, label: '1,2,3-Trz', js: [], ringNodes: ring5 }
+        : { delta: 130.4, label: 'C(1,2,3-Trz)', ringNodes: ring5 };
     }
   }
 
@@ -1112,10 +1666,29 @@ interface ProtonSignalDraft {
   exchangeable?: boolean;
   diastereotopic?: boolean;
   hoseSphere?: number;
+  confidence: NmrConfidence;
+  sourceRule: NmrSourceRule;
+  breakdown: string[];
   /** For diastereotopic CH2 or terminal =CH2 signals, emits a pair of 1H signals (`a` and `b`). */
   subRole?: 'a' | 'b';
   /** Optional explicit pair of inequivalent 1H signals (e.g. terminal alkene =CH2 trans/cis). */
   pair?: [ProtonSignalDraft, ProtonSignalDraft];
+}
+
+function appendSolventLine(
+  breakdown: string[],
+  solvent: NmrSolvent,
+  offset: number,
+  digits: number,
+): void {
+  if (solvent !== 'CDCl3' && Math.abs(offset) >= 0.005) {
+    breakdown.push(`Disolvente ${NMR_SOLVENTS[solvent].label}: ${fmtSigned(offset, digits)} ppm`);
+  }
+}
+
+function mergeHeteroJs(baseJs: NmrCoupling[], heteroJs: NmrCoupling[]): NmrCoupling[] {
+  if (heteroJs.length === 0) return baseJs;
+  return [...baseJs, ...heteroJs].sort((a, b) => b.coupling - a.coupling);
 }
 
 function predictProtonDeltaAndJs(
@@ -1125,6 +1698,8 @@ function predictProtonDeltaAndJs(
   includeExchangeable: boolean,
   solvent: NmrSolvent,
   firstOrderOnly = false,
+  conformer3d?: Conformer3dNmrData | null,
+  phMode: NmrPhMode = 'neutral',
 ): ProtonSignalDraft | null {
   const el = g.atoms[idx].element;
   const hCount = totalHOnAtom(g, idx);
@@ -1139,49 +1714,93 @@ function predictProtonDeltaAndJs(
     if (!includeExchangeable) return null;
     if (solvent === 'D2O' || solvent === 'MeOD') return null;
   }
+  const makeExch = (base: number, off: number, label: string): ProtonSignalDraft => {
+    const breakdown = [
+      `Base protón intercambiable (${label}): ${base.toFixed(2)} ppm`,
+      'Sensible a concentración, temperatura y puentes de H',
+    ];
+    appendSolventLine(breakdown, solvent, off, 2);
+    return {
+      delta: base + off,
+      js: [],
+      multiplicity: 'br s',
+      label,
+      exchangeable: true,
+      confidence: 'low',
+      sourceRule: 'additive',
+      breakdown,
+    };
+  };
   if (el === 'O') {
     if (heavyNb.length === 1) {
       const nb = heavyNb[0].to;
-      if (isCarbonylCarbon(g, nb)) {
-        return { delta: 11.4 + solOff.cooh, js: [], multiplicity: 'br s', label: 'COOH', exchangeable: true };
-      }
-      if (g.aromaticAtom[nb]) {
-        return { delta: 5.5 + solOff.arOh, js: [], multiplicity: 'br s', label: 'Ar-OH', exchangeable: true };
-      }
-      return { delta: 2.6 + solOff.oh, js: [], multiplicity: 'br s', label: 'OH', exchangeable: true };
+      if (isCarbonylCarbon(g, nb)) return makeExch(11.4, solOff.cooh, 'COOH');
+      if (g.aromaticAtom[nb]) return makeExch(5.5, solOff.arOh, 'Ar-OH');
+      return makeExch(2.6, solOff.oh, 'OH');
     }
-    return { delta: 4.7, js: [], multiplicity: 'br s', label: 'H₂O', exchangeable: true };
+    return makeExch(4.7, 0, 'H₂O');
   }
   if (el === 'N') {
-    if (heavyNb.some((e) => isCarbonylCarbon(g, e.to))) {
-      return { delta: 7.4 + solOff.conh, js: [], multiplicity: 'br s', label: 'CONH', exchangeable: true };
-    }
-    if (heavyNb.some((e) => g.aromaticAtom[e.to])) {
-      return { delta: 4.0 + solOff.nh, js: [], multiplicity: 'br s', label: 'Ar-NH', exchangeable: true };
-    }
-    return { delta: 1.8 + solOff.nh, js: [], multiplicity: 'br s', label: 'NH', exchangeable: true };
+    if (heavyNb.some((e) => isCarbonylCarbon(g, e.to))) return makeExch(7.4, solOff.conh, 'CONH');
+    if (heavyNb.some((e) => g.aromaticAtom[e.to])) return makeExch(4.0, solOff.nh, 'Ar-NH');
+    return makeExch(1.8, solOff.nh, 'NH');
   }
   if (el === 'S') {
     const isAr = heavyNb.some((e) => g.aromaticAtom[e.to]);
-    return { delta: isAr ? 3.5 : 1.5, js: [], multiplicity: 'br s', label: 'SH', exchangeable: true };
+    return makeExch(isAr ? 3.5 : 1.5, 0, 'SH');
   }
   if (el !== 'C') return null;
 
-  // Attempt high-specificity hierarchical HOSE lookup (sphere >= 2)
-  const hoseHit = lookupHoseShift(getHoseCodesForAtom(g, idx, 4), '1H', 2);
+  // Heteronuclear 19F / 31P couplings on 1H (spin-1/2, 100% natural abundance)
+  const heteroJs = computeHeteronuclearCouplings(g, idx, symClasses, '1H');
+
+  // Attempt high-specificity hierarchical HOSE lookup (sphere >= 2, or full-molecule sphere 1)
+  const hoseCodes = getHoseCodesForAtom(g, idx, 4);
+  const hoseHit = lookupHoseShift(hoseCodes, '1H', 2);
+  const hoseConfidence = (hit: NonNullable<typeof hoseHit>): NmrConfidence =>
+    hit.sphere >= 3 || hit.sphere === hoseCodes.length ? 'high' : 'medium';
+  const hoseBreakdown = (hit: NonNullable<typeof hoseHit>, solOffset: number): string[] => {
+    const fullTag = hit.sphere === hoseCodes.length ? ' (molécula completa)' : '';
+    const lines = [`HOSE esfera ${hit.sphere}${fullTag} (referencia CDCl₃): ${hit.delta.toFixed(2)} ppm`];
+    appendSolventLine(lines, solvent, solOffset, 2);
+    return lines;
+  };
 
   // Aldehyde H
   if (isCarbonylCarbon(g, idx) && hCount >= 1) {
-    const vicC = heavyNb.find((e) => g.atoms[e.to].element === 'C' && g.hybridization[e.to] === 'sp3');
-    const vicH = vicC ? totalHOnAtom(g, vicC.to) : 0;
-    const js = vicH > 0 ? [{ coupling: 2.2, multiplicity: multLetterForCount(vicH), pathLength: 3 }] : [];
-    const baseDelta = hoseHit ? hoseHit.delta : (heavyNb.some((e) => g.aromaticAtom[e.to]) ? 10.02 : 9.78);
+    const vicSp3 = heavyNb.find((e) => g.atoms[e.to].element === 'C' && g.hybridization[e.to] === 'sp3');
+    const vicSp2 = heavyNb.find((e) => (
+      g.atoms[e.to].element === 'C' &&
+      g.hybridization[e.to] === 'sp2' &&
+      !g.aromaticAtom[e.to] &&
+      !isCarbonylCarbon(g, e.to)
+    ));
+    const baseJs: NmrCoupling[] = [];
+    if (vicSp3) {
+      const vicH = totalHOnAtom(g, vicSp3.to);
+      if (vicH > 0) baseJs.push({ coupling: 2.2, multiplicity: multLetterForCount(vicH), pathLength: 3 });
+    } else if (vicSp2) {
+      const vicH = totalHOnAtom(g, vicSp2.to);
+      if (vicH > 0) baseJs.push({ coupling: 7.7, multiplicity: multLetterForCount(vicH), pathLength: 3 });
+    }
+    const js = mergeHeteroJs(baseJs, heteroJs);
+    const isArAld = heavyNb.some((e) => g.aromaticAtom[e.to]);
+    const baseDelta = hoseHit ? hoseHit.delta : (isArAld ? 10.02 : 9.78);
+    const breakdown = hoseHit
+      ? hoseBreakdown(hoseHit, solOff.aldehyde)
+      : [
+          `Base aldehído ${isArAld ? 'aromático (ArCHO)' : 'alifático (RCHO)'}: ${baseDelta.toFixed(2)} ppm`,
+        ];
+    if (!hoseHit) appendSolventLine(breakdown, solvent, solOff.aldehyde, 2);
     return {
       delta: baseDelta + solOff.aldehyde,
       js,
       multiplicity: inferMultiplicityFromJs(js, '1H'),
       label: hoseHit?.label ?? 'CHO',
       hoseSphere: hoseHit?.sphere,
+      confidence: hoseHit ? hoseConfidence(hoseHit) : 'medium',
+      sourceRule: hoseHit ? 'hose' : 'additive',
+      breakdown,
     };
   }
 
@@ -1191,6 +1810,9 @@ function predictProtonDeltaAndJs(
     if (hetFused) {
       let delta = hetFused.delta;
       const rSet = new Set(hetFused.ringNodes);
+      const breakdown = [`Base heterociclo/fusionado ${hetFused.label} (CDCl₃): ${hetFused.delta.toFixed(2)} ppm`];
+      let exoSubs = 0;
+      let hasExoticSub = false;
       // Add substituent increments if ring carries exocyclic substituents
       for (const node of hetFused.ringNodes) {
         const subs = g.adj[node].filter((e) => !rSet.has(e.to) && g.atoms[e.to].element !== 'H');
@@ -1198,18 +1820,42 @@ function predictProtonDeltaAndJs(
         const dist = ringGraphDistance(g, rSet, idx, node);
         if (dist < 1 || dist > 3) continue;
         for (const s of subs) {
+          exoSubs += 1;
+          if (!isKnownSubstituentElement(g.atoms[s.to].element)) hasExoticSub = true;
           const inc = aromaticSubIncrements(g, node, s.to);
-          if (dist === 1) delta += inc.hOrtho;
-          else if (dist === 2) delta += inc.hMeta;
-          else if (dist === 3) delta += inc.hPara;
+          const posName = dist === 1 ? 'orto' : dist === 2 ? 'meta' : 'para';
+          const val = dist === 1 ? inc.hOrtho : dist === 2 ? inc.hMeta : inc.hPara;
+          delta += val;
+          if (Math.abs(val) >= 0.005) {
+            breakdown.push(`${posName} ${describeSubstituent(g, node, s.to)}: ${fmtSigned(val, 2)} ppm`);
+          }
         }
       }
-      const js = hetFused.js ?? [];
+      // D2O acidic protonation of basic aromatic N heterocycles (pyridinium/imidazolium downfield shift)
+      if (solvent === 'D2O' && phMode === 'acidic') {
+        const hasBasicRingN = hetFused.ringNodes.some((v) => g.atoms[v].element === 'N' && totalHOnAtom(g, v) === 0);
+        if (hasBasicRingN) {
+          const dN = Math.min(
+            ...hetFused.ringNodes
+              .filter((v) => g.atoms[v].element === 'N' && totalHOnAtom(g, v) === 0)
+              .map((nv) => ringGraphDistance(g, rSet, idx, nv)),
+          );
+          const pShift = dN === 1 ? 0.45 : dN === 3 ? 0.82 : 0.65;
+          delta += pShift;
+          breakdown.push(`Protonación en D₂O ácida (N⁺H): ${fmtSigned(pShift, 2)} ppm`);
+        }
+      }
+      appendSolventLine(breakdown, solvent, solOff.aromatic, 2);
+      const js = mergeHeteroJs(hetFused.js ?? [], heteroJs);
+      const confidence: NmrConfidence = exoSubs === 0 ? 'high' : (exoSubs <= 2 && !hasExoticSub ? 'medium' : 'low');
       return {
-        delta: Math.max(5.5, Math.min(9.9, delta + solOff.aromatic)),
+        delta: Math.max(5.5, Math.min(10.5, delta + solOff.aromatic)),
         js,
         multiplicity: inferMultiplicityFromJs(js, '1H'),
         label: hetFused.label,
+        confidence,
+        sourceRule: 'heterocycle',
+        breakdown,
       };
     }
 
@@ -1217,61 +1863,140 @@ function predictProtonDeltaAndJs(
     if (ring6) {
       let delta = hoseHit ? hoseHit.delta : 7.26;
       const pos = ring6.indexOf(idx);
-      if (!hoseHit) {
+      const breakdown: string[] = [];
+      let totalSubs = 0;
+      let hasExoticSub = false;
+      if (hoseHit) {
+        breakdown.push(...hoseBreakdown(hoseHit, solOff.aromatic));
+      } else {
+        breakdown.push('Base benceno: 7.26 ppm');
         for (let d = 1; d <= 5; d += 1) {
           const other = ring6[(pos + d) % 6];
           const dist = Math.min(d, 6 - d);
           const subs = g.adj[other].filter((e) => !ring6.includes(e.to) && g.atoms[e.to].element !== 'H');
           for (const s of subs) {
+            totalSubs += 1;
+            if (!isKnownSubstituentElement(g.atoms[s.to].element)) hasExoticSub = true;
             const inc = aromaticSubIncrements(g, other, s.to);
-            if (dist === 1) delta += inc.hOrtho;
-            else if (dist === 2) delta += inc.hMeta;
-            else if (dist === 3) delta += inc.hPara;
+            const posName = dist === 1 ? 'orto' : dist === 2 ? 'meta' : 'para';
+            const val = dist === 1 ? inc.hOrtho : dist === 2 ? inc.hMeta : inc.hPara;
+            delta += val;
+            if (Math.abs(val) >= 0.005) {
+              breakdown.push(`${posName} ${describeSubstituent(g, other, s.to)}: ${fmtSigned(val, 2)} ppm`);
+            }
           }
         }
+        appendSolventLine(breakdown, solvent, solOff.aromatic, 2);
       }
       const symSelf = symClasses[idx];
       const isDiffH = (v: number) => g.atoms[v].element === 'C' && totalHOnAtom(g, v) > 0 && symClasses[v] !== symSelf;
       const orthoHCount = [ring6[(pos + 1) % 6], ring6[(pos + 5) % 6]].filter(isDiffH).length;
       const metaHCount = [ring6[(pos + 2) % 6], ring6[(pos + 4) % 6]].filter(isDiffH).length;
       const paraHCount = isDiffH(ring6[(pos + 3) % 6]) ? 1 : 0;
-      const js: NmrCoupling[] = [];
+      const baseJs: NmrCoupling[] = [];
       // Symmetric long-range aromatic couplings (3J ortho ~8.0 Hz, 4J meta ~1.4 Hz, 5J para ~0.5 Hz)
       // skipping magnetically equivalent ring positions (fixes benzene s, 6H and p-xylene s, 4H)
-      if (orthoHCount === 1) js.push({ coupling: 8.0, multiplicity: 'd', pathLength: 3 });
-      else if (orthoHCount === 2) js.push({ coupling: 7.7, multiplicity: 't', pathLength: 3 });
-      if (metaHCount === 1) js.push({ coupling: 1.4, multiplicity: 'd', pathLength: 4 });
-      else if (metaHCount === 2) js.push({ coupling: 1.4, multiplicity: 't', pathLength: 4 });
-      if (paraHCount === 1 && orthoHCount >= 1) js.push({ coupling: 0.5, multiplicity: 'd', pathLength: 5 });
+      if (orthoHCount === 1) baseJs.push({ coupling: 8.0, multiplicity: 'd', pathLength: 3 });
+      else if (orthoHCount === 2) baseJs.push({ coupling: 7.7, multiplicity: 't', pathLength: 3 });
+      if (metaHCount === 1) baseJs.push({ coupling: 1.4, multiplicity: 'd', pathLength: 4 });
+      else if (metaHCount === 2) baseJs.push({ coupling: 1.4, multiplicity: 't', pathLength: 4 });
+      if (paraHCount === 1 && orthoHCount >= 1) baseJs.push({ coupling: 0.5, multiplicity: 'd', pathLength: 5 });
+      const js = mergeHeteroJs(baseJs, heteroJs);
+      // D2O basic phenolate deprotonation (Ar-OH -> Ar-O⁻ upfield shift on ortho/para H)
+      if (solvent === 'D2O' && phMode === 'basic') {
+        for (let d = 1; d <= 5; d += 1) {
+          const other = ring6[(pos + d) % 6];
+          const dist = Math.min(d, 6 - d);
+          const hasPhenolOH = g.adj[other].some((e) => (
+            !ring6.includes(e.to) && g.atoms[e.to].element === 'O' && totalHOnAtom(g, e.to) >= 1
+          ));
+          if (hasPhenolOH) {
+            const pShift = dist === 1 ? -0.35 : dist === 3 ? -0.55 : -0.10;
+            delta += pShift;
+            breakdown.push(`Desprotonación fenolato en D₂O básica (Ar-O⁻): ${fmtSigned(pShift, 2)} ppm`);
+          }
+        }
+      }
+      const confidence: NmrConfidence = hoseHit
+        ? hoseConfidence(hoseHit)
+        : (totalSubs <= 2 && !hasExoticSub ? 'medium' : 'low');
       return {
-        delta: Math.max(5.8, Math.min(9.6, delta + solOff.aromatic)),
+        delta: Math.max(5.5, Math.min(9.8, delta + solOff.aromatic)),
         js,
         multiplicity: inferMultiplicityFromJs(js, '1H'),
         label: hoseHit?.label ?? 'Ar-H',
         hoseSphere: hoseHit?.sphere,
+        confidence,
+        sourceRule: hoseHit ? 'hose' : 'additive',
+        breakdown,
       };
     }
   }
 
-  // Alkene proton (Pascual-Meier-Simon)
+  // Alkene proton (Pascual-Meier-Simon), plus allenes (=C=) and quinones
   if (g.hybridization[idx] === 'sp2') {
     const doubleEdge = heavyNb.find((e) => e.order === 2 && g.atoms[e.to].element === 'C');
     if (doubleEdge) {
       const partnerIdx = doubleEdge.to;
+      // Allenic terminal proton (H-C=C=C)
+      if (isAlleneCenter(g, partnerIdx)) {
+        const selfAlkyl = heavyNb.filter((e) => e.to !== partnerIdx && g.atoms[e.to].element === 'C').length;
+        const alleneH = 4.67 + 0.38 * selfAlkyl;
+        const breakdown = [`Base aleno (=CH): 4.67 ppm`];
+        if (selfAlkyl > 0) breakdown.push(`Sustituyente alquilo geminal (${selfAlkyl}): ${fmtSigned(0.38 * selfAlkyl, 2)} ppm`);
+        appendSolventLine(breakdown, solvent, solOff.alkene, 2);
+        return {
+          delta: alleneH + solOff.alkene,
+          js: heteroJs,
+          multiplicity: inferMultiplicityFromJs(heteroJs, '1H'),
+          label: '=CH (allene)',
+          confidence: 'medium',
+          sourceRule: 'additive',
+          breakdown,
+        };
+      }
+      // Quinone ring proton (1,4- or 1,2-quinone)
+      const qKind = detectQuinoneKind(g, idx);
+      if (qKind) {
+        const baseQ = qKind === 'para' ? 6.78 : 6.60;
+        const breakdown = [`Base quinona (${qKind === 'para' ? '1,4' : '1,2'}): ${baseQ.toFixed(2)} ppm`];
+        appendSolventLine(breakdown, solvent, solOff.aromatic, 2);
+        return {
+          delta: baseQ + solOff.aromatic,
+          js: heteroJs,
+          multiplicity: inferMultiplicityFromJs(heteroJs, '1H'),
+          label: '=CH (quinone)',
+          confidence: 'medium',
+          sourceRule: 'additive',
+          breakdown,
+        };
+      }
       let delta = 5.25;
+      const breakdown = ['Base alqueno (Pascual–Meier–Simon): 5.25 ppm'];
       const selfSubs = heavyNb.filter((e) => e.to !== partnerIdx);
+      let hasExoticSub = false;
       for (const s of selfSubs) {
-        delta += alkeneSubIncrementsH(g, idx, s.to).gem;
+        if (!isKnownSubstituentElement(g.atoms[s.to].element)) hasExoticSub = true;
+        const v = alkeneSubIncrementsH(g, idx, s.to).gem;
+        delta += v;
+        if (Math.abs(v) >= 0.005) breakdown.push(`gem ${describeSubstituent(g, idx, s.to)}: ${fmtSigned(v, 2)} ppm`);
       }
       const partnerSubs = g.adj[partnerIdx].filter((e) => e.to !== idx && g.atoms[e.to].element !== 'H');
-      const js: NmrCoupling[] = [];
+      for (const s of partnerSubs) {
+        if (!isKnownSubstituentElement(g.atoms[s.to].element)) hasExoticSub = true;
+      }
+      const baseJs: NmrCoupling[] = [];
       const partnerH = totalHOnAtom(g, partnerIdx);
+      let ambiguousGeom = false;
       if (partnerSubs.length === 2) {
         const inc0 = alkeneSubIncrementsH(g, partnerIdx, partnerSubs[0].to);
         const inc1 = alkeneSubIncrementsH(g, partnerIdx, partnerSubs[1].to);
-        delta += (inc0.cis + inc1.trans + inc0.trans + inc1.cis) / 2;
+        const avg = (inc0.cis + inc1.trans + inc0.trans + inc1.cis) / 2;
+        delta += avg;
+        breakdown.push(`cis/trans promedio (${describeSubstituent(g, partnerIdx, partnerSubs[0].to)}, ${describeSubstituent(g, partnerIdx, partnerSubs[1].to)}): ${fmtSigned(avg, 2)} ppm`);
       } else if (partnerSubs.length === 1) {
         const inc = alkeneSubIncrementsH(g, partnerIdx, partnerSubs[0].to);
+        const subName = describeSubstituent(g, partnerIdx, partnerSubs[0].to);
         // Terminal monosubstituted =CH2 (e.g. styrene, methyl acrylate): emit distinct H_trans and H_cis 1H dd signals
         if (hCount === 2 && selfSubs.length === 0 && partnerH === 1) {
           const dTrans = Math.max(4.0, Math.min(9.0, 5.25 + inc.cis + solOff.alkene));
@@ -1280,16 +2005,24 @@ function predictProtonDeltaAndJs(
           const loD = Math.min(dTrans, dCis);
           const hiIsTrans = dTrans >= dCis;
           const makeTerm = (dVal: number, isTransH: boolean, role: 'a' | 'b'): ProtonSignalDraft => {
-            const termJs: NmrCoupling[] = [
+            const termJs = mergeHeteroJs([
               { coupling: isTransH ? 17.3 : 10.5, multiplicity: 'd', pathLength: 3 },
               { coupling: 1.5, multiplicity: 'd', pathLength: 2 },
+            ], heteroJs);
+            const tBreak = [
+              'Base alqueno (Pascual–Meier–Simon): 5.25 ppm',
+              `${isTransH ? 'cis' : 'trans'} ${subName}: ${fmtSigned(isTransH ? inc.cis : inc.trans, 2)} ppm`,
             ];
+            appendSolventLine(tBreak, solvent, solOff.alkene, 2);
             return {
               delta: dVal,
               js: termJs,
-              multiplicity: 'dd',
+              multiplicity: inferMultiplicityFromJs(termJs, '1H'),
               label: isTransH ? '=CH₂ (trans)' : '=CH₂ (cis)',
               subRole: role,
+              confidence: hasExoticSub ? 'low' : 'medium',
+              sourceRule: 'additive',
+              breakdown: tBreak,
             };
           };
           const draftA = makeTerm(hiD, hiIsTrans, 'a');
@@ -1299,30 +2032,45 @@ function predictProtonDeltaAndJs(
         const isTrans = detectAlkeneTrans(g.atoms, idx, partnerIdx, selfSubs[0]?.to, partnerSubs[0].to);
         if (isTrans === true) {
           delta += inc.cis;
-          if (partnerH === 1) js.push({ coupling: 15.2, multiplicity: 'd', pathLength: 3 });
+          breakdown.push(`cis ${subName} (E/trans): ${fmtSigned(inc.cis, 2)} ppm`);
+          if (partnerH === 1) baseJs.push({ coupling: 15.2, multiplicity: 'd', pathLength: 3 });
         } else if (isTrans === false) {
           delta += inc.trans;
-          if (partnerH === 1) js.push({ coupling: 10.2, multiplicity: 'd', pathLength: 3 });
+          breakdown.push(`trans ${subName} (Z/cis): ${fmtSigned(inc.trans, 2)} ppm`);
+          if (partnerH === 1) baseJs.push({ coupling: 10.2, multiplicity: 'd', pathLength: 3 });
         } else {
-          delta += (inc.cis + inc.trans) / 2;
-          if (partnerH === 1) js.push({ coupling: 12.8, multiplicity: 'd', pathLength: 3 });
+          ambiguousGeom = true;
+          const avg = (inc.cis + inc.trans) / 2;
+          delta += avg;
+          breakdown.push(`cis/trans promedio ${subName}: ${fmtSigned(avg, 2)} ppm`);
+          if (partnerH === 1) baseJs.push({ coupling: 12.8, multiplicity: 'd', pathLength: 3 });
         }
       } else if (partnerH === 2) {
-        js.push({ coupling: 17.3, multiplicity: 'd', pathLength: 3 });
-        js.push({ coupling: 10.5, multiplicity: 'd', pathLength: 3 });
+        baseJs.push({ coupling: 17.3, multiplicity: 'd', pathLength: 3 });
+        baseJs.push({ coupling: 10.5, multiplicity: 'd', pathLength: 3 });
       }
-      // Also capture allylic 3J with an adjacent sp3 CHn substituent on the same alkene carbon
+      // Also capture allylic 3J with an adjacent sp3 CHn or conjugated aldehyde -CHO substituent on the same alkene carbon
       for (const s of selfSubs) {
         if (g.atoms[s.to].element === 'C' && g.hybridization[s.to] === 'sp3') {
           const vh = totalHOnAtom(g, s.to);
-          if (vh > 0) js.push({ coupling: 6.4, multiplicity: multLetterForCount(vh), pathLength: 3 });
+          if (vh > 0) baseJs.push({ coupling: 6.4, multiplicity: multLetterForCount(vh), pathLength: 3 });
+        } else if (g.atoms[s.to].element === 'C' && isCarbonylCarbon(g, s.to) && totalHOnAtom(g, s.to) >= 1) {
+          baseJs.push({ coupling: 7.7, multiplicity: 'd', pathLength: 3 });
         }
       }
+      appendSolventLine(breakdown, solvent, solOff.alkene, 2);
+      const js = mergeHeteroJs(baseJs, heteroJs);
+      const totalAlkeneSubs = selfSubs.length + partnerSubs.length;
+      const strainedRing = g.ringSizes[idx].some((r) => r <= 4);
+      const confidence: NmrConfidence = (totalAlkeneSubs <= 2 && !hasExoticSub && !strainedRing && !ambiguousGeom) ? 'medium' : 'low';
       return {
         delta: Math.max(4.0, Math.min(9.0, delta + solOff.alkene)),
         js,
         multiplicity: inferMultiplicityFromJs(js, '1H'),
         label: '=CH',
+        confidence,
+        sourceRule: 'additive',
+        breakdown,
       };
     }
   }
@@ -1333,30 +2081,149 @@ function predictProtonDeltaAndJs(
     const conjAr = tripleEdge
       ? g.adj[tripleEdge.to].some((e) => e.to !== idx && g.aromaticAtom[e.to])
       : false;
+    const useHose = !conjAr && Boolean(hoseHit);
     const baseDelta = conjAr ? 3.08 : (hoseHit ? hoseHit.delta : 2.35);
-    return { delta: baseDelta + solOff.aliphatic, js: [], multiplicity: 's', label: '≡CH', hoseSphere: conjAr ? undefined : hoseHit?.sphere };
+    const breakdown = useHose && hoseHit
+      ? hoseBreakdown(hoseHit, solOff.aliphatic)
+      : [`Base alquino terminal ≡CH${conjAr ? ' (conjugado Ar)' : ''}: ${baseDelta.toFixed(2)} ppm`];
+    if (!useHose) appendSolventLine(breakdown, solvent, solOff.aliphatic, 2);
+    const js = mergeHeteroJs([], heteroJs);
+    return {
+      delta: baseDelta + solOff.aliphatic,
+      js,
+      multiplicity: inferMultiplicityFromJs(js, '1H'),
+      label: '≡CH',
+      hoseSphere: useHose ? hoseHit?.sphere : undefined,
+      confidence: useHose && hoseHit ? hoseConfidence(hoseHit) : 'medium',
+      sourceRule: useHose ? 'hose' : 'additive',
+      breakdown,
+    };
   }
 
   // Aliphatic sp3 C-H (HOSE hit preferred, else refined Shoolery-like additive rules)
-  const hasAlphaHetero = heavyNb.some((e) => ['O', 'N', 'F', 'Cl', 'Br', 'I', 'S'].includes(g.atoms[e.to].element));
+  const hasAlphaHetero = heavyNb.some((e) => ['O', 'N', 'F', 'Cl', 'Br', 'I', 'S', 'P'].includes(g.atoms[e.to].element));
+  const solDelta = hasAlphaHetero ? solOff.alphaHetero : solOff.aliphatic;
   let delta: number;
+  const breakdown: string[] = [];
+  let confidence: NmrConfidence = 'medium';
+  let sourceRule: NmrSourceRule = 'additive';
+
   if (hoseHit) {
     delta = hoseHit.delta;
+    sourceRule = 'hose';
+    confidence = hoseConfidence(hoseHit);
+    breakdown.push(...hoseBreakdown(hoseHit, solDelta));
   } else {
     let base = hCount >= 3 ? 0.86 : hCount === 2 ? 1.25 : 1.50;
-    if (g.ringSizes[idx].includes(3)) base -= 0.55;
-    else if (g.ringSizes[idx].includes(4)) base += 0.25;
-    else if (g.ringSizes[idx].includes(5)) base += 0.14;
-    else if (g.ringSizes[idx].includes(6)) base += 0.08;
+    const groupLbl = hCount >= 3 ? 'CH₃' : hCount === 2 ? 'CH₂' : 'CH';
+    breakdown.push(`Base alifático ${groupLbl} (Shoolery): ${base.toFixed(2)} ppm`);
+    let strainedOrUnusualRing = false;
+    if (g.ringSizes[idx].includes(3)) {
+      const isEpoxideRing = g.rings.some((r) => r.length === 3 && r.includes(idx) && r.some((v) => g.atoms[v].element !== 'C'));
+      if (isEpoxideRing) {
+        base += 0.0; // heterocyclic 3-ring (epoxide/aziridine) handled without strong cyclopropyl shielding
+        breakdown.push('Anillo heterocíclico de 3 miembros');
+      } else {
+        base -= 1.03; // cyclopropane diamagnetic ring-current anisotropy (~0.22 ppm)
+        breakdown.push('Anisotropía ciclopropano (anillo 3): -1.03 ppm');
+      }
+      strainedOrUnusualRing = true;
+    } else if (g.ringSizes[idx].includes(4)) {
+      base += 0.25;
+      strainedOrUnusualRing = true;
+      breakdown.push('Tensión anillo 4 miembros: +0.25 ppm');
+    } else if (g.ringSizes[idx].includes(5)) {
+      base += 0.14;
+      breakdown.push('Anillo 5 miembros: +0.14 ppm');
+    } else if (g.ringSizes[idx].includes(6)) {
+      base += 0.08;
+      breakdown.push('Anillo 6 miembros: +0.08 ppm');
+    } else if (g.ringSizes[idx].some((r) => r >= 7)) {
+      strainedOrUnusualRing = true;
+    }
 
-    const increments = heavyNb.map((e) => shooleryIncrementH(g, idx, e.to)).sort((a, b) => b - a);
+    const inEpoxide3 = g.rings.some((r) => r.length === 3 && r.includes(idx) && r.some((v) => g.atoms[v].element === 'O'));
+    const incPairs = heavyNb
+      .map((e) => {
+        let val = shooleryIncrementH(g, idx, e.to);
+        if (inEpoxide3 && g.atoms[e.to].element === 'O' && g.ringSizes[e.to].includes(3)) {
+          val = 1.48; // strained oxirane ring O deshielding (~2.73 ppm for CH2, ~2.98 for CH)
+        }
+        return {
+          nb: e.to,
+          val,
+          desc: describeSubstituent(g, idx, e.to),
+          el: g.atoms[e.to].element,
+        };
+      })
+      .sort((a, b) => b.val - a.val);
+
     delta = base;
-    increments.forEach((inc, k) => {
-      delta += k === 0 ? inc : inc * (inc > 0.8 ? 0.78 : 0.9);
+    let strongSubCount = 0;
+    let alphaHeteroCount = 0;
+    let alphaOCount = 0;
+    let hasExoticSub = false;
+    incPairs.forEach((item, k) => {
+      if (!isKnownSubstituentElement(item.el)) hasExoticSub = true;
+      if (item.el !== 'C') alphaHeteroCount += 1;
+      if (item.el === 'O') alphaOCount += 1;
+      if (Math.abs(item.val) >= 0.8) strongSubCount += 1;
+      const eff = k === 0 ? item.val : item.val * (item.val > 0.8 ? 0.78 : 0.9);
+      delta += eff;
+      if (Math.abs(eff) >= 0.01) {
+        breakdown.push(`α ${item.desc}: ${fmtSigned(eff, 2)} ppm`);
+      }
     });
+    if (alphaOCount >= 2) {
+      // Non-additive gem-dioxygen (acetal/hemiacetal/anomeric) attenuation on 1H
+      const anomericAdj = g.ringSizes[idx].includes(6) ? -0.45 : -0.72;
+      delta += anomericAdj;
+      breakdown.push(`Atenuación gem-dioxygen (acetal/hemiacetal): ${fmtSigned(anomericAdj, 2)} ppm`);
+    }
     delta = Math.max(0.0, Math.min(8.5, delta));
+    appendSolventLine(breakdown, solvent, solDelta, 2);
+
+    const isPolycyclicBridge = g.ringSizes[idx].length >= 2;
+    if (strainedOrUnusualRing || isPolycyclicBridge || strongSubCount >= 3 || alphaHeteroCount >= 2 || hasExoticSub) {
+      confidence = 'low';
+    } else {
+      confidence = 'medium';
+    }
   }
-  delta += hasAlphaHetero ? solOff.alphaHetero : solOff.aliphatic;
+  delta += solDelta;
+
+  // 3D conformational axial vs. equatorial shielding on 6-membered sp3 ring CH protons
+  if (conformer3d && hCount === 1 && g.ringSizes[idx].includes(6)) {
+    const orient = conformer3d.ringHOrientation[idx];
+    if (orient === 'axial') {
+      delta -= 0.25;
+      breakdown.push('Conformación 3D (anillo 6): H axial (-0.25 ppm)');
+    } else if (orient === 'equatorial') {
+      delta += 0.25;
+      breakdown.push('Conformación 3D (anillo 6): H ecuatorial (+0.25 ppm)');
+    }
+  }
+
+  // D2O pH / protonation state shifts for aliphatic amines (acidic) and carboxylic acids (basic)
+  if (solvent === 'D2O' && phMode === 'acidic') {
+    const hasAlphaBasicN = heavyNb.some((e) => isBasicAliphaticAmineN(g, e.to));
+    const hasBetaBasicN = !hasAlphaBasicN && heavyNb.some((e) => (
+      g.atoms[e.to].element === 'C' && g.adj[e.to].some((e2) => e2.to !== idx && isBasicAliphaticAmineN(g, e2.to))
+    ));
+    if (hasAlphaBasicN) {
+      delta += 0.55;
+      breakdown.push('Protonación amina en D₂O ácida (α-N⁺H): +0.55 ppm');
+    } else if (hasBetaBasicN) {
+      delta += 0.18;
+      breakdown.push('Protonación amina en D₂O ácida (β-N⁺H): +0.18 ppm');
+    }
+  } else if (solvent === 'D2O' && phMode === 'basic') {
+    const hasAlphaAcid = heavyNb.some((e) => isCarbonylCarbon(g, e.to) && classifyCarbonyl(g, e.to) === 'acid');
+    if (hasAlphaAcid) {
+      delta -= 0.20;
+      breakdown.push('Desprotonación carboxilato en D₂O básica (α-COO⁻): -0.20 ppm');
+    }
+  }
 
   // Estimate reciprocal vicinal 3J couplings (preserving distinct J classes; merge tighter in ABX mode, looser in 1st-order mode)
   const jMergeTol = firstOrderOnly ? 0.35 : 0.15;
@@ -1394,8 +2261,25 @@ function predictProtonDeltaAndJs(
       if (symClasses[nb] === symClasses[idx]) continue;
       const vh = totalHOnAtom(g, nb);
       if (vh <= 0) continue;
-      // When a stereogenic CH couples to an adjacent diastereotopic CH2, split into two reciprocal d couplings (jA and jB)
-      if (selfIsStereo && isDiastereotopicCH2(g, nb, symClasses)) {
+
+      // 3D Haasnoot–Altona Karplus 3J for rigid cyclic C-C bonds when conformer3d is active
+      const pairKey = idx < nb ? `${idx}-${nb}` : `${nb}-${idx}`;
+      const karplusHit = !firstOrderOnly ? conformer3d?.karplusPairs[pairKey] : undefined;
+      if (karplusHit && karplusHit.jList.length > 0) {
+        if (hCount === 1 && vh === 1) {
+          rawJs.push({ coupling: karplusHit.jList[0], hTotal: 1, pathLength: 3 });
+          breakdown.push(karplusHit.summary);
+        } else if (hCount === 1 && vh === 2 && karplusHit.jList.length === 2) {
+          // CH coupled to rigid ring CH2 -> two distinct Karplus doublets (e.g. ax-ax ~11.5 Hz + ax-eq ~3.5 Hz)
+          rawJs.push({ coupling: karplusHit.jList[0], hTotal: 1, pathLength: 3 });
+          rawJs.push({ coupling: karplusHit.jList[1], hTotal: 1, pathLength: 3 });
+          breakdown.push(karplusHit.summary);
+        } else {
+          rawJs.push({ coupling: karplusHit.avgJ, hTotal: vh, pathLength: 3 });
+          breakdown.push(`Karplus 3D promedio: ${karplusHit.avgJ.toFixed(1)} Hz`);
+        }
+      } else if (selfIsStereo && isDiastereotopicCH2(g, nb, symClasses)) {
+        // When a stereogenic CH couples to an adjacent diastereotopic CH2, split into two reciprocal d couplings (jA and jB)
         const dp = diastereotopicParams(isHeteroSp3Carbon(g, nb));
         rawJs.push({ coupling: dp.jB, hTotal: 1, pathLength: 3 });
         rawJs.push({ coupling: dp.jA, hTotal: 1, pathLength: 3 });
@@ -1407,15 +2291,18 @@ function predictProtonDeltaAndJs(
     }
   }
 
-  const js = mergeAndSortJs(rawJs);
+  const js = mergeHeteroJs(mergeAndSortJs(rawJs), heteroJs);
   const label = hoseHit?.label ?? (hCount >= 3 ? 'CH₃' : hCount === 2 ? 'CH₂' : 'CH');
   return {
-    delta,
+    delta: Math.max(0.0, Math.min(9.5, delta)),
     js,
     multiplicity: inferMultiplicityFromJs(js, '1H'),
     label: selfIsDiast ? `${label} (diast.)` : label,
     diastereotopic: selfIsDiast,
     hoseSphere: hoseHit?.sphere,
+    confidence,
+    sourceRule,
+    breakdown,
   };
 }
 
@@ -1432,6 +2319,7 @@ function buildDiastereotopicPair(
 ): [ProtonSignalDraft, ProtonSignalDraft] {
   const dp = diastereotopicParams(isHeteroSp3Carbon(g, idx));
   const heavyNb = g.adj[idx].filter((e) => g.atoms[e.to].element !== 'H');
+  const heteroJs = computeHeteronuclearCouplings(g, idx, symClasses, '1H');
 
   const buildOne = (role: 'a' | 'b'): ProtonSignalDraft => {
     const raw: Array<{ coupling: number; hTotal: number; pathLength: number }> = [
@@ -1464,7 +2352,7 @@ function buildDiastereotopicPair(
         groups.push({ couplingSum: r.coupling * r.hTotal, count: r.hTotal, hTotal: r.hTotal, pathLength: r.pathLength });
       }
     }
-    const js = groups
+    const homonuclearJs = groups
       .map((grp) => ({
         coupling: Number((grp.couplingSum / grp.count).toFixed(1)),
         multiplicity: multLetterForCount(grp.hTotal),
@@ -1472,6 +2360,7 @@ function buildDiastereotopicPair(
       }))
       .filter((j) => Boolean(j.multiplicity))
       .sort((a, b) => b.coupling - a.coupling);
+    const js = mergeHeteroJs(homonuclearJs, heteroJs);
 
     const deltaShift = role === 'a' ? dp.deltaSplit : -dp.deltaSplit;
     const baseLabel = base.label.replace(/\s*\(diast\.\)\s*$/, '');
@@ -1482,6 +2371,12 @@ function buildDiastereotopicPair(
       label: `${baseLabel} (H${role === 'a' ? 'ₐ' : 'b'}, diast.)`,
       diastereotopic: true,
       hoseSphere: base.hoseSphere,
+      confidence: base.confidence,
+      sourceRule: base.sourceRule,
+      breakdown: [
+        ...base.breakdown,
+        `Desdoblamiento diastereotópico H${role === 'a' ? 'ₐ' : 'b'}: ${fmtSigned(deltaShift, 2)} ppm`,
+      ],
       subRole: role,
     };
   };
@@ -1510,23 +2405,75 @@ function detectAlkeneTrans(
   return cross1 * cross2 < 0;
 }
 
+interface CarbonSignalDraft {
+  delta: number;
+  label: string;
+  js: NmrCoupling[];
+  multiplicity: string;
+  hoseSphere?: number;
+  confidence: NmrConfidence;
+  sourceRule: NmrSourceRule;
+  breakdown: string[];
+}
+
 function predictCarbonDelta(
   g: MolGraph,
   idx: number,
+  symClasses: string[],
   solvent: NmrSolvent,
-): { delta: number; label: string; hoseSphere?: number } | null {
+  conformer3d?: Conformer3dNmrData | null,
+  phMode: NmrPhMode = 'neutral',
+): CarbonSignalDraft | null {
   if (g.atoms[idx].element !== 'C') return null;
   const solOff = NMR_SOLVENTS[solvent].deltaOffset13C;
   const heavyNb = g.adj[idx].filter((e) => g.atoms[e.to].element !== 'H');
   const hCount = totalHOnAtom(g, idx);
 
-  // High-specificity HOSE reference match (sphere >= 2)
-  const hoseHit = lookupHoseShift(getHoseCodesForAtom(g, idx, 4), '13C', 2);
+  // Heteronuclear 19F / 31P couplings on 13C{1H} (not decoupled by 1H channel)
+  const js = computeHeteronuclearCouplings(g, idx, symClasses, '13C');
+  const multiplicity = inferMultiplicityFromJs(js, '13C');
+
+  // High-specificity HOSE reference match (sphere >= 2, or full-molecule sphere 1)
+  const hoseCodes = getHoseCodesForAtom(g, idx, 4);
+  const hoseHit = lookupHoseShift(hoseCodes, '13C', 2);
   if (hoseHit) {
     const isCarbonyl = isCarbonylCarbon(g, idx);
     const isArom = g.aromaticAtom[idx];
     const off = isCarbonyl ? solOff.carbonyl : isArom ? solOff.aromatic : solOff.aliphatic;
-    return { delta: hoseHit.delta + off, label: hoseHit.label, hoseSphere: hoseHit.sphere };
+    const fullTag = hoseHit.sphere === hoseCodes.length ? ' (molécula completa)' : '';
+    const breakdown = [`HOSE esfera ${hoseHit.sphere}${fullTag} (referencia CDCl₃): ${hoseHit.delta.toFixed(1)} ppm`];
+    let phDelta = 0;
+    if (solvent === 'D2O' && phMode === 'basic') {
+      if (isCarbonyl && classifyCarbonyl(g, idx) === 'acid') {
+        phDelta += 4.5;
+        breakdown.push('Desprotonación carboxilato en D₂O básica (-COO⁻): +4.5 ppm');
+      } else if (isArom && heavyNb.some((e) => g.atoms[e.to].element === 'O' && g.adj[e.to].filter((x) => g.atoms[x.to].element !== 'H').length === 1)) {
+        phDelta += 8.5;
+        breakdown.push('Desprotonación fenolato en D₂O básica (Ar-O⁻): +8.5 ppm');
+      }
+    } else if (solvent === 'D2O' && phMode === 'acidic') {
+      if (!isArom && !isCarbonyl) {
+        if (heavyNb.some((e) => isBasicAliphaticAmineN(g, e.to))) {
+          phDelta -= 2.0;
+          breakdown.push('Protonación amina en D₂O ácida (α-N⁺H): -2.0 ppm');
+        } else if (heavyNb.some((e) => g.atoms[e.to].element === 'C' && g.adj[e.to].some((x) => x.to !== idx && isBasicAliphaticAmineN(g, x.to)))) {
+          phDelta -= 3.5;
+          breakdown.push('Protonación amina en D₂O ácida (β-N⁺H): -3.5 ppm');
+        }
+      }
+    }
+    appendSolventLine(breakdown, solvent, off, 1);
+    const confidence: NmrConfidence = (hoseHit.sphere >= 3 || hoseHit.sphere === hoseCodes.length) ? 'high' : 'medium';
+    return {
+      delta: hoseHit.delta + phDelta + off,
+      label: hoseHit.label,
+      js,
+      multiplicity,
+      hoseSphere: hoseHit.sphere,
+      confidence,
+      sourceRule: 'hose',
+      breakdown,
+    };
   }
 
   // Carbonyl carbons
@@ -1536,39 +2483,132 @@ function predictCarbonDelta(
     const isAnhydride = cType === 'ester' && heavyNb.some((e) => e.order === 1 && g.atoms[e.to].element === 'O' && g.adj[e.to].some((x) => x.to !== idx && isCarbonylCarbon(g, x.to)));
     const isEnolEster = cType === 'ester' && heavyNb.some((e) => e.order === 1 && g.atoms[e.to].element === 'O' && g.adj[e.to].some((x) => x.to !== idx && g.hybridization[x.to] === 'sp2' && !g.aromaticAtom[x.to] && !isCarbonylCarbon(g, x.to)));
     const isHigherAcid = cType === 'acid' && heavyNb.some((e) => g.atoms[e.to].element === 'C' && g.hybridization[e.to] === 'sp3' && totalHOnAtom(g, e.to) <= 2);
-    const hasAlphaCH2Ketone = cType === 'ketone' && !isConj && heavyNb.some((e) => g.atoms[e.to].element === 'C' && g.hybridization[e.to] === 'sp3' && totalHOnAtom(g, e.to) === 2);
     let base: number;
-    if (cType === 'aldehyde') {
+    let desc: string;
+    const inRing4CO = g.ringSizes[idx].includes(4);
+    const inRing5CO = g.ringSizes[idx].includes(5);
+    const inRing6CO = g.ringSizes[idx].includes(6);
+    const qKindCO = detectQuinoneKind(g, idx);
+    if (qKindCO) {
+      base = qKindCO === 'para' ? 187.2 : 180.0;
+      desc = qKindCO === 'para' ? '1,4-quinona' : '1,2-quinona';
+    } else if (cType === 'aldehyde') {
       base = isConj ? 192.4 : 201.0;
+      desc = isConj ? 'aldehído conjugado' : 'aldehído alifático';
     } else if (cType === 'acid') {
       base = isConj ? 172.3 : isHigherAcid ? 180.5 : 177.5;
+      desc = isConj ? 'ácido conjugado' : 'ácido carboxílico';
     } else if (cType === 'ester') {
-      if (isAnhydride) base = 166.5;
-      else if (isEnolEster) base = 168.0;
-      else base = isConj ? 166.8 : 171.0;
+      if (isAnhydride) { base = 166.5; desc = 'anhídrido'; }
+      else if (inRing4CO) { base = 168.4; desc = 'β-lactona (anillo 4)'; }
+      else if (inRing5CO) { base = isConj ? 173.5 : 177.5; desc = isConj ? 'γ-lactona conjugada (butenólida)' : 'γ-lactona (anillo 5)'; }
+      else if (inRing6CO) { base = isConj ? 161.2 : 171.5; desc = isConj ? 'δ-lactona conjugada (anillo 6)' : 'δ-lactona (anillo 6)'; }
+      else if (isEnolEster) { base = 168.0; desc = 'éster de enol'; }
+      else { base = isConj ? 166.8 : 171.0; desc = isConj ? 'éster conjugado' : 'éster alifático'; }
     } else if (cType === 'amide') {
-      if (hCount >= 1) base = 162.6; // formamide (DMF)
-      else base = isConj ? 169.6 : 171.0;
+      const isImideN = heavyNb.some((e) => (
+        g.atoms[e.to].element === 'N'
+        && g.adj[e.to].some((x) => x.to !== idx && isCarbonylCarbon(g, x.to))
+      ));
+      if (hCount >= 1) { base = 162.6; desc = 'formamida'; }
+      else if (inRing4CO) { base = 168.0; desc = 'β-lactama (anillo 4)'; }
+      else if (inRing5CO) { base = isConj ? 171.0 : 178.0; desc = isConj ? 'γ-lactama conjugada (anillo 5)' : 'γ-lactama (anillo 5)'; }
+      else if (inRing6CO) {
+        if (isConj) {
+          base = isImideN ? 158.5 : 162.0;
+          desc = isImideN ? 'δ-lactama conjugada / imida (anillo 6)' : 'δ-lactama conjugada (anillo 6)';
+        } else {
+          base = 172.0;
+          desc = 'δ-lactama (anillo 6)';
+        }
+      }
+      else { base = isConj ? 169.6 : 171.0; desc = isConj ? 'amida conjugada' : 'amida alifática'; }
+    } else if (cType === 'carbamate') {
+      base = 156.5;
+      desc = 'carbamato (-OCONR₂)';
+    } else if (cType === 'urea') {
+      const isCyclicConjUrea = inRing6CO && heavyNb.some((e) => (
+        g.atoms[e.to].element === 'N'
+        && g.adj[e.to].some((x) => x.to !== idx && (isCarbonylCarbon(g, x.to) || g.aromaticAtom[x.to] || g.hybridization[x.to] === 'sp2'))
+      ));
+      base = isCyclicConjUrea ? 152.0 : 158.0;
+      desc = isCyclicConjUrea ? 'urea cíclica conjugada (anillo 6)' : 'urea (-NHCONH-)';
     } else if (cType === 'carbonate') {
       base = 156.0;
+      desc = 'carbonato';
     } else {
       // Ketone (with cyclic ring strain and conjugation)
-      if (isConj) base = 198.1;
-      else if (g.ringSizes[idx].includes(5)) base = 220.5;
-      else if (g.ringSizes[idx].includes(6)) base = 212.0;
-      else base = hasAlphaCH2Ketone ? 209.3 : 207.5;
+      if (isConj) { base = 198.1; desc = 'cetona conjugada'; }
+      else if (inRing5CO) { base = 220.5; desc = 'cetona cíclica (5 miembros)'; }
+      else if (inRing6CO) { base = 212.0; desc = 'cetona cíclica (6 miembros)'; }
+      else { base = 207.5; desc = 'cetona alifática'; }
     }
     const label = cType === 'aldehyde' ? 'CHO'
       : cType === 'acid' ? 'COOH'
-      : cType === 'ester' ? 'C=O (ester)'
-      : cType === 'amide' ? 'C=O (amide)'
+      : cType === 'ester' ? (inRing5CO || inRing6CO ? 'C=O (lactone)' : 'C=O (ester)')
+      : cType === 'amide' ? (inRing5CO || inRing6CO ? 'C=O (lactam)' : 'C=O (amide)')
+      : cType === 'carbamate' ? 'C=O (carbamate)'
+      : cType === 'urea' ? 'C=O (urea)'
       : 'C=O';
-    return { delta: base + solOff.carbonyl, label };
+    const breakdown = [`Base carbonilo (${desc}): ${base.toFixed(1)} ppm`];
+    // General Stothers/Pretsch α-alkyl branching deshielding on acyclic non-conjugated carbonyl 13C
+    // (e.g. butan-2-one ~209.8, pinacolone ~214.5, diisopropyl ketone ~216.5, methyl pivalate ~178.5 ppm).
+    if (!isConj && !inRing5CO && !inRing6CO && !isAnhydride && !isEnolEster
+        && (cType === 'ketone' || cType === 'ester' || cType === 'acid' || cType === 'amide' || cType === 'aldehyde')) {
+      let branchShift = 0;
+      for (const e of heavyNb) {
+        if (g.atoms[e.to].element !== 'C' || g.hybridization[e.to] !== 'sp3') continue;
+        // Skip α-carbons bearing electronegative heteroatoms (α-amino/alkoxy acids/amides have distinct inductive balance)
+        const alphaAdj = g.adj[e.to].filter((x) => x.to !== idx && g.atoms[x.to].element !== 'H');
+        if (alphaAdj.some((x) => g.atoms[x.to].element !== 'C')) continue;
+        const cDeg = alphaAdj.filter((x) => g.atoms[x.to].element === 'C').length;
+        if (cDeg <= 0) continue;
+        if (cType === 'ketone') {
+          branchShift += cDeg === 1 ? 2.2 : cDeg === 2 ? 4.6 : 7.0;
+        } else if (cType === 'acid' && isHigherAcid) {
+          // Higher acid base (180.5) already includes one CH2 β-carbon shift (+3.0)
+          branchShift += Math.max(0, cDeg - 1) * 2.4;
+        } else {
+          branchShift += cDeg === 1 ? 2.5 : cDeg === 2 ? 5.0 : 7.5;
+        }
+      }
+      if (branchShift > 0) {
+        const clamped = Math.min(11.5, branchShift);
+        base += clamped;
+        breakdown.push(`Ramificación α (Stothers/Pretsch): ${fmtSigned(clamped, 1)} ppm`);
+      }
+    }
+    if (cType === 'acid' && solvent === 'D2O' && phMode === 'basic') {
+      base += 4.5;
+      breakdown.push('Desprotonación carboxilato en D₂O básica (-COO⁻): +4.5 ppm');
+    }
+    appendSolventLine(breakdown, solvent, solOff.carbonyl, 1);
+    const strained = g.ringSizes[idx].some((r) => r <= 4);
+    return {
+      delta: base + solOff.carbonyl,
+      label,
+      js,
+      multiplicity,
+      confidence: strained ? 'low' : 'medium',
+      sourceRule: 'additive',
+      breakdown,
+    };
   }
 
   // Nitrile
   if (isNitrileCarbon(g, idx)) {
-    return { delta: 118.2 + solOff.carbonyl * 0.4, label: 'C≡N' };
+    const off = solOff.carbonyl * 0.4;
+    const breakdown = ['Base nitrilo C≡N: 118.2 ppm'];
+    appendSolventLine(breakdown, solvent, off, 1);
+    return {
+      delta: 118.2 + off,
+      label: 'C≡N',
+      js,
+      multiplicity,
+      confidence: 'medium',
+      sourceRule: 'additive',
+      breakdown,
+    };
   }
 
   // Aromatic ring carbon (heterocycles / fused aromatics first, then benzene increments)
@@ -1577,112 +2617,285 @@ function predictCarbonDelta(
     if (hetFused) {
       let delta = hetFused.delta;
       const rSet = new Set(hetFused.ringNodes);
+      const breakdown = [`Base heterociclo/fusionado ${hetFused.label} (CDCl₃): ${hetFused.delta.toFixed(1)} ppm`];
+      let exoSubs = 0;
+      let hasExoticSub = false;
       for (const node of hetFused.ringNodes) {
         const subs = g.adj[node].filter((e) => !rSet.has(e.to) && g.atoms[e.to].element !== 'H');
         if (!subs.length) continue;
         const dist = ringGraphDistance(g, rSet, idx, node);
         if (dist > 3) continue;
         for (const s of subs) {
+          exoSubs += 1;
+          if (!isKnownSubstituentElement(g.atoms[s.to].element)) hasExoticSub = true;
           const inc = aromaticSubIncrements(g, node, s.to);
-          if (dist === 0) delta += inc.cIpso;
-          else if (dist === 1) delta += inc.cOrtho;
-          else if (dist === 2) delta += inc.cMeta;
-          else if (dist === 3) delta += inc.cPara;
+          const posName = dist === 0 ? 'ipso' : dist === 1 ? 'orto' : dist === 2 ? 'meta' : 'para';
+          const val = dist === 0 ? inc.cIpso : dist === 1 ? inc.cOrtho : dist === 2 ? inc.cMeta : inc.cPara;
+          delta += val;
+          if (Math.abs(val) >= 0.05) {
+            breakdown.push(`${posName} ${describeSubstituent(g, node, s.to)}: ${fmtSigned(val, 1)} ppm`);
+          }
         }
       }
-      return { delta: Math.max(92, Math.min(180, delta + solOff.aromatic)), label: hetFused.label };
+      appendSolventLine(breakdown, solvent, solOff.aromatic, 1);
+      const confidence: NmrConfidence = exoSubs === 0 ? 'high' : (exoSubs <= 2 && !hasExoticSub ? 'medium' : 'low');
+      return {
+        delta: Math.max(92, Math.min(180, delta + solOff.aromatic)),
+        label: hetFused.label,
+        js,
+        multiplicity,
+        confidence,
+        sourceRule: 'heterocycle',
+        breakdown,
+      };
     }
 
     const ring6 = g.rings.find((r) => r.length === 6 && r.includes(idx));
     if (ring6) {
       let delta = 128.5;
+      const breakdown = ['Base benceno: 128.5 ppm'];
       const pos = ring6.indexOf(idx);
+      let totalSubs = 0;
+      let hasExoticSub = false;
       for (let d = 0; d < 6; d += 1) {
         const other = ring6[(pos + d) % 6];
         const dist = Math.min(d, 6 - d);
         const subs = g.adj[other].filter((e) => !ring6.includes(e.to) && g.atoms[e.to].element !== 'H');
         for (const s of subs) {
+          totalSubs += 1;
+          if (!isKnownSubstituentElement(g.atoms[s.to].element)) hasExoticSub = true;
           const inc = aromaticSubIncrements(g, other, s.to);
-          if (dist === 0) delta += inc.cIpso;
-          else if (dist === 1) delta += inc.cOrtho;
-          else if (dist === 2) delta += inc.cMeta;
-          else if (dist === 3) delta += inc.cPara;
-        }
-      }
-      return { delta: Math.max(95, Math.min(175, delta + solOff.aromatic)), label: 'C(Ar)' };
-    }
-  }
-
-  // Alkene carbon (Pretsch / Silverstein 13C alkene increment table)
-  if (g.hybridization[idx] === 'sp2') {
-    const doubleEdge = heavyNb.find((e) => e.order === 2 && g.atoms[e.to].element === 'C');
-    let delta = 123.3;
-    if (doubleEdge) {
-      const selfSubs = heavyNb.filter((e) => e.to !== doubleEdge.to);
-      const partnerSubs = g.adj[doubleEdge.to].filter((e) => e.to !== idx && g.atoms[e.to].element !== 'H');
-      const isCyclicAlkene = g.ringSizes[idx].length > 0 && g.ringSizes[doubleEdge.to].length > 0;
-      for (const s of selfSubs) {
-        const el = g.atoms[s.to].element;
-        if (el === 'O') {
-          const isEsterO = g.adj[s.to].some((x) => x.to !== idx && isCarbonylCarbon(g, x.to));
-          delta += isEsterO ? 18.0 : 28.0;
-        } else if (el === 'N') delta += 16.0;
-        else if (el === 'Cl') delta += 3.0;
-        else if (el === 'Br') delta -= 8.0;
-        else if (el === 'C') {
-          if (isNitrileCarbon(g, s.to)) delta -= 15.4;
-          else if (isCarbonylCarbon(g, s.to)) {
-            const cType = classifyCarbonyl(g, s.to);
-            delta += (cType === 'acid' || cType === 'ester') ? 5.1 : 14.6;
-          } else if (g.aromaticAtom[s.to]) delta += 13.6;
-          else {
-            // 1° longer alkyl chain (+15.9) vs methyl/cyclic (+10.6)
-            const sH = totalHOnAtom(g, s.to);
-            delta += (!isCyclicAlkene && sH === 2) ? 15.9 : 10.6;
+          const posName = dist === 0 ? 'ipso' : dist === 1 ? 'orto' : dist === 2 ? 'meta' : 'para';
+          const val = dist === 0 ? inc.cIpso : dist === 1 ? inc.cOrtho : dist === 2 ? inc.cMeta : inc.cPara;
+          delta += val;
+          if (Math.abs(val) >= 0.05) {
+            breakdown.push(`${posName} ${describeSubstituent(g, other, s.to)}: ${fmtSigned(val, 1)} ppm`);
           }
         }
       }
-      for (const s of partnerSubs) {
+      appendSolventLine(breakdown, solvent, solOff.aromatic, 1);
+      const confidence: NmrConfidence = (totalSubs <= 2 && !hasExoticSub) ? 'medium' : 'low';
+      return {
+        delta: Math.max(95, Math.min(175, delta + solOff.aromatic)),
+        label: 'C(Ar)',
+        js,
+        multiplicity,
+        confidence,
+        sourceRule: 'additive',
+        breakdown,
+      };
+    }
+  }
+
+  // Alkene carbon (Pretsch / Silverstein 13C alkene increment table), plus allenes & quinones
+  if (g.hybridization[idx] === 'sp2') {
+    const doubleEdge = heavyNb.find((e) => e.order === 2 && g.atoms[e.to].element === 'C');
+    // Terminal allene carbon (C=C=C)
+    if (doubleEdge && isAlleneCenter(g, doubleEdge.to)) {
+      const selfAlkyl = heavyNb.filter((e) => e.to !== doubleEdge.to && g.atoms[e.to].element === 'C').length;
+      const baseAllene = 74.8 + selfAlkyl * 10.2;
+      const breakdown = ['Base carbono terminal aleno (=C): 74.8 ppm'];
+      if (selfAlkyl > 0) breakdown.push(`Sustituyente alquilo (${selfAlkyl}): ${fmtSigned(selfAlkyl * 10.2, 1)} ppm`);
+      appendSolventLine(breakdown, solvent, solOff.aromatic, 1);
+      return {
+        delta: baseAllene + solOff.aromatic,
+        label: 'C=C (allene)',
+        js,
+        multiplicity,
+        confidence: 'medium',
+        sourceRule: 'additive',
+        breakdown,
+      };
+    }
+    // Quinone ring C=C carbon (1,4- or 1,2-quinone)
+    const qKindC = detectQuinoneKind(g, idx);
+    if (qKindC) {
+      const baseQ = qKindC === 'para' ? 136.5 : 136.0;
+      const breakdown = [`Base quinona C=C (${qKindC === 'para' ? '1,4' : '1,2'}): ${baseQ.toFixed(1)} ppm`];
+      appendSolventLine(breakdown, solvent, solOff.aromatic, 1);
+      return {
+        delta: baseQ + solOff.aromatic,
+        label: 'C=C (quinone)',
+        js,
+        multiplicity,
+        confidence: 'medium',
+        sourceRule: 'additive',
+        breakdown,
+      };
+    }
+    let delta = 123.3;
+    const breakdown = ['Base alqueno C=C (Pretsch): 123.3 ppm'];
+    let totalSubs = 0;
+    let hasExoticSub = false;
+    if (doubleEdge) {
+      const selfSubs = heavyNb.filter((e) => e.to !== doubleEdge.to);
+      const partnerSubs = g.adj[doubleEdge.to].filter((e) => e.to !== idx && g.atoms[e.to].element !== 'H');
+      totalSubs = selfSubs.length + partnerSubs.length;
+      const isCyclicAlkene = g.ringSizes[idx].length > 0 && g.ringSizes[doubleEdge.to].length > 0;
+      for (const s of selfSubs) {
         const el = g.atoms[s.to].element;
+        if (!isKnownSubstituentElement(el)) hasExoticSub = true;
+        let inc = 0;
         if (el === 'O') {
-          const isEsterO = g.adj[s.to].some((x) => x.to !== doubleEdge.to && isCarbonylCarbon(g, x.to));
-          delta += isEsterO ? -25.7 : -37.0;
-        } else if (el === 'N') delta -= 20.0;
-        else if (el === 'Cl') delta -= 6.0;
-        else if (el === 'Br') delta -= 1.0;
+          const isEsterO = g.adj[s.to].some((x) => x.to !== idx && isCarbonylCarbon(g, x.to));
+          inc = isEsterO ? 18.0 : 28.0;
+        } else if (el === 'N') inc = 16.0;
+        else if (el === 'F') inc = 32.0;
+        else if (el === 'Cl') inc = 3.0;
+        else if (el === 'Br') inc = -8.0;
         else if (el === 'C') {
-          if (isNitrileCarbon(g, s.to)) delta += 14.1;
+          if (isNitrileCarbon(g, s.to)) inc = -15.4;
           else if (isCarbonylCarbon(g, s.to)) {
             const cType = classifyCarbonyl(g, s.to);
-            delta += (cType === 'acid' || cType === 'ester') ? 7.5 : 12.5;
-          } else if (g.aromaticAtom[s.to]) delta -= 9.5;
-          else delta -= 7.9;
+            inc = (cType === 'acid' || cType === 'ester') ? 5.1 : 14.6;
+          } else if (g.aromaticAtom[s.to]) inc = 13.6;
+          else {
+            const sH = totalHOnAtom(g, s.to);
+            inc = (!isCyclicAlkene && sH === 2) ? 15.9 : 10.6;
+          }
         }
+        delta += inc;
+        if (Math.abs(inc) >= 0.05) breakdown.push(`α ${describeSubstituent(g, idx, s.to)}: ${fmtSigned(inc, 1)} ppm`);
+      }
+      for (const s of partnerSubs) {
+        const el = g.atoms[s.to].element;
+        if (!isKnownSubstituentElement(el)) hasExoticSub = true;
+        let inc = 0;
+        if (el === 'O') {
+          const isEsterO = g.adj[s.to].some((x) => x.to !== doubleEdge.to && isCarbonylCarbon(g, x.to));
+          inc = isEsterO ? -25.7 : -37.0;
+        } else if (el === 'N') inc = -20.0;
+        else if (el === 'F') inc = -15.0;
+        else if (el === 'Cl') inc = -6.0;
+        else if (el === 'Br') inc = -1.0;
+        else if (el === 'C') {
+          if (isNitrileCarbon(g, s.to)) inc = 14.1;
+          else if (isCarbonylCarbon(g, s.to)) {
+            const cType = classifyCarbonyl(g, s.to);
+            inc = (cType === 'acid' || cType === 'ester') ? 7.5 : 12.5;
+          } else if (g.aromaticAtom[s.to]) inc = -9.5;
+          else inc = -7.9;
+        }
+        delta += inc;
+        if (Math.abs(inc) >= 0.05) breakdown.push(`β ${describeSubstituent(g, doubleEdge.to, s.to)}: ${fmtSigned(inc, 1)} ppm`);
       }
       if (isCyclicAlkene && selfSubs.length === 1 && partnerSubs.length === 1) {
         delta += 1.2; // cyclohexene calibration (~127.2 ppm)
+        breakdown.push('Alqueno cíclico: +1.2 ppm');
+      } else if (!isCyclicAlkene && selfSubs.length === 1 && partnerSubs.length === 1) {
+        const selfEwg = isCarbonylCarbon(g, selfSubs[0].to) || isNitrileCarbon(g, selfSubs[0].to);
+        const partEwg = isCarbonylCarbon(g, partnerSubs[0].to) || isNitrileCarbon(g, partnerSubs[0].to);
+        if (selfEwg && partEwg && detectAlkeneTrans(g.atoms, idx, doubleEdge.to, selfSubs[0].to, partnerSubs[0].to) === false) {
+          delta -= 5.5; // cis-1,2-dicarbonyl/nitrile steric deconjugation (e.g. diethyl maleate 129.8 vs fumarate 133.6)
+          breakdown.push('Deconjugación estérica Z (cis-1,2-aceptor): -5.5 ppm');
+        }
       }
     }
-    return { delta: Math.max(85, Math.min(165, delta + solOff.aromatic)), label: 'C=C' };
+    appendSolventLine(breakdown, solvent, solOff.aromatic, 1);
+    const strained = g.ringSizes[idx].some((r) => r <= 4);
+    const confidence: NmrConfidence = (totalSubs <= 2 && !hasExoticSub && !strained) ? 'medium' : 'low';
+    return {
+      delta: Math.max(85, Math.min(165, delta + solOff.aromatic)),
+      label: 'C=C',
+      js,
+      multiplicity,
+      confidence,
+      sourceRule: 'additive',
+      breakdown,
+    };
   }
 
-  // Alkyne carbon (terminal vs internal, with aromatic conjugation)
+  // Cumulated sp carbon (allene =C= / ketene) and alkyne carbon (terminal vs internal)
   if (g.hybridization[idx] === 'sp') {
+    const doubleEdges = heavyNb.filter((e) => e.order === 2);
+    if (doubleEdges.length >= 2) {
+      const hasO = doubleEdges.some((e) => g.atoms[e.to].element === 'O');
+      if (hasO) {
+        const breakdown = ['Base cetena (=C=O): 194.0 ppm'];
+        appendSolventLine(breakdown, solvent, solOff.carbonyl, 1);
+        return {
+          delta: 194.0 + solOff.carbonyl,
+          label: '=C=O',
+          js,
+          multiplicity,
+          confidence: 'medium',
+          sourceRule: 'additive',
+          breakdown,
+        };
+      }
+      // Allene central sp carbon (=C=): 212.6 ppm minus ~3.3 ppm per alkyl substituent on either terminus
+      let termAlkyl = 0;
+      for (const de of doubleEdges) {
+        termAlkyl += g.adj[de.to].filter((x) => x.to !== idx && g.atoms[x.to].element === 'C').length;
+      }
+      const alleneShift = 212.6 - termAlkyl * 3.3;
+      const breakdown = ['Base aleno central (=C=): 212.6 ppm'];
+      if (termAlkyl > 0) breakdown.push(`Sustitución alquílica terminal (${termAlkyl}): ${fmtSigned(-termAlkyl * 3.3, 1)} ppm`);
+      appendSolventLine(breakdown, solvent, solOff.aliphatic, 1);
+      return {
+        delta: alleneShift + solOff.aliphatic,
+        label: '=C=',
+        js,
+        multiplicity,
+        confidence: 'medium',
+        sourceRule: 'additive',
+        breakdown,
+      };
+    }
     const tripleEdge = heavyNb.find((e) => e.order >= 3);
     const partnerIdx = tripleEdge?.to;
     const selfAr = heavyNb.some((e) => g.aromaticAtom[e.to]);
     const partnerAr = partnerIdx !== undefined && g.adj[partnerIdx].some((e) => e.to !== idx && g.aromaticAtom[e.to]);
     const isTerminal = hCount > 0 || (partnerIdx !== undefined && totalHOnAtom(g, partnerIdx) > 0);
     let baseC: number;
-    if (hCount > 0) baseC = partnerAr ? 77.2 : 68.2;
-    else if (isTerminal) baseC = selfAr ? 83.6 : 84.9;
-    else baseC = selfAr ? 89.3 : partnerAr ? 80.5 : 74.8;
-    return { delta: baseC + solOff.aliphatic, label: 'C≡C' };
+    let desc: string;
+    if (hCount > 0) {
+      baseC = partnerAr ? 77.2 : 68.2;
+      desc = partnerAr ? '≡CH conjugado Ar' : '≡CH terminal';
+    } else if (isTerminal) {
+      baseC = selfAr ? 83.6 : 84.9;
+      desc = selfAr ? '≡C-Ar terminal' : '≡C-R terminal';
+    } else {
+      baseC = selfAr ? 89.3 : partnerAr ? 80.5 : 74.8;
+      desc = selfAr || partnerAr ? 'C≡C interno conjugado Ar' : 'C≡C interno';
+    }
+    const breakdown = [`Base alquino (${desc}): ${baseC.toFixed(1)} ppm`];
+    appendSolventLine(breakdown, solvent, solOff.aliphatic, 1);
+    return {
+      delta: baseC + solOff.aliphatic,
+      label: 'C≡C',
+      js,
+      multiplicity,
+      confidence: 'medium',
+      sourceRule: 'additive',
+      breakdown,
+    };
+  }
+
+  // Trifluoromethyl carbon (-CF3): well-defined experimental range (~124.3 Ar-CF3, ~126.5 R-CF3, ~115.5 CF3-CO)
+  const alphaFCount = heavyNb.filter((e) => g.atoms[e.to].element === 'F').length;
+  if (alphaFCount >= 3) {
+    const attachedAr = heavyNb.some((e) => g.aromaticAtom[e.to]);
+    const attachedCO = heavyNb.some((e) => isCarbonylCarbon(g, e.to));
+    const baseCf3 = attachedCO ? 115.5 : attachedAr ? 124.3 : 126.5;
+    const ctx = attachedCO ? 'CF₃–C=O' : attachedAr ? 'Ar–CF₃' : 'R–CF₃';
+    const breakdown = [`Base trifluorometilo (${ctx}): ${baseCf3.toFixed(1)} ppm`];
+    appendSolventLine(breakdown, solvent, solOff.aliphatic, 1);
+    return {
+      delta: baseCf3 + solOff.aliphatic,
+      label: 'CF₃',
+      js,
+      multiplicity,
+      confidence: 'medium',
+      sourceRule: 'additive',
+      breakdown,
+    };
   }
 
   // Aliphatic sp3 carbon using Grant–Paul / Pretsch α, β, γ-gauche, δ additive rules
   // Pre-populate BFS distance sets so ring edges never double-count α/β/γ atoms.
   let delta = -2.3;
+  const breakdown = ['Base alcano (Grant–Paul): -2.3 ppm'];
   const alphaSet = new Set<number>();
   const betaSet = new Set<number>();
   const gammaSet = new Set<number>();
@@ -1710,6 +2923,9 @@ function predictCarbonDelta(
   let betaC = 0;
   let gammaC = 0;
   let deltaC = 0;
+  let alphaHeteroCount = 0;
+  let strongFunctionalCount = 0;
+  let hasExoticSub = false;
   const hasAlphaO = heavyNb.some((e) => g.atoms[e.to].element === 'O');
   const hasAlphaN = heavyNb.some((e) => g.atoms[e.to].element === 'N');
   const inRing5 = g.ringSizes[idx].includes(5);
@@ -1717,58 +2933,87 @@ function predictCarbonDelta(
 
   const visitedBeta = new Set<number>();
   const visitedGamma = new Set<number>();
+  const funcNotes: string[] = [];
 
   for (const e1 of heavyNb) {
     const a1 = e1.to;
     const el1 = g.atoms[a1].element;
+    if (!isKnownSubstituentElement(el1)) hasExoticSub = true;
+    if (el1 !== 'C') {
+      alphaHeteroCount += 1;
+      strongFunctionalCount += 1;
+    }
 
+    let alphaInc = 0;
     if (el1 === 'O') {
-      if (isEsterOxygen(g, a1)) delta += hCount >= 2 ? 54.0 : 48.0;
-      else delta += hCount >= 2 ? 49.0 : hCount === 1 ? 48.6 : 44.0;
+      if (isEsterOxygen(g, a1)) alphaInc = hCount >= 2 ? 54.0 : 48.0;
+      else if (isPhosphorylOxygen(g, a1)) alphaInc = hCount >= 2 ? 54.5 : 50.0;
+      else alphaInc = hCount >= 2 ? 49.0 : hCount === 1 ? 48.6 : 44.0;
     } else if (el1 === 'N') {
-      if (isNitroNitrogen(g, a1)) delta += 63.0;
+      if (isNitroNitrogen(g, a1)) alphaInc = 63.0;
       else if (isAmideNitrogen(g, a1)) {
         const isFormamide = g.adj[a1].some((x) => x.to !== idx && isCarbonylCarbon(g, x.to) && totalHOnAtom(g, x.to) >= 1);
-        delta += isFormamide ? 34.3 : 35.0;
+        alphaInc = isFormamide ? 34.3 : 35.0;
       } else {
-        delta += hCount >= 2 ? 29.0 : hCount === 1 ? 26.0 : 24.0;
+        alphaInc = hCount >= 2 ? 29.0 : hCount === 1 ? 26.0 : 24.0;
       }
-    } else if (el1 === 'F') delta += hCount >= 2 ? 68.0 : 62.0;
-    else if (el1 === 'Cl') delta += hCount >= 2 ? 31.0 : hCount === 1 ? 35.0 : 40.0;
-    else if (el1 === 'Br') delta += hCount >= 2 ? 20.0 : hCount === 1 ? 25.0 : 30.0;
-    else if (el1 === 'I') delta -= 6.0;
-    else if (el1 === 'S') delta += 20.0;
+    } else if (el1 === 'F') alphaInc = hCount >= 2 ? 68.0 : 62.0;
+    else if (el1 === 'Cl') alphaInc = hCount >= 2 ? 31.0 : hCount === 1 ? 35.0 : 40.0;
+    else if (el1 === 'Br') alphaInc = hCount >= 2 ? 20.0 : hCount === 1 ? 25.0 : 30.0;
+    else if (el1 === 'I') alphaInc = -6.0;
+    else if (el1 === 'S') {
+      if (isSulfonylS(g, a1)) alphaInc = 43.0; // -SO2R / -SO2NR2
+      else if (isSulfoxideS(g, a1)) alphaInc = 39.0; // -S(=O)R
+      else alphaInc = 20.0;
+    } else if (el1 === 'B') alphaInc = 12.0;
+    else if (el1 === 'P') alphaInc = isPhosphonylP(g, a1) ? 12.2 : 11.5;
     else if (el1 === 'C') {
       if (isCarbonylCarbon(g, a1)) {
+        strongFunctionalCount += 1;
         const coHeavy = g.adj[a1].filter((e) => e.to !== idx && g.atoms[e.to].element !== 'H');
         const hasO = coHeavy.some((e) => e.order === 1 && g.atoms[e.to].element === 'O');
         const hasN = coHeavy.some((e) => g.atoms[e.to].element === 'N');
         const isAld = totalHOnAtom(g, a1) >= 1;
         const isConjAr = coHeavy.some((e) => g.aromaticAtom[e.to]);
-        // Pretsch/Grant-Paul alpha-carbonyl increments (attenuated slightly for 2°/3° and Ar-CO)
-        if (hasO) delta += hCount >= 3 ? 22.8 : hCount === 2 ? 20.7 : 18.0;
-        else if (hasN) delta += 24.5;
-        else if (isAld) delta += 31.8;
-        else delta += isConjAr ? 25.0 : 31.2;
+        // Pretsch/Grant-Paul alpha-carbonyl increments (attenuated for 2°/3°/4° substitution and Ar-CO)
+        if (hasO) alphaInc = hCount >= 3 ? 22.8 : hCount === 2 ? 20.7 : hCount === 1 ? 18.0 : 14.5;
+        else if (hasN) alphaInc = hCount === 0 ? 18.0 : 24.5;
+        else if (isAld) alphaInc = hCount === 0 ? 22.0 : 31.8;
+        else alphaInc = isConjAr ? (hCount === 0 ? 18.0 : 25.0) : (hCount >= 3 ? 31.2 : hCount === 2 ? 30.2 : hCount === 1 ? 26.5 : 20.0);
+        delta += alphaInc;
+        funcNotes.push(`α ${describeSubstituent(g, idx, a1)}: ${fmtSigned(alphaInc, 1)} ppm`);
         continue;
       }
       if (isNitrileCarbon(g, a1)) {
+        strongFunctionalCount += 1;
         delta += 4.2;
+        funcNotes.push('α -CN: +4.2 ppm');
         continue;
       }
       if (g.aromaticAtom[a1]) {
+        strongFunctionalCount += 1;
         delta += 23.7;
+        funcNotes.push('α -Ar: +23.7 ppm');
         continue;
       }
       if (g.hybridization[a1] === 'sp2') {
+        strongFunctionalCount += 1;
         delta += 20.1;
+        funcNotes.push('α -C=C: +20.1 ppm');
         continue;
       }
       if (g.hybridization[a1] === 'sp') {
+        strongFunctionalCount += 1;
         delta += 4.5;
+        funcNotes.push('α -C≡C: +4.5 ppm');
         continue;
       }
       alphaC += 1;
+    }
+
+    if (alphaInc !== 0) {
+      delta += alphaInc;
+      funcNotes.push(`α ${describeSubstituent(g, idx, a1)}: ${fmtSigned(alphaInc, 1)} ppm`);
     }
 
     for (const e2 of g.adj[a1]) {
@@ -1781,10 +3026,13 @@ function predictCarbonDelta(
           if (el1 === 'C') {
             if (isCarbonylCarbon(g, a2)) {
               delta += 1.0; // β-carbonyl (e.g. butan-2-one C4 ~7.9 ppm)
+              funcNotes.push('β C=O: +1.0 ppm');
             } else if (isNitrileCarbon(g, a2)) {
               delta += 1.5;
+              funcNotes.push('β -CN: +1.5 ppm');
             } else if (g.aromaticAtom[a2]) {
               delta += 8.8; // β-aryl (e.g. ethylbenzene CH3 ~15.6 ppm)
+              funcNotes.push('β -Ar: +8.8 ppm');
             } else {
               betaC += 1;
             }
@@ -1793,16 +3041,40 @@ function predictCarbonDelta(
             // ester O-C(=O) is already included in the 54.0 alpha increment
             if (el1 === 'O' && isCarbonylCarbon(g, a2)) continue;
             if (el1 === 'N' && isCarbonylCarbon(g, a2)) continue;
-            delta += g.aromaticAtom[a2] ? 2.5 : (inRing6 && el1 === 'O' ? 7.5 : 4.5);
+            const bInc = g.aromaticAtom[a2] ? 2.5 : (inRing6 && el1 === 'O' ? 7.5 : 4.5);
+            delta += bInc;
+            funcNotes.push(`β vía ${el1}: ${fmtSigned(bInc, 1)} ppm`);
           }
         } else if (el2 === 'O') {
-          // β-OH/OR: slightly smaller on branched quaternary carbons (e.g. tert-butanol CH3 31.3 ppm)
-          const parentHeavy = g.adj[a1].filter((x) => g.atoms[x.to].element !== 'H').length;
-          delta += hasAlphaO ? 5.5 : (hCount >= 3 && parentHeavy >= 4 ? 7.2 : 9.5);
-        } else if (el2 === 'N') delta += 8.0;
-        else if (el2 === 'F' || el2 === 'Cl') delta += 9.0;
-        else if (el2 === 'Br') delta += 8.0;
-        else if (el2 === 'I') delta += 5.0;
+          // β-OH/OR only applies across a carbon backbone (C-C-O); oxo oxygens on P(=O)(OR)2, -NO2, or -SO2- are already baked into the α increment
+          if (el1 === 'C') {
+            const inEpoxideBeta = g.rings.some((r) => r.length === 3 && r.includes(a1) && r.includes(a2));
+            const parentHeavy = g.adj[a1].filter((x) => g.atoms[x.to].element !== 'H').length;
+            const bInc = inEpoxideBeta ? 1.8 : hasAlphaO ? 5.5 : (hCount >= 3 && parentHeavy >= 4 ? 7.2 : 9.5);
+            delta += bInc;
+            funcNotes.push(`β -O-: ${fmtSigned(bInc, 1)} ppm`);
+          }
+        } else if (el2 === 'N') {
+          if (el1 === 'C') {
+            delta += 8.0;
+            funcNotes.push('β -N-: +8.0 ppm');
+          }
+        } else if (el2 === 'F' || el2 === 'Cl') {
+          if (el1 === 'C') {
+            delta += 9.0;
+            funcNotes.push(`β -${el2}: +9.0 ppm`);
+          }
+        } else if (el2 === 'Br') {
+          if (el1 === 'C') {
+            delta += 8.0;
+            funcNotes.push('β -Br: +8.0 ppm');
+          }
+        } else if (el2 === 'I') {
+          if (el1 === 'C') {
+            delta += 5.0;
+            funcNotes.push('β -I: +5.0 ppm');
+          }
+        }
       }
 
       if (el1 !== 'C') continue;
@@ -1814,10 +3086,17 @@ function predictCarbonDelta(
           const el3 = g.atoms[a3].element;
           if (el3 === 'C') gammaC += 1;
           else if (el3 === 'O') {
-            // Do NOT apply γ-OH/OR shielding to a carbonyl =O oxygen (e.g. cyclohexanone C3)
-            const isCardO = e3.order === 2 && isCarbonylCarbon(g, a2);
-            if (!isCardO) delta -= 5.0;
-          } else if (el3 === 'N' || el3 === 'Cl' || el3 === 'Br') delta -= 3.2;
+            // γ-OH/OR shielding (-5.0 ppm) applies across a carbon chain (C-C-C-O),
+            // not carbonyl =O or oxo/ester oxygens on P(=O), -NO2, or -SO2-
+            const isCarbonChainO = g.atoms[a2].element === 'C' && !(e3.order === 2 && isCarbonylCarbon(g, a2));
+            if (isCarbonChainO) {
+              delta -= 5.0;
+              funcNotes.push('γ -O-: -5.0 ppm');
+            }
+          } else if ((el3 === 'N' || el3 === 'Cl' || el3 === 'Br') && g.atoms[a2].element === 'C') {
+            delta -= 3.2;
+            funcNotes.push(`γ -${el3}: -3.2 ppm`);
+          }
         }
         for (const e4 of g.adj[a3]) {
           const a4 = e4.to;
@@ -1830,47 +3109,114 @@ function predictCarbonDelta(
     }
   }
 
+  const skelParts: string[] = [];
+  if (alphaC > 0) skelParts.push(`${alphaC}α (${fmtSigned(alphaC * 9.1, 1)})`);
+  if (betaC > 0) skelParts.push(`${betaC}β (${fmtSigned(betaC * 9.4, 1)})`);
+  if (gammaC > 0) skelParts.push(`${gammaC}γ (${fmtSigned(gammaC * -2.5, 1)})`);
+  if (deltaC > 0) skelParts.push(`${Math.min(deltaC, 4)}δ (${fmtSigned(Math.min(deltaC, 4) * 0.3, 1)})`);
+  if (skelParts.length > 0) {
+    breakdown.push(`Esqueleto C: ${skelParts.join(', ')} ppm`);
+  }
+  for (const note of funcNotes.slice(0, 4)) breakdown.push(note);
+
   delta += alphaC * 9.1 + betaC * 9.4 + gammaC * (-2.5) + Math.min(deltaC, 4) * 0.3;
 
-  // Steric branching corrections (Grant–Paul, J. Am. Chem. Soc. 1964, 86, 2984)
+  // Heavy-atom relativistic spin-orbit (HALA) pairwise shielding on geminal polyhalomethanes / haloalkanes (Cl, Br, I)
+  const nCl = heavyNb.filter((e) => g.atoms[e.to].element === 'Cl').length;
+  const nBr = heavyNb.filter((e) => g.atoms[e.to].element === 'Br').length;
+  const nI = heavyNb.filter((e) => g.atoms[e.to].element === 'I').length;
+  const nHeavyHal = nCl + nBr + nI;
+  const threeBodyScale = nHeavyHal >= 4 ? 1.18 : 1.0;
+  const halaShift = (
+    (nCl * (nCl - 1) / 2) * (-9.0)
+    + (nBr * (nBr - 1) / 2) * (-20.5)
+    + (nI * (nI - 1) / 2) * (-41.0)
+    + nBr * nI * (-29.0)
+    + nCl * nBr * (-14.0)
+    + nCl * nI * (-22.0)
+  ) * threeBodyScale;
+  if (halaShift !== 0) {
+    delta += halaShift;
+    breakdown.push(`Apantallamiento espín-órbita geminal (HALA): ${fmtSigned(halaShift, 1)} ppm`);
+  }
+
+  // Geminal dioxygen (acetal / hemiacetal / glycosidic anomeric O-C-O) non-additivity attenuation
+  const alphaOCount = heavyNb.filter((e) => g.atoms[e.to].element === 'O').length;
+  if (alphaOCount >= 2) {
+    const anomericShift = inRing6 ? -18.5 : -7.5;
+    delta += anomericShift;
+    breakdown.push(`Atenuación gem-dioxygen (acetal/hemiacetal): ${fmtSigned(anomericShift, 1)} ppm`);
+  }
+
+  // Steric branching corrections (Grant–Paul, J. Am. Chem. Soc. 1964, 86, 2984; Lindeman–Adams 1971)
+  // Measure bulky sp3 carbon neighbor degree separately so planar sp2 C=O/Ar doesn't spuriously trigger steric crowding,
+  // while totalAlphaC includes C=O so quaternary carbons α-to-carbonyl adjacent to 3°/4° sp3 centers (e.g. camphor C1) are properly shielded.
+  const totalAlphaC = heavyNb.filter((e) => g.atoms[e.to].element === 'C').length;
+  const maxNbSp3Deg = heavyNb.reduce((max, e) => {
+    if (g.atoms[e.to].element !== 'C' || g.hybridization[e.to] !== 'sp3') return max;
+    const deg = g.adj[e.to].filter((x) => g.atoms[x.to].element === 'C').length;
+    return Math.max(max, deg);
+  }, 0);
   const maxNbDeg = heavyNb.reduce((max, e) => {
     if (g.atoms[e.to].element !== 'C') return max;
     const deg = g.adj[e.to].filter((x) => g.atoms[x.to].element === 'C').length;
     return Math.max(max, deg);
   }, 0);
+  let stericCorr = 0;
   if (hCount === 3 && alphaC === 1) {
-    if (maxNbDeg === 3) delta -= 1.1;
-    else if (maxNbDeg >= 4) delta -= 3.4;
+    if (maxNbSp3Deg === 3) stericCorr = -1.1;
+    else if (maxNbSp3Deg >= 4) stericCorr = -3.4;
   } else if (hCount === 2 && alphaC >= 2) {
-    if (maxNbDeg === 3) delta -= 2.5;
-    else if (maxNbDeg >= 4) delta -= 7.2;
+    if (maxNbSp3Deg === 3) stericCorr = -2.5;
+    else if (maxNbSp3Deg >= 4) stericCorr = -7.2;
   } else if (hCount === 1 && alphaC >= 3) {
-    if (maxNbDeg === 2) delta -= 3.7;
-    else if (maxNbDeg >= 3) delta -= 9.5;
-  } else if (hCount === 0 && alphaC >= 4) {
-    if (maxNbDeg === 2) delta -= 8.4;
-    else if (maxNbDeg >= 3) delta -= 15.0;
+    if (maxNbSp3Deg === 2) stericCorr = -3.7;
+    else if (maxNbSp3Deg === 3) stericCorr = -9.5;
+    else if (maxNbSp3Deg >= 4) stericCorr = -15.0; // Grant–Paul / Lindeman–Adams 3°(4°)
+  } else if (hCount === 0 && totalAlphaC >= 4) {
+    if (alphaC >= 4 && maxNbSp3Deg === 2) stericCorr = -8.4;
+    else if (maxNbSp3Deg >= 3) stericCorr = -15.0;
+  }
+  if (stericCorr !== 0) {
+    delta += stericCorr;
+    breakdown.push(`Corrección estérica: ${fmtSigned(stericCorr, 1)} ppm`);
   }
 
   // Ring-strain corrections for saturated cycles (calibrated with BFS distance layers)
-  if (g.ringSizes[idx].includes(3)) delta -= 18.5;
-  else if (g.ringSizes[idx].includes(4)) delta -= 2.9;
-  else if (inRing5) {
+  let strainedOrUnusualRing = false;
+  let ringCorr = 0;
+  if (g.ringSizes[idx].includes(3)) {
+    ringCorr = -18.5;
+    strainedOrUnusualRing = true;
+  } else if (g.ringSizes[idx].includes(4)) {
+    ringCorr = -2.9;
+    strainedOrUnusualRing = true;
+  } else if (inRing5) {
     const hasRing5Het = g.rings.some((r) => r.length === 5 && r.includes(idx) && r.some((v) => g.atoms[v].element !== 'C'));
-    delta -= hasRing5Het ? ((hasAlphaO || hasAlphaN) ? 1.8 : 9.1) : 9.1;
+    ringCorr = -(hasRing5Het ? ((hasAlphaO || hasAlphaN) ? 1.8 : 9.1) : 9.1);
   } else if (inRing6) {
     const hasRing6Carbonyl = g.rings.some((r) => r.length === 6 && r.includes(idx) && r.some((v) => isCarbonylCarbon(g, v)));
     const hasRing6Alkene = g.rings.some((r) => r.length === 6 && r.includes(idx) && r.some((v) => g.hybridization[v] === 'sp2' && !g.aromaticAtom[v] && !isCarbonylCarbon(g, v)));
+    // Only apply +1.0 endocyclic heteroatom offset (THP, piperidine, dioxane, pyranoses) when the O/N is INSIDE the 6-ring;
+    // exocyclic -OH/-NH2 on a carbocyclic cyclohexane (cyclohexanol, menthol, 4-tBu-cyclohexanol) keeps the -5.3 cyclohexane ring shift.
+    const hasEndoRing6O = heavyNb.some((e) => g.atoms[e.to].element === 'O' && g.rings.some((r) => r.length === 6 && r.includes(idx) && r.includes(e.to)));
+    const hasEndoRing6N = heavyNb.some((e) => g.atoms[e.to].element === 'N' && g.rings.some((r) => r.length === 6 && r.includes(idx) && r.includes(e.to)));
     if (hasRing6Carbonyl) {
       const nextToCO = heavyNb.some((e) => isCarbonylCarbon(g, e.to));
       const betaToCO = Array.from(betaSet).some((b) => isCarbonylCarbon(g, b));
-      delta -= nextToCO ? 3.2 : betaToCO ? -3.0 : 6.0;
+      ringCorr = -(nextToCO ? 3.2 : betaToCO ? -3.0 : 6.0);
     } else if (hasRing6Alkene) {
       const allylic = heavyNb.some((e) => g.hybridization[e.to] === 'sp2' && !g.aromaticAtom[e.to]);
-      delta -= allylic ? 8.6 : 9.5; // cyclohexene half-chair (C3 25.2, C4 22.7)
-    } else if (hasAlphaO) delta += 1.0;
-    else if (hasAlphaN) delta += 1.0;
-    else delta -= 5.3;
+      ringCorr = -(allylic ? 8.6 : 9.5); // cyclohexene half-chair (C3 25.2, C4 22.7)
+    } else if (hasEndoRing6O) ringCorr = 1.0;
+    else if (hasEndoRing6N) ringCorr = 1.0;
+    else ringCorr = -5.3;
+  } else if (g.ringSizes[idx].some((r) => r >= 7)) {
+    strainedOrUnusualRing = true;
+  }
+  if (ringCorr !== 0) {
+    delta += ringCorr;
+    breakdown.push(`Corrección de anillo: ${fmtSigned(ringCorr, 1)} ppm`);
   }
 
   // Secondary/tertiary alcohol β-C attenuation (2-butanol C2 69.3 vs 2-propanol 64.5)
@@ -1883,8 +3229,69 @@ function predictCarbonDelta(
   if (hasAlphaCO && hasAlphaN && hCount === 1) delta -= 2.8;
   if (hasAlphaCO && heavyNb.some((e) => g.aromaticAtom[e.to]) && hCount === 1) delta -= 4.5;
 
+  // 3D axial substituent 1,3-diaxial shielding on 6-membered rings (Eliel / Grant–Cheney):
+  // when a monosubstituted cyclohexane CH-X has an equatorial H, its substituent X is axial and experiences 1,3-diaxial compression (~ -4.8 ppm).
+  if (inRing6 && hCount === 1 && conformer3d?.ringHOrientation[idx] === 'equatorial') {
+    const hasExocyclicSub = heavyNb.some((e) => !g.rings.some((r) => r.length === 6 && r.includes(idx) && r.includes(e.to)));
+    if (hasExocyclicSub) {
+      delta -= 4.8;
+      breakdown.push('Sustituyente axial en silla (compresión 1,3-diaxial 3D): -4.8 ppm');
+    }
+  }
+
+  // 3D γ-gauche steric shielding (Grant–Cheney / Beierbeck–Saunders) or 2D cis-wedge fallback on rings
+  const gauche3d = conformer3d?.gammaGaucheCounts[idx] ?? 0;
+  if (gauche3d > 0) {
+    const gShift = Math.max(-6.5, -2.6 * gauche3d);
+    delta += gShift;
+    breakdown.push(`Efecto γ-gauche 3D (${gauche3d} interacción${gauche3d > 1 ? 'es' : ''}): ${fmtSigned(gShift, 1)} ppm`);
+  } else if (inRing5 || inRing6) {
+    // 2D wedge/hash fallback: detect cis-1,2 exocyclic substituents on the same ring face
+    const selfStereo = heavyNb.find((e) => (e.kind === 'wedge' || e.kind === 'hash') && !g.rings.some((r) => r.includes(idx) && r.includes(e.to)));
+    if (selfStereo) {
+      const cisNeighbor = heavyNb.some((ringEdge) => (
+        ringEdge.to !== selfStereo.to
+        && g.rings.some((r) => r.includes(idx) && r.includes(ringEdge.to))
+        && g.adj[ringEdge.to].some((nbE) => nbE.to !== idx && nbE.kind === selfStereo.kind)
+      ));
+      if (cisNeighbor) {
+        delta -= 3.2;
+        breakdown.push('Compresión cis-1,2 en anillo (cuñas 2D): -3.2 ppm');
+      }
+    }
+  }
+
+  // D2O acidic amine protonation on 13C (α -2.0 ppm, β -3.5 ppm)
+  if (solvent === 'D2O' && phMode === 'acidic') {
+    const hasAlphaBasicN = heavyNb.some((e) => isBasicAliphaticAmineN(g, e.to));
+    const hasBetaBasicN = !hasAlphaBasicN && Array.from(betaSet).some((b) => isBasicAliphaticAmineN(g, b));
+    if (hasAlphaBasicN) {
+      delta -= 2.0;
+      breakdown.push('Protonación amina en D₂O ácida (α-N⁺H): -2.0 ppm');
+    } else if (hasBetaBasicN) {
+      delta -= 3.5;
+      breakdown.push('Protonación amina en D₂O ácida (β-N⁺H): -3.5 ppm');
+    }
+  }
+
+  appendSolventLine(breakdown, solvent, solOff.aliphatic, 1);
+
+  const isPolycyclicBridge = g.ringSizes[idx].length >= 2;
+  const confidence: NmrConfidence = (
+    strainedOrUnusualRing || isPolycyclicBridge || strongFunctionalCount >= 3 || alphaHeteroCount >= 2 || hasExoticSub
+  ) ? 'low' : 'medium';
+
   const label = hCount >= 3 ? 'CH₃' : hCount === 2 ? 'CH₂' : hCount === 1 ? 'CH' : 'C';
-  return { delta: Math.max(-25, Math.min(125, delta + solOff.aliphatic)), label };
+  const minDelta = nI > 0 ? -310 : nBr > 0 ? -60 : -25;
+  return {
+    delta: Math.max(minDelta, Math.min(125, delta + solOff.aliphatic)),
+    label,
+    js,
+    multiplicity,
+    confidence,
+    sourceRule: 'additive',
+    breakdown,
+  };
 }
 
 /**
@@ -1950,8 +3357,9 @@ export function buildC13HCounts(
 /**
  * Pure-TypeScript offline NMR predictor (MIT-compatible).
  * Combines hierarchical HOSE-code reference matching, real heterocycle/fused-ring
- * tables, Grant–Paul/Pretsch 13C rules, multi-J 1H splitting, diastereotopic CH2
- * detection, and deuterated solvent offsets.
+ * tables, Grant–Paul/Pretsch 13C rules, multi-J 1H splitting, heteronuclear 19F/31P
+ * couplings, diastereotopic CH2 detection, transparent shift breakdowns, and
+ * deuterated solvent offsets.
  */
 export function predictNmrOffline(
   drawing: NmrDrawing,
@@ -1963,11 +3371,23 @@ export function predictNmrOffline(
     includeExchangeable?: boolean;
     firstOrderOnly?: boolean;
     solvent?: NmrSolvent;
+    conformer3d?: Conformer3dNmrData | null;
+    phMode?: NmrPhMode;
   },
 ): NmrPrediction {
   const includeExchangeable = Boolean(meta?.includeExchangeable);
   const firstOrderOnly = Boolean(meta?.firstOrderOnly);
   const solvent: NmrSolvent = meta?.solvent ?? 'CDCl3';
+  const conformer3d = meta?.conformer3d ?? null;
+  const phMode: NmrPhMode = meta?.phMode ?? 'neutral';
+  if (nucleus === '19F' || nucleus === '31P') {
+    const res = predictHeteroNucleusOffline(drawing, nucleus, molfile, solvent);
+    return {
+      ...res,
+      usedFallback: Boolean(meta?.usedFallback),
+      fallbackReason: meta?.fallbackReason,
+    };
+  }
   const warnings: string[] = [];
   const genericEls = Array.from(
     new Set(drawing.atoms.map((a) => a.element).filter((el) => !REAL_ELEMENTS.has(el))),
@@ -1998,6 +3418,9 @@ export function predictNmrOffline(
     exchangeable?: boolean;
     diastereotopic?: boolean;
     hoseSphere?: number;
+    confidence: NmrConfidence;
+    sourceRule: NmrSourceRule;
+    breakdown: string[];
     intensitySum: number;
   };
   const buckets = new Map<string, Bucket>();
@@ -2006,7 +3429,7 @@ export function predictNmrOffline(
     if (!REAL_ELEMENTS.has(g.atoms[i].element)) continue;
 
     if (nucleus === '1H') {
-      const res = predictProtonDeltaAndJs(g, i, symClasses, includeExchangeable, solvent, firstOrderOnly);
+      const res = predictProtonDeltaAndJs(g, i, symClasses, includeExchangeable, solvent, firstOrderOnly, conformer3d, phMode);
       if (!res) continue;
       if (res.hoseSphere) hoseHits += 1;
       const hCount = totalHOnAtom(g, i);
@@ -2044,12 +3467,15 @@ export function predictNmrOffline(
             exchangeable: draft.exchangeable,
             diastereotopic: draft.diastereotopic,
             hoseSphere: draft.hoseSphere,
+            confidence: draft.confidence,
+            sourceRule: draft.sourceRule,
+            breakdown: draft.breakdown,
             intensitySum: count,
           });
         }
       }
     } else {
-      const res = predictCarbonDelta(g, i, solvent);
+      const res = predictCarbonDelta(g, i, symClasses, solvent, conformer3d, phMode);
       if (!res) continue;
       if (res.hoseSphere) hoseHits += 1;
       const iFactor = computeC13IntensityFactor(g, i);
@@ -2065,10 +3491,13 @@ export function predictNmrOffline(
           deltaSum: res.delta,
           nbAtoms: 1,
           heavyAtomIndices: [i],
-          js: [],
-          multiplicity: 's',
+          js: res.js,
+          multiplicity: res.multiplicity,
           label: res.label,
           hoseSphere: res.hoseSphere,
+          confidence: res.confidence,
+          sourceRule: res.sourceRule,
+          breakdown: res.breakdown,
           intensitySum: iFactor,
         });
       }
@@ -2081,13 +3510,16 @@ export function predictNmrOffline(
       nucleus,
       delta: Number((b.deltaSum / b.nbAtoms).toFixed(nucleus === '1H' ? 2 : 1)),
       nbAtoms: b.nbAtoms,
-      multiplicity: nucleus === '13C' ? 's' : b.multiplicity,
-      js: nucleus === '13C' ? [] : b.js,
+      multiplicity: b.multiplicity || 's',
+      js: b.js,
       heavyAtomIndices: b.heavyAtomIndices.sort((a, b2) => a - b2),
       label: b.label,
       exchangeable: b.exchangeable,
       diastereotopic: b.diastereotopic,
       hoseSphere: b.hoseSphere,
+      confidence: b.confidence,
+      sourceRule: b.sourceRule,
+      breakdown: b.breakdown,
       intensityFactor: nucleus === '13C' ? Number((b.intensitySum / b.nbAtoms).toFixed(3)) : undefined,
     }))
     .sort((a, b) => b.delta - a.delta);
@@ -2119,14 +3551,17 @@ export async function predictNmr(options: PredictNmrOptions): Promise<NmrPredict
     includeExchangeable = false,
     firstOrderOnly = false,
     solvent = 'CDCl3',
+    conformer3d = null,
+    phMode = 'neutral',
     timeoutMs = 9000,
     fetchImpl = globalThis.fetch,
     signal: externalSignal,
   } = options;
 
-  // Strictly block all network activity when airplane / private mode is active
-  if (offlineMode || preferredEngine === 'offline') {
-    return predictNmrOffline(drawing, nucleus, molfile, { includeExchangeable, firstOrderOnly, solvent });
+  // Strictly block all network activity when airplane / private mode is active, or for 19F/31P (local-only)
+  const endpoint = ZAKODIUM_ENDPOINTS[nucleus];
+  if (offlineMode || preferredEngine === 'offline' || !endpoint) {
+    return predictNmrOffline(drawing, nucleus, molfile, { includeExchangeable, firstOrderOnly, solvent, conformer3d, phMode });
   }
 
   const cacheKey = `${nucleus}::${molfile}`;
@@ -2140,6 +3575,8 @@ export async function predictNmr(options: PredictNmrOptions): Promise<NmrPredict
       includeExchangeable,
       firstOrderOnly,
       solvent,
+      conformer3d,
+      phMode,
     });
   }
 
@@ -2149,7 +3586,7 @@ export async function predictNmr(options: PredictNmrOptions): Promise<NmrPredict
   const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const res = await fetchImpl(ZAKODIUM_ENDPOINTS[nucleus], {
+    const res = await fetchImpl(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ molfile }),
@@ -2184,6 +3621,8 @@ export async function predictNmr(options: PredictNmrOptions): Promise<NmrPredict
       includeExchangeable,
       firstOrderOnly,
       solvent,
+      conformer3d,
+      phMode,
     });
   } finally {
     globalThis.clearTimeout(timer);

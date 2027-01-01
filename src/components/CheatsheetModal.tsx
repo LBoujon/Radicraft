@@ -20,7 +20,7 @@ export function CheatsheetModal({ lang, onClose }: Props) {
         <div className="cheatsheet-grid">
           <div className="cs-section">
             <h3>{L('Herramientas y dibujo', 'Tools & drawing')}</h3>
-            <div className="cs-row"><span><kbd>V</kbd> / <kbd>Z</kbd> / <kbd>X</kbd></span><span>{L('Selección / Lazo / Borrador continuo', 'Select / Lasso / Continuous eraser')}</span></div>
+            <div className="cs-row"><span><kbd>V</kbd> / <kbd>Z</kbd> / <kbd>M</kbd> / <kbd>X</kbd></span><span>{L('Selección / Lazo / Arrastrar lienzo / Borrador continuo', 'Select / Lasso / Pan canvas / Continuous eraser')}</span></div>
             <div className="cs-row"><span><kbd>Q</kbd> / <kbd>E</kbd></span><span>{L('Barra izquierda / derecha (también Ctrl+B)', 'Left / right sidebar (also Ctrl+B)')}</span></div>
             <div className="cs-row"><span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></span><span>{L('Enlace sencillo / doble / triple', 'Single / double / triple bond')}</span></div>
             <div className="cs-row"><span><kbd>W</kbd> / <kbd>D</kbd> / <kbd>U</kbd></span><span>{L('Cuña sólida / discontinua / ondulada', 'Solid / hashed / wavy wedge')}</span></div>

@@ -1,6 +1,6 @@
-import type { Atom3D } from '../types';
-import { ATOMIC_NUMBERS } from '../chemistry/elements';
-import { coords3DToMolfile } from '../chemistry/zmatrix';
+import type { Atom3D } from '../types.ts';
+import { ATOMIC_NUMBERS } from '../chemistry/elements.ts';
+import { coords3DToMolfile } from '../chemistry/zmatrix.ts';
 
 export function parsePdbToMolfile(pdbText: string): string {
   const atoms3D: Atom3D[] = [];

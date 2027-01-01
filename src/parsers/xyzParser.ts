@@ -1,5 +1,5 @@
-import type { Atom3D } from '../types';
-import { coords3DToMolfile } from '../chemistry/zmatrix';
+import type { Atom3D } from '../types.ts';
+import { coords3DToMolfile } from '../chemistry/zmatrix.ts';
 
 export function parseXyzTo3D(xyzText: string): Atom3D[] {
   const lines = xyzText.trim().split(/\r?\n/).map((l) => l.trim()).filter(Boolean);

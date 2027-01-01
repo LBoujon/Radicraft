@@ -5,7 +5,7 @@ export function Icon({ name, size = 18 }: { name: string; size?: number }) {
     cursor: <><path d="m5 3 13 10-6 1-3 6z"/><path d="m12 14 4 5"/></>,
     lasso: <><path d="M7 14c-3-1.5-4.5-4.5-3-7.5C5.5 3.5 10.5 3 15 4.5s6.5 5 5 8c-1.3 2.5-5.5 3.5-9.5 2.5" strokeDasharray="2.5 2"/><circle cx="7.5" cy="15.5" r="2"/><path d="M8.5 17.3c1 1.5 2.5 2.7 4.5 2.7"/></>,
     hand: <><path d="M18 11V6a2 2 0 0 0-4 0v4"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2a8 8 0 0 1-7-4l-2.2-4.4a2 2 0 0 1 3.4-2L8 14"/></>,
-    eraser: <><path d="m7 4 12 12-5 5H6l-4-4z"/><path d="m11 8 6 6M8 20h13"/></>,
+    eraser: <><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></>,
     bond: <path d="m5 17 14-10"/>,
     double: <><path d="m4 14 14-9M6 19l14-9"/></>,
     triple: <><path d="m4 12 14-9M5 17l15-9M7 21l14-9"/></>,

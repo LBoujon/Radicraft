@@ -1,6 +1,6 @@
-import type { Atom3D } from '../types';
-import { COVALENT_RADII } from './elements';
-import { calcDefaultMultiplicity } from './properties';
+import type { Atom3D } from '../types.ts';
+import { COVALENT_RADII } from './elements.ts';
+import { calcDefaultMultiplicity } from './properties.ts';
 
 /**
  * Converts 3D Cartesian coordinates into a chemically-connected Internal

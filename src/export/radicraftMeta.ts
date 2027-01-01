@@ -99,7 +99,7 @@ export function injectPngDrawingBytes(src: Uint8Array, drawing: Drawing): Uint8A
 export async function injectPngDrawing(blob: Blob, drawing: Drawing): Promise<Blob> {
   const src = new Uint8Array(await blob.arrayBuffer());
   const out = injectPngDrawingBytes(src, drawing);
-  return out === src ? blob : new Blob([out], { type: 'image/png' });
+  return out === src ? blob : new Blob([out as BlobPart], { type: 'image/png' });
 }
 
 /** Extract an embedded Radicraft Drawing JSON from PNG iTXt/tEXt chunks (returns null if absent). */
