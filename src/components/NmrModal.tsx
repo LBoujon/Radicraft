@@ -44,6 +44,7 @@ import {
 } from '../chemistry/nmrFigureExport';
 import { NmrMiniStructure } from './nmr/NmrMiniStructure';
 import { NmrBreakdownPopover } from './nmr/NmrBreakdownPopover';
+import { NmrSignalsTable } from './nmr/NmrSignalsTable';
 
 import {
   GIAO_REFERENCE_DEFAULTS,
@@ -70,10 +71,7 @@ import {
   SVG_W,
   bi,
   computeTicks,
-  confidenceLabel,
   defaultFreqForNucleus,
-  formatAtomSummary,
-  formatCouplingDisplay,
   formatTickLabel,
   type NmrModalLang as Lang,
 } from './nmr/nmrModalUtils';
@@ -2035,246 +2033,33 @@ export function NmrModal({
             onHoverAtom={setHoveredAtomIdx}
           />
 
-          <div className="nmr-table-card">
-            <div className="nmr-card-title">
-              <div className="nmr-card-title-left">
-                <span>{bi(lang, 'Tabla de señales', 'Signals table')}</span>
-                {signals.length > 0 && (
-                  <span
-                    className="nmr-total-badge"
-                    title={
-                      nucleus === '1H'
-                        ? bi(lang, 'Suma total de protones integrados', 'Sum of integrated protons')
-                        : nucleus === '19F'
-                          ? bi(lang, 'Número total de núcleos ¹⁹F', 'Total ¹⁹F nuclei')
-                          : nucleus === '31P'
-                            ? bi(lang, 'Número total de núcleos ³¹P', 'Total ³¹P nuclei')
-                            : bi(lang, 'Número total de carbonos asignados', 'Total assigned carbons')
-                    }
-                  >
-                    {nucleus === '1H'
-                      ? `Σ ${totalIntegrated}H`
-                      : nucleus === '19F'
-                        ? `Σ ${totalIntegrated}F`
-                        : nucleus === '31P'
-                          ? `Σ ${totalIntegrated}P`
-                          : `Σ ${totalIntegrated}C`}
-                  </span>
-                )}
-                {hasManualEdits && (
-                  <button
-                    type="button"
-                    className="nmr-link-btn"
-                    title={bi(lang, 'Descartar ediciones manuales de δ y J', 'Reset manual δ and J edits')}
-                    onClick={() => { setManualOverrides({}); setEditingCell(null); }}
-                  >
-                    {bi(lang, 'Restablecer', 'Reset')}
-                  </button>
-                )}
-              </div>
-              <small>{bi(lang, 'Clic en δ o J para editar', 'Click δ or J to edit')}</small>
-            </div>
-            <div className="nmr-table-wrap" onScroll={() => setBreakdownPopover((p) => (p?.pinned ? p : null))}>
-              {(() => {
-                const hasAnyJs = signals.some((s) => s.js.length > 0);
-                const showJCol = nucleus === '1H' || hasAnyJs;
-                const showConfCol = signals.some((s) => Boolean(s.confidence));
-                const colCount = 3 + (showJCol ? 1 : 0) + (nucleus === '1H' ? 1 : 0) + (showConfCol ? 1 : 0);
-                return (
-              <table className="nmr-table">
-                <thead>
-                  <tr>
-                    <th>δ (ppm)</th>
-                    <th>{bi(lang, 'Mult.', 'Mult.')}</th>
-                    {showJCol && <th>J (Hz)</th>}
-                    {nucleus === '1H' && <th>Int.</th>}
-                    {showConfCol && <th>{bi(lang, 'Conf.', 'Conf.')}</th>}
-                    <th>{bi(lang, 'Átomos', 'Atoms')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {signals.length === 0 ? (
-                    <tr>
-                      <td colSpan={colCount} className="nmr-table-empty">
-                        {loading ? bi(lang, 'Calculando…', 'Calculating…') : bi(lang, 'Sin señales', 'No signals')}
-                      </td>
-                    </tr>
-                  ) : signals.map((s) => {
-                    const active = activeSignalIds.has(s.id);
-                    const jStr = s.js.length
-                      ? s.js.map(formatCouplingDisplay).join(', ')
-                      : '—';
-                    const deptActive = nucleus === '13C' && c13DeptMode !== 'off';
-                    const deptSign = deptActive ? (spectrum.deptSigns?.[s.id] ?? 0) : 1;
-                    const hCount = deptActive ? (c13HCounts?.[s.id] ?? 0) : 0;
-                    const deptBadge = deptActive
-                      ? hCount === 0
-                        ? 'C'
-                        : hCount === 1
-                          ? 'CH ↑'
-                          : hCount === 2
-                            ? (c13DeptMode === 'dept135' ? 'CH₂ ↓' : 'CH₂')
-                            : 'CH₃ ↑'
-                      : null;
-                    const isEdited = Boolean(manualOverrides[s.id]);
-                    const rowClass = [
-                      active ? 'active' : '',
-                      deptActive && deptSign === 0 ? 'nmr-dept-suppressed' : '',
-                      isEdited ? 'nmr-row-edited' : '',
-                    ].filter(Boolean).join(' ');
-                    const conf = s.confidence;
-                    const isPinnedThis = breakdownPopover?.pinned && breakdownPopover.signal.id === s.id;
-                    const isEditingDelta = editingCell?.signalId === s.id && editingCell.field === 'delta';
-                    const isEditingJ = editingCell?.signalId === s.id && editingCell.field === 'j';
-                    return (
-                      <tr
-                        key={s.id}
-                        className={rowClass}
-                        onPointerEnter={() => setHoveredSignalId(s.id)}
-                        onPointerLeave={() => setHoveredSignalId(null)}
-                      >
-                        <td
-                          className="num nmr-editable-cell"
-                          title={bi(lang, 'Clic para editar δ (ppm)', 'Click to edit δ (ppm)')}
-                          onClick={() => {
-                            if (!isEditingDelta) {
-                              setEditingCell({ signalId: s.id, field: 'delta', raw: s.delta.toFixed(nucleus === '1H' ? 2 : 1) });
-                            }
-                          }}
-                        >
-                          {isEditingDelta ? (
-                            <input
-                              type="text"
-                              className="nmr-inline-input"
-                              autoFocus
-                              value={editingCell.raw}
-                              onChange={(e) => setEditingCell({ ...editingCell, raw: e.target.value })}
-                              onBlur={commitInlineEdit}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') commitInlineEdit();
-                                else if (e.key === 'Escape') setEditingCell(null);
-                              }}
-                            />
-                          ) : (
-                            <>
-                              {mixtureResult?.signalComponentMap[s.id] && (
-                                <i
-                                  className="nmr-comp-dot inline"
-                                  style={{ background: mixtureResult.signalComponentMap[s.id].color }}
-                                  title={`${mixtureResult.signalComponentMap[s.id].formula} (${mixtureResult.signalComponentMap[s.id].molarPct}%)`}
-                                />
-                              )}
-                              <b>{s.delta.toFixed(nucleus === '1H' ? 2 : 1)}</b>
-                            </>
-                          )}
-                        </td>
-                        <td>{s.multiplicity || 's'}{s.exchangeable ? '*' : ''}</td>
-                        {showJCol && (
-                          <td
-                            className="num nmr-editable-cell"
-                            title={bi(lang, 'Clic para editar constantes J (Hz, separadas por coma)', 'Click to edit J couplings (Hz, comma-separated)')}
-                            onClick={() => {
-                              if (!isEditingJ) {
-                                setEditingCell({
-                                  signalId: s.id,
-                                  field: 'j',
-                                  raw: s.js.map((j) => j.coupling.toFixed(1)).join(', '),
-                                });
-                              }
-                            }}
-                          >
-                            {isEditingJ ? (
-                              <input
-                                type="text"
-                                className="nmr-inline-input j"
-                                autoFocus
-                                value={editingCell.raw}
-                                onChange={(e) => setEditingCell({ ...editingCell, raw: e.target.value })}
-                                onBlur={commitInlineEdit}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') commitInlineEdit();
-                                  else if (e.key === 'Escape') setEditingCell(null);
-                                }}
-                              />
-                            ) : jStr}
-                          </td>
-                        )}
-                        {nucleus === '1H' && (
-                          <td className="num">
-                            {mixtureResult && Math.abs(s.nbAtoms - Math.round(s.nbAtoms)) > 0.04
-                              ? `${s.nbAtoms.toFixed(1)}H`
-                              : `${Math.round(s.nbAtoms)}H`}
-                          </td>
-                        )}
-                        {showConfCol && (
-                          <td className="conf">
-                            {conf ? (
-                              <button
-                                type="button"
-                                className={`nmr-conf-badge ${conf} ${isPinnedThis ? 'pinned' : ''}`}
-                                aria-label={bi(lang, `Confianza ${confidenceLabel(conf, lang)}: ver desglose`, `${confidenceLabel(conf, lang)} confidence: view breakdown`)}
-                                title={s.breakdown?.join(' · ') || confidenceLabel(conf, lang)}
-                                onMouseEnter={(e) => {
-                                  if (!breakdownPopover?.pinned) {
-                                    openBreakdownPopover(s, e.currentTarget, false);
-                                  }
-                                }}
-                                onMouseLeave={() => {
-                                  setBreakdownPopover((prev) => (prev && !prev.pinned ? null : prev));
-                                }}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  if (isPinnedThis) {
-                                    setBreakdownPopover(null);
-                                  } else {
-                                    openBreakdownPopover(s, e.currentTarget, true);
-                                  }
-                                }}
-                              >
-                                <span className="nmr-conf-dot" aria-hidden="true" />
-                                {confidenceLabel(conf, lang)}
-                              </button>
-                            ) : '—'}
-                          </td>
-                        )}
-                        <td className="atoms">
-                          {formatAtomSummary(s, drawing)}
-                          {deptBadge ? <span className="nmr-tag">{deptBadge}</span> : null}
-                          {s.label ? <span className="nmr-tag">{s.label}</span> : null}
-                          {s.diastereotopic && !(s.label ?? '').includes('diast') ? <span className="nmr-tag">diast.</span> : null}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-                );
-              })()}
-            </div>
-            <div className="nmr-table-exports">
-              <div className="nmr-export-group">
-                <span>CSV</span>
-                <button type="button" onClick={() => handleCopyTable('csv')} disabled={signals.length === 0}>
-                  {copiedKey === 'csv' ? '✓' : bi(lang, 'Copiar', 'Copy')}
-                </button>
-                <button type="button" onClick={() => handleDownloadTable('csv')} disabled={signals.length === 0}>
-                  .csv
-                </button>
-              </div>
-              <div className="nmr-export-group">
-                <span>LaTeX</span>
-                <button type="button" onClick={() => handleCopyTable('tex')} disabled={signals.length === 0}>
-                  {copiedKey === 'tex' ? '✓' : bi(lang, 'Copiar', 'Copy')}
-                </button>
-                <button type="button" onClick={() => handleDownloadTable('tex')} disabled={signals.length === 0}>
-                  .tex
-                </button>
-              </div>
-            </div>
-            <div className="nmr-acs-box" title={acsText}>
-              <span>{acsText}</span>
-            </div>
-          </div>
+          <NmrSignalsTable
+            lang={lang}
+            nucleus={nucleus}
+            drawing={drawing}
+            signals={signals}
+            spectrum={spectrum}
+            loading={loading}
+            totalIntegrated={totalIntegrated}
+            hasManualEdits={hasManualEdits}
+            manualOverrides={manualOverrides}
+            editingCell={editingCell}
+            activeSignalIds={activeSignalIds}
+            c13DeptMode={c13DeptMode}
+            c13HCounts={c13HCounts}
+            mixtureResult={mixtureResult}
+            breakdownPopover={breakdownPopover}
+            copiedKey={copiedKey}
+            acsText={acsText}
+            onResetManualEdits={() => { setManualOverrides({}); setEditingCell(null); }}
+            onSetEditingCell={setEditingCell}
+            onCommitInlineEdit={commitInlineEdit}
+            onHoverSignal={setHoveredSignalId}
+            onOpenBreakdown={openBreakdownPopover}
+            onCloseBreakdown={(onlyUnpinned) => setBreakdownPopover((p) => (onlyUnpinned && p?.pinned ? p : null))}
+            onCopyTable={handleCopyTable}
+            onDownloadTable={handleDownloadTable}
+          />
         </div>
       </div>
 
