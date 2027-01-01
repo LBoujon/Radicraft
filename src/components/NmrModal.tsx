@@ -7,7 +7,6 @@ import {
   NMR_SOLVENTS,
   buildC13HCounts,
   buildC13IntensityFactors,
-  type NmrConfidence,
   type NmrCoupling,
   type NmrDrawing,
   type NmrEngine,
@@ -59,7 +58,28 @@ import {
   type LabImpurityId,
 } from '../chemistry/nmrSolventImpurities';
 
-type Lang = 'es' | 'en';
+import {
+  CPK_COLORS,
+  ENABLE_HETERONUCLEI_UI,
+  FREQ_OPTIONS,
+  PAD_B,
+  PAD_L,
+  PAD_R,
+  PAD_T,
+  PLOT_H,
+  PLOT_W,
+  SVG_H,
+  SVG_W,
+  bi,
+  computeTicks,
+  confidenceLabel,
+  defaultFreqForNucleus,
+  formatAtomSummary,
+  formatCouplingDisplay,
+  formatTickLabel,
+  sourceRuleLabel,
+  type NmrModalLang as Lang,
+} from './nmr/nmrModalUtils';
 
 interface Props {
   lang?: Lang;
@@ -76,124 +96,6 @@ interface Props {
   onDownloadFile?: (filename: string, content: string, mime: string) => void;
 }
 
-const ENABLE_HETERONUCLEI_UI = false;
-
-const FREQ_OPTIONS: Record<NmrNucleus, number[]> = {
-  '1H': [300, 400, 500, 600],
-  '13C': [75, 100, 125, 150],
-  '19F': [282, 376, 470, 565],
-  '31P': [121, 162, 202, 243],
-};
-
-function defaultFreqForNucleus(n: NmrNucleus): number {
-  if (n === '1H') return 400;
-  if (n === '19F') return 376;
-  if (n === '31P') return 162;
-  return 100;
-}
-
-const SVG_W = 860;
-const SVG_H = 290;
-const PAD_L = 44;
-const PAD_R = 26;
-const PAD_T = 38;
-const PAD_B = 42;
-const PLOT_W = SVG_W - PAD_L - PAD_R;
-const PLOT_H = SVG_H - PAD_T - PAD_B;
-
-const CPK_COLORS: Record<string, string> = {
-  O: '#e14d43',
-  N: '#3b66f5',
-  S: '#c9a21b',
-  P: '#e07a24',
-  F: '#26a67a',
-  Cl: '#249c56',
-  Br: '#a53d2a',
-  I: '#7c3aed',
-  Si: '#8b7355',
-  B: '#c27b66',
-};
-
-function bi(lang: Lang, es: string, en: string): string {
-  return lang === 'en' ? en : es;
-}
-
-function confidenceLabel(conf: NmrConfidence, lang: Lang): string {
-  if (conf === 'high') return bi(lang, 'Alta', 'High');
-  if (conf === 'medium') return bi(lang, 'Media', 'Med');
-  return bi(lang, 'Baja', 'Low');
-}
-
-function sourceRuleLabel(rule: NmrSourceRule | undefined, lang: Lang): string {
-  switch (rule) {
-    case 'hose':
-      return bi(lang, 'HOSE empírico', 'Empirical HOSE');
-    case 'heterocycle':
-      return bi(lang, 'Heterociclo', 'Heterocycle');
-    case 'additive':
-      return bi(lang, 'Reglas aditivas', 'Additive rules');
-    case 'online':
-      return 'nmrdb.org / Zakodium';
-    case 'giao':
-      return 'GIAO DFT (Gaussian / ORCA)';
-    case 'manual':
-      return bi(lang, 'Editado manualmente', 'Manually edited');
-    default:
-      return bi(lang, 'Estimación local', 'Local estimate');
-  }
-}
-
-function formatCouplingDisplay(j: NmrCoupling): string {
-  const val = j.coupling.toFixed(1);
-  if (j.partnerNucleus === '19F') return `${val} (¹⁹F)`;
-  if (j.partnerNucleus === '31P') return `${val} (³¹P)`;
-  return val;
-}
-
-function computeTicks(minPpm: number, maxPpm: number, nucleus: NmrNucleus): { major: number[]; minor: number[] } {
-  const span = Math.max(0.05, maxPpm - minPpm);
-  const targetTicks = 9;
-  const rawStep = span / targetTicks;
-  const mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
-  const norm = rawStep / mag;
-  const nice = norm < 1.5 ? 1 : norm < 3.5 ? 2 : norm < 7.5 ? 5 : 10;
-  const step = nice * mag;
-  const minorStep = step / (nice === 2 ? 4 : 5);
-
-  const major: number[] = [];
-  const start = Math.ceil(minPpm / step) * step;
-  for (let v = start; v <= maxPpm + step * 0.001; v += step) {
-    major.push(Number(v.toFixed(6)));
-  }
-
-  const minor: number[] = [];
-  const mStart = Math.ceil(minPpm / minorStep) * minorStep;
-  for (let v = mStart; v <= maxPpm + minorStep * 0.001; v += minorStep) {
-    if (major.every((maj) => Math.abs(maj - v) > minorStep * 0.25)) {
-      minor.push(Number(v.toFixed(6)));
-    }
-  }
-  if (nucleus === '13C' && step < 1) {
-    return { major: major.map((v) => Number(v.toFixed(1))), minor: [] };
-  }
-  return { major, minor };
-}
-
-function formatTickLabel(val: number, span: number): string {
-  if (Math.abs(val) < 1e-6) return '0';
-  if (span < 2) return val.toFixed(2);
-  if (span < 10) return val.toFixed(1);
-  return String(Math.round(val));
-}
-
-function formatAtomSummary(signal: NmrSignal, drawing: NmrDrawing): string {
-  if (!signal.heavyAtomIndices.length) return signal.label ?? '—';
-  const tags = signal.heavyAtomIndices.map((idx) => {
-    const el = drawing.atoms[idx]?.element ?? 'C';
-    return `${el}${idx + 1}`;
-  });
-  return tags.length > 4 ? `${tags.slice(0, 3).join(', ')} +${tags.length - 3}` : tags.join(', ');
-}
 
 export function NmrModal({
   lang = 'es',
