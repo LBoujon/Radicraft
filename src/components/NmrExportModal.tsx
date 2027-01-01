@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   NMR_EXPORT_PRESETS,
   NMR_FIG_W,
   buildNmrPublicationSvg,
-  clampBoxPos,
   createDefaultFigureConfig,
   getActiveInsets,
   getFigureLayout,
@@ -28,31 +27,19 @@ import {
   saveNmrExportPrefs,
   type NmrCustomPreset,
 } from '../chemistry/nmrExportPrefs';
-import {
-  buildNmrJcampDx,
-  buildPdfFromJpegBytes,
-  buildTiffFromRgba,
-  dataUrlToBytes,
-  parseJcampDx,
-  type ParsedJcampSpectrum,
-} from '../chemistry/nmrFigureFormats';
+import { parseJcampDx, type ParsedJcampSpectrum } from '../chemistry/nmrFigureFormats';
 import { buildC13HCounts, type NmrDrawing, type NmrNucleus, type NmrSignal } from '../chemistry/nmrPredictor';
 import { simulateNmrSpectrum, type SimulatedSpectrum } from '../chemistry/nmrSimulator';
+import {
+  downloadNmrJcamp,
+  downloadNmrPdf,
+  downloadNmrPng,
+  downloadNmrTiff,
+  renderSvgToPngBlob,
+} from './nmr/nmrExportActions';
+import { useNmrExportDrag } from './nmr/useNmrExportDrag';
 
 type Lang = 'es' | 'en';
-type DragTarget = { kind: 'structure' } | { kind: 'inset'; id: string };
-
-interface DragState {
-  target: DragTarget;
-  mode: 'move' | 'resize';
-  startClientX: number;
-  startClientY: number;
-  origX: number;
-  origY: number;
-  origScale: number;
-  w: number;
-  h: number;
-}
 
 interface Props {
   lang?: Lang;
@@ -125,9 +112,6 @@ export function NmrExportModal({
   const [overlay, setOverlay] = useState<ParsedJcampSpectrum | null>(null);
   const [overlayOffset, setOverlayOffset] = useState(0);
   const [overlayError, setOverlayError] = useState<string | null>(null);
-  const [draggingKey, setDraggingKey] = useState<string | null>(null);
-  const dragRef = useRef<DragState | null>(null);
-  const wrapRef = useRef<HTMLDivElement | null>(null);
   const footerRef = useRef<HTMLDivElement | null>(null);
   const presetsRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -374,106 +358,14 @@ export function NmrExportModal({
     });
   };
 
-  const startBoxDrag = (target: DragTarget, rect: { x: number; y: number; w: number; h: number }) => (
-    e: ReactPointerEvent<HTMLDivElement>,
-  ) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    e.stopPropagation();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    const origScale = target.kind === 'structure'
-      ? config.structureScale
-      : (config.insets.find((it) => it.id === target.id)?.scale ?? 1);
-    dragRef.current = {
-      target,
-      mode: 'move',
-      startClientX: e.clientX,
-      startClientY: e.clientY,
-      origX: rect.x,
-      origY: rect.y,
-      origScale,
-      w: rect.w,
-      h: rect.h,
-    };
-    setDraggingKey(target.kind === 'structure' ? 'structure' : target.id);
-  };
-
-  const startBoxResize = (target: DragTarget, rect: { x: number; y: number; w: number; h: number }) => (
-    e: ReactPointerEvent<HTMLDivElement>,
-  ) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const boxEl = e.currentTarget.parentElement;
-    boxEl?.setPointerCapture(e.pointerId);
-    const origScale = target.kind === 'structure'
-      ? config.structureScale
-      : (config.insets.find((it) => it.id === target.id)?.scale ?? 1);
-    dragRef.current = {
-      target,
-      mode: 'resize',
-      startClientX: e.clientX,
-      startClientY: e.clientY,
-      origX: rect.x,
-      origY: rect.y,
-      origScale,
-      w: rect.w,
-      h: rect.h,
-    };
-    setDraggingKey(target.kind === 'structure' ? 'structure' : target.id);
-  };
-
-  const moveBoxDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
-    const state = dragRef.current;
-    const wrap = wrapRef.current;
-    if (!state || !wrap) return;
-    const bounds = wrap.getBoundingClientRect();
-    const scaleX = layout.W / Math.max(1, bounds.width);
-    const scaleY = layout.H / Math.max(1, bounds.height);
-    if (state.mode === 'resize') {
-      const dx = (e.clientX - state.startClientX) * scaleX;
-      const dy = (e.clientY - state.startClientY) * scaleY;
-      const baseDiag = Math.max(40, Math.hypot(state.w, state.h));
-      const deltaDiag = (dx * state.w + dy * state.h) / baseDiag;
-      const rawScale = state.origScale * ((baseDiag + deltaDiag) / baseDiag);
-      const nextScale = Math.round(Math.max(0.6, Math.min(1.6, rawScale)) * 100) / 100;
-      setConfig((prev) => {
-        if (state.target.kind === 'structure') {
-          return { ...prev, structureScale: nextScale };
-        }
-        const targetId = state.target.id;
-        return {
-          ...prev,
-          insets: prev.insets.map((it) => (it.id === targetId ? { ...it, scale: nextScale } : it)),
-        };
-      });
-      return;
-    }
-    const nextPos = clampBoxPos(
-      {
-        x: state.origX + (e.clientX - state.startClientX) * scaleX,
-        y: state.origY + (e.clientY - state.startClientY) * scaleY,
-      },
-      state.w,
-      state.h,
-      layout,
-    );
-    setConfig((prev) => {
-      if (state.target.kind === 'structure') {
-        return { ...prev, structurePos: nextPos };
-      }
-      const targetId = state.target.id;
-      return {
-        ...prev,
-        insets: prev.insets.map((it) => (it.id === targetId ? { ...it, pos: nextPos } : it)),
-      };
-    });
-  };
-
-  const endBoxDrag = () => {
-    dragRef.current = null;
-    setDraggingKey(null);
-  };
+  const {
+    wrapRef,
+    draggingKey,
+    startBoxDrag,
+    startBoxResize,
+    moveBoxDrag,
+    endBoxDrag,
+  } = useNmrExportDrag(config, setConfig, layout);
 
   const safeSlug = (config.title || title || 'radicraft').replace(/[^a-zA-Z0-9_-]/g, '_');
 
@@ -481,87 +373,36 @@ export function NmrExportModal({
     onDownloadSvg(`${safeSlug}_${nucleus}_NMR.svg`, svgText);
   };
 
-  const renderExportCanvas = (): Promise<HTMLCanvasElement | null> => new Promise((resolve) => {
-    const blob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const img = new Image();
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = pxW;
-      canvas.height = pxH;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        URL.revokeObjectURL(url);
-        resolve(null);
-        return;
-      }
-      ctx.fillStyle = config.backgroundColor;
-      ctx.fillRect(0, 0, pxW, pxH);
-      ctx.scale(config.pngScale, config.pngScale);
-      ctx.drawImage(img, 0, 0, NMR_FIG_W, figH);
-      URL.revokeObjectURL(url);
-      resolve(canvas);
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      resolve(null);
-    };
-    img.src = url;
-  });
-
-  const renderPngBlob = async (): Promise<Blob | null> => {
-    const canvas = await renderExportCanvas();
-    if (!canvas) return null;
-    return new Promise((resolve) => canvas.toBlob((out) => resolve(out), 'image/png'));
-  };
-
-  const downloadBlob = (blob: Blob, filename: string) => {
-    const outUrl = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = outUrl;
-    link.download = filename;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(outUrl), 1000);
+  const renderOpts = {
+    svgText,
+    figW: NMR_FIG_W,
+    figH,
+    scale: config.pngScale,
+    backgroundColor: config.backgroundColor,
   };
 
   const dpi = config.pngScale * 100;
 
   const handleDownloadPng = async () => {
-    const blob = await renderPngBlob();
-    if (!blob) return;
-    downloadBlob(blob, `${safeSlug}_${nucleus}_NMR_${config.pngScale}x.png`);
+    await downloadNmrPng(renderOpts, `${safeSlug}_${nucleus}_NMR_${config.pngScale}x.png`);
   };
 
   const handleDownloadPdf = async () => {
-    const canvas = await renderExportCanvas();
-    if (!canvas) return;
-    const jpegBytes = dataUrlToBytes(canvas.toDataURL('image/jpeg', 0.96));
-    const pdfBytes = buildPdfFromJpegBytes(jpegBytes, canvas.width, canvas.height, 468);
-    const pdfBlob = new Blob([pdfBytes.buffer as ArrayBuffer], { type: 'application/pdf' });
-    downloadBlob(pdfBlob, `${safeSlug}_${nucleus}_NMR_${dpi}dpi.pdf`);
+    await downloadNmrPdf(renderOpts, `${safeSlug}_${nucleus}_NMR_${dpi}dpi.pdf`);
   };
 
   const handleDownloadTiff = async () => {
-    const canvas = await renderExportCanvas();
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const tiffBytes = buildTiffFromRgba(imgData.data, canvas.width, canvas.height, dpi);
-    const tiffBlob = new Blob([tiffBytes.buffer as ArrayBuffer], { type: 'image/tiff' });
-    downloadBlob(tiffBlob, `${safeSlug}_${nucleus}_NMR_${dpi}dpi.tif`);
+    await downloadNmrTiff(renderOpts, dpi, `${safeSlug}_${nucleus}_NMR_${dpi}dpi.tif`);
   };
 
   const handleDownloadJcamp = () => {
-    const jdx = buildNmrJcampDx({
+    downloadNmrJcamp({
       title: config.title || title || 'Radicraft NMR',
       nucleus,
       frequencyMHz: frequency,
       solventLabel,
       spectrum,
-    });
-    const jdxBlob = new Blob([jdx], { type: 'chemical/x-jcamp-dx;charset=utf-8' });
-    downloadBlob(jdxBlob, `${safeSlug}_${nucleus}_NMR.jdx`);
+    }, `${safeSlug}_${nucleus}_NMR.jdx`);
   };
 
   const handleCopyPng = async () => {
@@ -569,7 +410,7 @@ export function NmrExportModal({
     if (copyingPng || typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) return;
     setCopyingPng(true);
     try {
-      const blob = await renderPngBlob();
+      const blob = await renderSvgToPngBlob(renderOpts);
       if (blob) {
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
         setCopiedLabel('PNG');
