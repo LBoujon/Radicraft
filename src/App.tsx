@@ -46,6 +46,14 @@ import { EditableNumber } from './components/EditableNumber';
 import type { CustomThemes, ThemeMode } from './components/SettingsModal';
 import { EditNoteModal } from './components/EditNoteModal';
 import { ExportPreviewModal } from './components/ExportPreviewModal';
+import {
+  ChainLengthDialog,
+  CloseTabConfirmDialog,
+  QuitConfirmDialog,
+  RotationAngleDialog,
+  ScaleSelectionDialog,
+  TextPromptDialog,
+} from './components/CanvasDialogs';
 
 const Viewer3DModal = lazy(() => import('./components/Viewer3DModal').then((m) => ({ default: m.Viewer3DModal })));
 const CompChemModal = lazy(() => import('./components/CompChemModal').then((m) => ({ default: m.CompChemModal })));
@@ -7349,178 +7357,92 @@ export default function App() {
       }
       setLatexModal(null);
     }} />}
-    {scaleDialogOpen && <div className="modal-backdrop" onClick={() => setScaleDialogOpen(false)}><div className="dialog" style={{ width: 'min(360px, 94vw)' }} onClick={(e) => e.stopPropagation()}><div className="dialog-head"><div><span className="eyebrow">{L('ESCALAR SELECCIÓN', 'SCALE SELECTION')}</span><h2>{L('Escala personalizada (%)', 'Custom scale (%)')}</h2></div><button onClick={() => setScaleDialogOpen(false)}>×</button></div>
-      <label className="dialog-label">{L('Porcentaje de escala (ej. 50, 75, 125, 150, 200)', 'Scale percentage (e.g. 50, 75, 125, 150, 200)')}</label>
-      <input className="text-input" type="number" min={10} max={500} step={5} value={scaleInput} onChange={(e) => setScaleInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { scaleSelectionByPercent(Number(scaleInput)); setScaleDialogOpen(false); } }} autoFocus/>
-      <div className="custom-labels" style={{ marginTop: 10 }}>{[50, 75, 85, 115, 125, 150, 200].map((pct) => <button key={pct} onClick={() => { scaleSelectionByPercent(pct); setScaleDialogOpen(false); }}>{pct}%</button>)}</div>
-      <div className="dialog-actions"><button className="outline-btn" onClick={() => setScaleDialogOpen(false)}>{L('Cancelar', 'Cancel')}</button><button className="primary-btn" onClick={() => { scaleSelectionByPercent(Number(scaleInput)); setScaleDialogOpen(false); }}>{L('Aplicar', 'Apply')}</button></div>
-    </div></div>}
-    {chainLengthDialog && (() => {
-      const applyChainCount = (rawCount: number, angleDeg: number) => {
-        const atomCount = Math.max(2, Math.min(40, Math.round(rawCount)));
-        const snapHex = gridMode === 'hex' && gridSnap;
-        const segLen = snapHex ? activeBondLen * (gridScale / 100) : activeBondLen;
-        const stepForward = segLen * Math.cos(Math.PI / 6);
-        const rad = (angleDeg * Math.PI) / 180;
-        const dist = (atomCount - 1) * stepForward;
-        const end = {
-          x: chainLengthDialog.start.x + Math.cos(rad) * dist,
-          y: chainLengthDialog.start.y + Math.sin(rad) * dist,
-        };
-        commitChainBetween(chainLengthDialog.start, end, { cisIndices: [], lockedBaseAngle: rad });
-        setChainLengthDialog(null);
-      };
-      return (
-        <div className="modal-backdrop" onClick={() => setChainLengthDialog(null)}>
-          <div className="dialog" style={{ width: 'min(370px, 94vw)' }} onClick={(e) => e.stopPropagation()}>
-            <div className="dialog-head">
-              <div>
-                <span className="eyebrow">{L('CADENA ALIFÁTICA · SHIFT+CLIC', 'ALIPHATIC CHAIN · SHIFT+CLICK')}</span>
-                <h2>{L('Número de carbonos', 'Carbon count')}</h2>
-              </div>
-              <button onClick={() => setChainLengthDialog(null)}>×</button>
-            </div>
-            <input
-              className="text-input"
-              type="number"
-              min={2}
-              max={40}
-              step={1}
-              value={chainLengthInput}
-              onChange={(e) => setChainLengthInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  const n = Number(chainLengthInput);
-                  if (Number.isFinite(n)) applyChainCount(n, chainLengthDialog.angle);
-                } else if (e.key === 'Escape') {
-                  setChainLengthDialog(null);
-                }
-              }}
-              autoFocus
-            />
-            <div className="custom-labels" style={{ marginTop: 10 }}>
-              {[4, 6, 8, 10, 12, 16, 18, 20].map((n) => (
-                <button key={n} type="button" onClick={() => applyChainCount(n, chainLengthDialog.angle)}>{n} C</button>
-              ))}
-            </div>
-            <div className="custom-labels" style={{ marginTop: 6 }}>
-              {[
-                { l: '→ 0°', v: 0 },
-                { l: '↗ -30°', v: -30 },
-                { l: '↘ 30°', v: 30 },
-                { l: '↓ 90°', v: 90 },
-              ].map((a) => (
-                <button
-                  key={a.v}
-                  type="button"
-                  className={chainLengthDialog.angle === a.v ? 'active' : ''}
-                  onClick={() => setChainLengthDialog((prev) => (prev ? { ...prev, angle: a.v } : null))}
-                >
-                  {a.l}
-                </button>
-              ))}
-            </div>
-            <div className="dialog-actions">
-              <button className="outline-btn" onClick={() => setChainLengthDialog(null)}>{L('Cancelar', 'Cancel')}</button>
-              <button className="primary-btn" onClick={() => {
-                const n = Number(chainLengthInput);
-                if (Number.isFinite(n)) applyChainCount(n, chainLengthDialog.angle);
-              }}>{L('Insertar cadena', 'Insert chain')}</button>
-            </div>
-          </div>
-        </div>
-      );
-    })()}
-    {rotationDialog && <div className="modal-backdrop" onClick={() => setRotationDialog(null)}><div className="dialog" style={{ width: 'min(370px, 94vw)' }} onClick={(e) => e.stopPropagation()}><div className="dialog-head"><div><span className="eyebrow">{L('ÁNGULO PERSONALIZADO · TAB', 'CUSTOM ANGLE · TAB')}</span><h2>{rotationDialog === 'ring' ? L(`Ángulo de ${ringTemplate.name}`, `${trRingName(lang, ringTemplate.name)} angle`) : rotationDialog === 'mirror' ? L('Ángulo del plano espejo', 'Mirror plane angle') : rotationDialog === 'orbital' ? L('Ángulo del orbital', 'Orbital angle') : rotationDialog === 'arrow' ? L('Ángulo de la flecha', 'Arrow angle') : L('Rotar selección', 'Rotate selection')}</h2></div><button onClick={() => setRotationDialog(null)}>×</button></div>
-      <label className="dialog-label">{rotationDialog === 'mirror' ? L('Ángulo en grados (90° = vertical, 0° = horizontal)', 'Angle in degrees (90° = vertical, 0° = horizontal)') : L('Ángulo en grados (ej. 15, 30, 45, −30, 90, 180)', 'Angle in degrees (e.g. 15, 30, 45, −30, 90, 180)')}</label>
-      <input className="text-input" type="number" step="1" value={rotationInput} onChange={(e) => setRotationInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { const val = Number(rotationInput); if (Number.isFinite(val)) { if (rotationDialog === 'ring') setRingAngle(((val % 360) + 360) % 360); else if (rotationDialog === 'mirror') setMirrorAngle(((val % 180) + 180) % 180); else if (rotationDialog === 'orbital') setOrbitalAngle(((val % 360) + 360) % 360); else if (rotationDialog === 'arrow') setArrowAngle(((val % 360) + 360) % 360); else rotateSelectionByDegrees(val); } setRotationDialog(null); } }} autoFocus/>
-      <div className="custom-labels" style={{ marginTop: 10 }}>{[0, 15, 30, 45, 60, 90, 120, 135, 180].map((deg) => <button key={deg} onClick={() => { if (rotationDialog === 'ring') setRingAngle(deg); else if (rotationDialog === 'mirror') setMirrorAngle(deg % 180); else if (rotationDialog === 'orbital') setOrbitalAngle(deg); else if (rotationDialog === 'arrow') setArrowAngle(deg); else rotateSelectionByDegrees(deg); setRotationDialog(null); }}>{rotationDialog === 'mirror' && deg === 90 ? '90° (Vertical)' : rotationDialog === 'mirror' && deg === 0 ? '0° (Horiz.)' : `${deg}°`}</button>)}</div>
-      <div className="dialog-actions"><button className="outline-btn" onClick={() => setRotationDialog(null)}>{L('Cancelar', 'Cancel')}</button><button className="primary-btn" onClick={() => { const val = Number(rotationInput); if (Number.isFinite(val)) { if (rotationDialog === 'ring') setRingAngle(((val % 360) + 360) % 360); else if (rotationDialog === 'mirror') setMirrorAngle(((val % 180) + 180) % 180); else if (rotationDialog === 'orbital') setOrbitalAngle(((val % 360) + 360) % 360); else if (rotationDialog === 'arrow') setArrowAngle(((val % 360) + 360) % 360); else rotateSelectionByDegrees(val); } setRotationDialog(null); }}>{L('Aplicar', 'Apply')}</button></div>
-    </div></div>}
+    {scaleDialogOpen && (
+      <ScaleSelectionDialog
+        L={L}
+        scaleInput={scaleInput}
+        onChangeInput={setScaleInput}
+        onApply={scaleSelectionByPercent}
+        onClose={() => setScaleDialogOpen(false)}
+      />
+    )}
+    {chainLengthDialog && (
+      <ChainLengthDialog
+        L={L}
+        angle={chainLengthDialog.angle}
+        value={chainLengthInput}
+        onChangeValue={setChainLengthInput}
+        onChangeAngle={(angle) => setChainLengthDialog((prev) => (prev ? { ...prev, angle } : null))}
+        onApply={(rawCount, angleDeg) => {
+          const atomCount = Math.max(2, Math.min(40, Math.round(rawCount)));
+          const snapHex = gridMode === 'hex' && gridSnap;
+          const segLen = snapHex ? activeBondLen * (gridScale / 100) : activeBondLen;
+          const stepForward = segLen * Math.cos(Math.PI / 6);
+          const rad = (angleDeg * Math.PI) / 180;
+          const dist = (atomCount - 1) * stepForward;
+          const end = {
+            x: chainLengthDialog.start.x + Math.cos(rad) * dist,
+            y: chainLengthDialog.start.y + Math.sin(rad) * dist,
+          };
+          commitChainBetween(chainLengthDialog.start, end, { cisIndices: [], lockedBaseAngle: rad });
+          setChainLengthDialog(null);
+        }}
+        onClose={() => setChainLengthDialog(null)}
+      />
+    )}
+    {rotationDialog && (
+      <RotationAngleDialog
+        L={L}
+        lang={lang}
+        mode={rotationDialog}
+        ringTemplate={ringTemplate}
+        value={rotationInput}
+        onChangeValue={setRotationInput}
+        onApply={(val) => {
+          if (rotationDialog === 'ring') setRingAngle(((val % 360) + 360) % 360);
+          else if (rotationDialog === 'mirror') setMirrorAngle(((val % 180) + 180) % 180);
+          else if (rotationDialog === 'orbital') setOrbitalAngle(((val % 360) + 360) % 360);
+          else if (rotationDialog === 'arrow') setArrowAngle(((val % 360) + 360) % 360);
+          else rotateSelectionByDegrees(val);
+        }}
+        onClose={() => setRotationDialog(null)}
+      />
+    )}
     {closingAppOpen && (
-      <div className="modal-backdrop" onClick={() => setClosingAppOpen(false)}>
-        <div className="dialog" style={{ maxWidth: 440 }} onClick={(e) => e.stopPropagation()}>
-          <div className="dialog-head">
-            <div>
-              <span className="eyebrow">{L('SALIR DE RADICRAFT', 'QUIT RADICRAFT')}</span>
-              <h2>{L('¿Guardar tu trabajo antes de cerrar?', 'Save your work before closing?')}</h2>
-            </div>
-            <button onClick={() => setClosingAppOpen(false)}>×</button>
-          </div>
-          <p style={{ margin: '0 0 14px', fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.5 }}>
-            {L(
-              'La restauración automática de sesión está desactivada. Si cierras Radicraft sin guardar, se perderá el progreso de las pestañas abiertas.',
-              'Automatic session restore is turned off. Closing Radicraft without saving will discard the progress in your open tabs.',
-            )}
-          </p>
-          <div className="dialog-actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-            <button
-              className="outline-btn"
-              style={{ color: '#e11d48', borderColor: 'rgba(225,29,72,0.35)' }}
-              onClick={() => {
-                setClosingAppOpen(false);
-                (window.radicraftDesktop ?? window.chemrawDesktop)?.confirmClose?.();
-              }}
-            >
-              {L('Cerrar sin guardar', 'Close without saving')}
-            </button>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button className="outline-btn" onClick={() => setClosingAppOpen(false)}>{L('Cancelar', 'Cancel')}</button>
-              <button
-                className="primary-btn"
-                onClick={() => {
-                  const nonEmpty = tabs.filter((t) => t.drawing.atoms.length > 0 || t.drawing.bonds.length > 0 || t.drawing.notes.length > 0);
-                  if (nonEmpty.length === 1) {
-                    const t = nonEmpty[0];
-                    const safeName = t.name.replace(/[^a-z0-9_\-]+/gi, '_').toLowerCase() || 'radicraft';
-                    download(`${safeName}.radicraft.json`, JSON.stringify({ name: t.name, drawing: t.drawing }, null, 2), 'application/json');
-                  } else {
-                    download('radicraft-session.json', JSON.stringify({ tabs: nonEmpty }, null, 2), 'application/json');
-                  }
-                  setClosingAppOpen(false);
-                  window.setTimeout(() => {
-                    (window.radicraftDesktop ?? window.chemrawDesktop)?.confirmClose?.();
-                  }, 350);
-                }}
-              >
-                {L('Guardar JSON y salir', 'Save JSON & quit')}
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
+      <QuitConfirmDialog
+        L={L}
+        onDiscard={() => {
+          setClosingAppOpen(false);
+          (window.radicraftDesktop ?? window.chemrawDesktop)?.confirmClose?.();
+        }}
+        onSaveAndQuit={() => {
+          const nonEmpty = tabs.filter((t) => t.drawing.atoms.length > 0 || t.drawing.bonds.length > 0 || t.drawing.notes.length > 0);
+          if (nonEmpty.length === 1) {
+            const t = nonEmpty[0];
+            const safeName = t.name.replace(/[^a-z0-9_\-]+/gi, '_').toLowerCase() || 'radicraft';
+            download(`${safeName}.radicraft.json`, JSON.stringify({ name: t.name, drawing: t.drawing }, null, 2), 'application/json');
+          } else {
+            download('radicraft-session.json', JSON.stringify({ tabs: nonEmpty }, null, 2), 'application/json');
+          }
+          setClosingAppOpen(false);
+          window.setTimeout(() => {
+            (window.radicraftDesktop ?? window.chemrawDesktop)?.confirmClose?.();
+          }, 350);
+        }}
+        onClose={() => setClosingAppOpen(false)}
+      />
     )}
     {closingTabId && (() => {
       const targetTab = tabs.find((t) => t.id === closingTabId);
       if (!targetTab) return null;
-      const aCount = targetTab.drawing.atoms.length;
-      const bCount = targetTab.drawing.bonds.length;
-      const nCount = targetTab.drawing.notes.length;
       return (
-        <div className="modal-backdrop" onClick={() => setClosingTabId(null)}>
-          <div className="dialog" style={{ maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
-            <div className="dialog-head">
-              <div>
-                <span className="eyebrow">{L('CERRAR PESTAÑA', 'CLOSE TAB')}</span>
-                <h2>{L(`¿Guardar «${targetTab.name}» antes de cerrar?`, `Save "${targetTab.name}" before closing?`)}</h2>
-              </div>
-              <button onClick={() => setClosingTabId(null)}>×</button>
-            </div>
-            <p style={{ margin: '0 0 14px', fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.5 }}>
-              {L(
-                `Esta pestaña contiene trabajo (${aCount} átomos, ${bCount} enlaces, ${nCount} anotaciones). Si la cierras sin guardar, se perderá su contenido.`,
-                `This tab contains unsaved work (${aCount} atoms, ${bCount} bonds, ${nCount} annotations). Closing it without saving will discard its contents.`,
-              )}
-            </p>
-            <div className="dialog-actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-              <button className="outline-btn" style={{ color: '#e11d48', borderColor: 'rgba(225,29,72,0.35)' }} onClick={() => forceCloseTab(targetTab.id)}>{L('Cerrar sin guardar', 'Close without saving')}</button>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button className="outline-btn" onClick={() => setClosingTabId(null)}>{L('Cancelar', 'Cancel')}</button>
-                <button className="primary-btn" onClick={() => saveTabAndClose(targetTab.id)}>{L('Guardar JSON y cerrar', 'Save JSON & close')}</button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <CloseTabConfirmDialog
+          L={L}
+          tab={targetTab}
+          onDiscard={() => forceCloseTab(targetTab.id)}
+          onSaveAndClose={() => saveTabAndClose(targetTab.id)}
+          onClose={() => setClosingTabId(null)}
+        />
       );
     })()}
     {quickImportOpen && <QuickImportModal lang={lang} offlineMode={offlineMode} hasExistingContent={drawing.atoms.length > 0 || drawing.notes.length > 0} onClose={() => setQuickImportOpen(false)} onDisableOffline={() => { setOfflineMode(false); setNotice(L('Modo avión desactivado: búsquedas online disponibles', 'Airplane mode disabled: online lookups available')); }} onImportQuery={handleSmartImportQuery} onImportFile={(f, mode) => openMolFile(f, mode)} />}
@@ -7566,7 +7488,17 @@ export default function App() {
         onClose={() => setEditingNote(null)}
       />
     )}
-    {dialog && <div className="modal-backdrop" onClick={() => setDialog(null)}><div className="dialog" onClick={(e) => e.stopPropagation()}><div className="dialog-head"><div><span className="eyebrow">{dialog === 'name' ? 'PUBCHEM' : dialog === 'smiles' ? L('IMPORTAR ESTRUCTURA', 'IMPORT STRUCTURE') : L('ANOTACIÓN', 'ANNOTATION')}</span><h2>{dialog === 'name' ? L('Estructura desde nombre', 'Structure from name') : dialog === 'smiles' ? L('Añadir una molécula', 'Add a molecule') : L('Añadir texto', 'Add text')}</h2></div><button onClick={() => setDialog(null)}>×</button></div>{dialog === 'name' ? <><label className="dialog-label">{L('Nombre químico, IUPAC, español o común', 'Chemical, IUPAC, or common name')}</label><input className="text-input" value={dialogText} onChange={(e) => setDialogText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void importFromName(); }} placeholder="e.g. nifedipine, caffeine, aspirin, DMF, 2-methylphenol" autoFocus/></> : dialog === 'smiles' ? <><label className="dialog-label">{L('Pega una cadena SMILES o elige un archivo (.mol, .sdf, .cdxml, .xyz, .cif)', 'Paste a SMILES string or choose a file (.mol, .sdf, .cdxml, .xyz, .cif)')}</label><textarea rows={4} value={dialogText} onChange={(e) => setDialogText(e.target.value)} placeholder="c1ccccc1" autoFocus/><label className="file-drop"><Icon name="import"/> {L('Seleccionar archivo MOL / SDF / CDXML / XYZ / CIF', 'Select MOL / SDF / CDXML / XYZ / CIF file')}<input type="file" accept=".mol,.sdf,.cdxml,.xyz,.cif,.json" onChange={(e) => openMolFile(e.target.files?.[0])}/></label></> : <><label className="dialog-label">{L('Texto que aparecerá en el lienzo', 'Text to display on canvas')}</label><input className="text-input" value={dialogText} onChange={(e) => setDialogText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addTextNote(); }} placeholder={L('p. ej. disolvente, temperatura, hν, S₁…', 'e.g. solvent, temperature, hν, S₁…')} autoFocus/></>}<div className="dialog-actions"><button className="outline-btn" onClick={() => setDialog(null)}>{L('Cancelar', 'Cancel')}</button><button className="primary-btn" onClick={dialog === 'name' ? importFromName : dialog === 'smiles' ? parseSmiles : addTextNote}>{dialog === 'name' ? L('Buscar en PubChem', 'Search PubChem') : dialog === 'smiles' ? L('Importar estructura', 'Import structure') : L('Añadir texto', 'Add text')}</button></div></div></div>}
+    {dialog && (
+      <TextPromptDialog
+        L={L}
+        kind={dialog}
+        value={dialogText}
+        onChangeValue={setDialogText}
+        onOpenFile={(file) => openMolFile(file)}
+        onSubmit={dialog === 'name' ? () => void importFromName() : dialog === 'smiles' ? parseSmiles : addTextNote}
+        onClose={() => setDialog(null)}
+      />
+    )}
     {settingsOpen && (
       <SettingsModal
         lang={lang}
